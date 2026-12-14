@@ -23,11 +23,13 @@ if(NOT HYPERCUBE_ARCH STREQUAL "none")
     endif()
 endif()
 
-# The SDK surface: Core + Training, nothing else. Examples and the
-# Python bindings both link this.
+# The SDK surface: Core + Training, plus Embedding (a host-side
+# grid-to-vertex map). Core does not call Embedding, and the Python
+# extension compiles Core.cpp / Training.cpp on its own.
 add_library(HypercubeLCNCore STATIC
         Core.cpp
-        Training.cpp)
+        Training.cpp
+        Embedding.cpp)
 target_include_directories(HypercubeLCNCore PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR})
 
@@ -79,3 +81,8 @@ target_link_libraries(lcn_mnist PRIVATE HypercubeLCNCore)
 target_include_directories(lcn_mnist PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/common
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/mnist)
+
+enable_testing()
+add_executable(lcn_test_embedding tests/test_embedding.cpp)
+target_link_libraries(lcn_test_embedding PRIVATE HypercubeLCNCore)
+add_test(NAME embedding COMMAND lcn_test_embedding)
