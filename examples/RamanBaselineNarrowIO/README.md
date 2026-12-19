@@ -1,129 +1,102 @@
 # Raman Baseline Extraction, Narrow IO
 
-The [dim-11 baseline](../RamanBaseline/README.md) has a
-peculiar symmetry: input, output, and every unit of computation share
-the same 2048 vertices. There are no hidden units except across depth.
-This example breaks that symmetry to test one thesis: **a cube wider
-than its IO is trainable too.**
+In the [dim-11 baseline](../RamanBaseline/README.md), every vertex of
+the cube carries a spectrum bin: all 2048 vertices are both input and
+output.
 
-The cube here is dim 12 — 4096 vertices — but the IO stays 2048 wide.
-The input is a 2 × 2048 grid (`MakeNarrowGridConfig` in
-[NarrowConfig.h](NarrowConfig.h), `shape = {2, 2048}`): row 0 is the
-spectrum, row 1 is zeros. `BaselineExtractor` places that grid on the
-vertices before `Core` sees it: the AxisGray placement puts the row
-in bit 11 and Gray-codes the bin in bits 0 … 10, so the spectrum
-lands on vertices `0 … 2047`
-(the bit-11 = 0 subcube; any other choice of fixed bit is the same
-network under relabeling), with adjacent bins on cube neighbors —
-the same placement as the dim-11 baseline. The other 2048 vertices
-are fed zeros on input and owe nothing to the loss — they are the
-network's first genuinely free hidden units, reachable from the IO
-subcube through one bit-11 hop per vertex.
+This example uses a larger cube, so that half the vertices carry
+neither. "Narrow IO" means the input and output use only part of the
+cube. The question is whether those extra vertices train, and whether
+they help.
 
-Two mechanics make this work, both small:
+They do: validation RMSE falls from 2.028 to 1.688, a 17 % improvement.
 
-- The input is zero-padded from 2048 to 4096 (row 1 of the grid) and
-  permuted into vertex order before `Forward`. After it, the output is
-  mapped from vertex order back to grid order and row 0 is read as the
-  prediction.
-- The loss is masked: `Training::Loss(target, 2048)` covers vertices
-  `0 … 2047` only — exactly where the placement put grid row 0 — so it
-  seeds gradient only at the IO vertices and the free half
-  is trained by nothing but its usefulness to them. Without the mask,
-  zero-padding the *target* would train the free half to output zero —
-  hidden units demoted to constrained outputs, which is a different
-  (and weaker) thesis.
+## How the example works
 
-Everything else is deliberately identical to the baseline: same data,
-same splits, same normalization and scoring, same depth (`z_max = 8`),
-span (4), seed, schedule, epochs (100), and batch (48). The weight
-count doubles-and-a-bit to 1 572 864 (8 × 4096 × 12 × 4) — the extra
-factor is the twelfth axis — and each forward pass costs about 2.2×
-the baseline's. The only variable under test is the extra capacity.
+**A cube twice the size.** dim 12, so 4096 vertices. The spectrum
+still has 2048 bins.
 
-Train with `lcn_raman_narrow` (weights land at
-`C:/HypercubeLCN/RamanModels/narrow12.w`), write selected
-spectra with `lcn_raman_narrow_extract`, plot with this folder's
-`plot_extracted.py` (it reads `extracted_narrow` and writes
-`extracted_baselines_narrowIO.png`).
+**Where the spectrum goes.** On vertices 0 to 2047, in the same
+Gray-code order as the baseline. Vertices 2048 to 4095 get zeros as
+input. Each of those extra vertices is connected to one spectrum
+vertex and to 11 other extra vertices.
+
+**The loss.** Only vertices 0 to 2047 are compared with the target.
+The extra vertices have no target of their own, so they are trained
+only through their effect on the spectrum vertices.
+
+**Everything else matches the baseline:** the data, normalization and
+scoring, the 8 layers, `gather_span`, seed, learning rate, 100 epochs
+and batch 48. The weight count rises to 1,572,864, because the cube
+has twice the vertices and each has 12 neighbors, not 11.
+
+To run it: train with `lcn_raman_narrow`, write chosen predictions
+with `lcn_raman_narrow_extract`, and plot them with this folder's
+`plot_extracted.py`. They work like the baseline's programs, which are
+described in [examples/README.md](../README.md).
 
 ## Results
 
-**Status: Release run of `lcn_raman_narrow`. The table was produced before the weight layout changed (1.2.0) and before the AxisGray placement existed: that run put bin i on vertex i and zero-padded vertices 2048 … 4095 directly. The same seed now draws a different net on a different placement, so a re-run gives different numbers; it has not been re-run yet.**
+The table is from runs made before two changes: the weight layout
+changed in version 1.2.0, and the Gray-code placement was added (those
+runs put bin i on vertex i). A run today gives different numbers.
 
-The thesis holds, with room to spare. Full LCOHard split, denormalized
-RMSE in counts, against the dim-11 baseline's numbers:
+The dataset is LCOHard: 10,000 training spectra and 2,000 validation
+spectra. Scores are RMSE in raw counts.
 
-| Cube | IO | Training | Validation |
-|------|----|---------:|-----------:|
-| dim 11, N = 2048 | every vertex | 1.978 | 2.028 |
+| Cube | Vertices carrying the spectrum | Training | Validation |
+|------|--------------------------------|---------:|-----------:|
+| dim 11, N = 2048 | all 2048 | 1.978 | 2.028 |
 | **dim 12, N = 4096** | **2048 of 4096** | **1.636** | **1.688** |
 
-Not merely trainable — 17 % better. The zero-fed, loss-free half of
-the cube earns its keep: the run crossed the baseline's final floor
-of 2.028 at epoch 66 and spent the remaining third of the schedule
-pulling away. A free hidden vertex, it turns out, is worth more than
-an input-burdened one.
-
-Run details, from the run that produced those numbers:
-
-- Same 100 epochs, batch 48, lr 0.005 cosine to 5 %, `restore_best`
-  on. Best epoch was **99 of 0–99** — the last, still descending
-  (1.702 at epoch 98, 1.688 at 99). Like the baseline, this floor is
-  a budget, not a wall.
-- The eval pack is the entire 2000-spectrum validation split, so the
-  per-epoch metric and the final validation RMSE are the same number.
-- The train/validation gap is 0.05 counts — the same gap the baseline
-  had. Doubling the weight count to 1 572 864 (157 per training
-  spectrum) moved both scores down together and widened the gap not
-  at all; the sparse gather keeps disciplining the fit.
-- Train time 1 h 37 m, single-threaded — 4.3× the baseline's 22 m,
-  against the 2.2× the operation count predicts. The weight table
-  grew from 2.9 MB to 6.3 MB; the difference is likely the cache's
-  opinion of that. (Training has since gone data-parallel — `kThreads`
-  in [BaselineExtractor.h](../RamanBaseline/BaselineExtractor.h) — so
-  current builds run several times faster; reruns match these scores
-  approximately, not bit-for-bit.)
-- Weights saved to `C:/HypercubeLCN/RamanModels/narrow12.w`.
-
-The oscillation visible mid-run (upticks of 0.3–0.5 counts, e.g.
-2.73 → 3.30 around epoch 37) is the same stochastic bounce the
-baseline showed while the learning rate was near peak, and it damped
-on the same schedule: from epoch ~85 the score moved a hundredth at a
-time. `restore_best` makes the bounce harmless either way.
+Validation sits 0.05 counts above training, the same gap as the
+baseline's, with 1,572,864 weights trained on about 20 million target
+values.
 
 ## The extracts
 
-The same four held-out spectra as the
-[baseline's figure](../RamanBaseline/README.md#the-extracts),
-Validation/351–354, for a direct side-by-side. Grey is the raw
-spectrum, red is the true baseline, blue is the extract.
+The same four validation spectra as the
+[baseline's figure](../RamanBaseline/README.md#the-extracts), 351 to
+354. Grey is the raw spectrum, red the true baseline, blue the
+extract.
 
 ![Narrow-IO extract, Validation 351 through 354](extracted_baselines_narrowIO.png)
 
-The story at 1.7 counts is that there is no story left to see: the
-red trace is buried under the blue in every panel — through the peak
-clusters of 351 and 354, along 352's noisy trough, down 353's steep
-flank. The baseline's figure already showed only hairlines of red;
-here even those are gone. The remaining third of a count between the
-two runs lives below what an overlay at this scale can resolve, which
-is the right problem to have.
+In every panel the extract lies almost exactly on the true baseline,
+so hardly any red shows. It follows not only the baseline's overall
+shape but also its point-to-point noise, which is clearest in 352.
+
+## Settings
+
+These are set in [NarrowConfig.h](NarrowConfig.h), which starts from
+the baseline's settings and changes the cube and the layout:
+
+| Setting | Value |
+|---------|-------|
+| Cube | dim 12, N = 4096 |
+| Layout | A 2 × 2048 grid (`shape = {2, 2048}`): row 0 is the spectrum, row 1 is zeros |
+| Placement | Gray code (`AxisGray`): row 0 lands on vertices 0 to 2047, row 1 on 2048 to 4095. The recorded run predates it and put bin i on vertex i. |
+| Network | 8 layers (`z_max`), `gather_span` 4, the baseline's seed |
+| Weights | 1,572,864 (N × dim × gather_span × z_max) |
+| Training | As the baseline: 100 epochs, batch 48, learning rate 0.005 falling to 5 % of that, `restore_best` on |
+| Model file | `C:/HypercubeLCN/RamanModels/narrow12.w` |
+| Extract folder | `C:/HypercubeLCN/RamanModels/extracted_narrow` |
+
+The dataset, normalization and the rest of the settings are the
+baseline's; see [its README](../RamanBaseline/README.md).
 
 ## Definitions
 
 | Symbol / term | Meaning |
 |---------------|---------|
-| dim | Hypercube dimension. This example uses 12; IO stays 11 bits wide. |
-| N | Vertex count, N = 2ᵈⁱᵐ = 4096. |
-| grid | The 2 × 2048 input layout, `shape = {2, 2048}`. Row 0 is the spectrum, row 1 is zeros. |
-| grid index | Row-major position in the grid, 0 … 4095. Row 0 is grid indices 0 … 2047. |
-| vertex | A cube address, 0 … 4095. `Core` and `Training` work in vertex order. |
-| AxisGray | The placement `BaselineExtractor` applies: grid (row, bin) goes to vertex (row << 11) OR gray(bin). |
-| gray(i) | The binary-reflected Gray code, i XOR (i >> 1). |
-| IO | Grid row 0: the 2048 bins that carry the spectrum and the loss. They land on vertices 0 … 2047, the bit-11 = 0 subcube. |
-| free hidden vertices | Grid row 1, on vertices 2048 … 4095: zero on input, unconstrained by the loss. |
-| masked loss | `Training::Loss(target, 2048)`: the loss covers vertices 0 … 2047 only, which hold grid row 0, so it seeds gradient only on the IO vertices. |
-| RMSE | Root mean squared error in raw counts after denormalization. |
-| LCOHard | The Raman dataset split, same as the dim-11 baseline. |
-| eval pack | The validation spectra scored every epoch; here the whole 2000-spectrum split. |
-| restore_best | Keep the weights from the epoch with the lowest eval RMSE, not the last epoch. |
+| narrow IO | The input and output use only part of the cube: here 2048 of 4096 vertices. |
+| dim, N | Hypercube dimension and vertex count. Here dim 12, so N = 4096. |
+| bin | One of the 2048 spectral positions, in wavenumber order. |
+| vertex | A cube address, 0 … N−1. It is connected to the dim vertices whose numbers differ from its own in one bit. |
+| spectrum vertices | Vertices 0 to 2047, which carry the spectrum and the target. |
+| extra vertices | Vertices 2048 to 4095: zero input, no target. Called free hidden units elsewhere in this repository. |
+| placement, AxisGray | Which vertex each bin is written to. AxisGray puts bin i on vertex `i XOR (i >> 1)`, so adjacent bins are cube neighbors. |
+| z_max | Number of layers. |
+| gather_span | The lookback: how many of the most recent layers each layer reads. |
+| LCOHard | The Raman dataset: 10,000 training spectra and 2,000 validation spectra. |
+| restore_best | Keep the weights of the epoch with the lowest validation RMSE, not the last epoch. |

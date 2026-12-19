@@ -45,9 +45,6 @@ spectra. Scores are RMSE in raw counts.
 | Training | 1.978 |
 | Validation | 2.028 |
 
-The validation score also picks which epoch is kept, so it is a
-selection score, not a fully held-out one.
-
 Validation sits only 0.05 counts above training, with 720,896 weights
 trained on 10,000 spectra. Each spectrum supplies 2048 target values,
 so the training set holds about 20 million of them.
@@ -154,4 +151,3 @@ they are scored.
 | gather_span | The lookback: how many of the most recent layers each layer reads. |
 | LCOHard | The Raman dataset: 10,000 training spectra and 2,000 validation spectra. |
 | restore_best | Keep the weights of the epoch with the lowest validation RMSE, not the last epoch. |
-| selection score | A score on data that also chose the model, so it is slightly optimistic. |
