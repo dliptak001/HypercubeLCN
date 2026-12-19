@@ -54,8 +54,12 @@ Training::Training(Core& core, const TrainingConfig& cfg)
 
     dw_.assign(core_.Weights().size(), 0.f);
     ds_.assign(core_.s_.size(), 0.f);
-    m_.assign(core_.Weights().size(), 0.f);
-    v_.assign(core_.Weights().size(), 0.f);
+    // a borrowing Core is never stepped, so it needs no Adam moments
+    if (core_.owner_ == nullptr)
+    {
+        m_.assign(core_.Weights().size(), 0.f);
+        v_.assign(core_.Weights().size(), 0.f);
+    }
 }
 
 float Training::Loss(std::span<const float> target)
@@ -101,13 +105,14 @@ void Training::Backward()
         throw std::invalid_argument(
             "Training::Backward requires an unconsumed Loss against the "
             "most recent Core::Forward");
-    // A borrowing Core is not told when its owner's weights change, so
-    // check that they are still the ones its last Forward read.
-    if (core_.owner_ != nullptr
-        && core_.owner_->weights_serial_ != core_.seen_weights_serial_)
+    // The weights must still be the ones the last Forward read. A Loss
+    // taken after a weight change passes the check above, and a
+    // borrowing Core is never told that its owner's weights changed.
+    const Core& holder = core_.owner_ ? *core_.owner_ : core_;
+    if (holder.weights_serial_ != core_.seen_weights_serial_)
         throw std::invalid_argument(
-            "Training::Backward: the borrowed weights changed since the "
-            "last Core::Forward");
+            "Training::Backward: the weights changed since the last "
+            "Core::Forward");
 
     const size_t n = core_.n_;
     const size_t dim = core_.dim_;
@@ -238,6 +243,9 @@ void Training::StepPart(std::span<const std::span<const float>> grads,
 {
     if (part >= parts)
         throw std::invalid_argument("Training::StepPart part must be below parts");
+    if (core_.owner_ != nullptr)
+        throw std::invalid_argument(
+            "Training: cannot step a Core that borrows its weights");
     if (t_ == 0)
         throw std::invalid_argument("Training::StepPart needs BeginStep first");
     for (const std::span<const float> g : grads)
@@ -245,6 +253,11 @@ void Training::StepPart(std::span<const std::span<const float>> grads,
         if (g.size() != dw_.size())
             throw std::invalid_argument(
                 "Training::StepPart gradient must be Grad().size() long");
+        // this call overwrites dw_ before it reads the gradients
+        if (g.data() == dw_.data())
+            throw std::invalid_argument(
+                "Training::StepPart gradients must not include this "
+                "Training's own Grad()");
     }
 
     // Work through the share in blocks small enough to stay in the
@@ -286,9 +299,19 @@ void Training::AdamRange(size_t lo, size_t hi)
     {
         const float g = dw_[i];
         m_[i] = b1 * m_[i] + (1.f - b1) * g;
-        v_[i] = b2 * v_[i] + (1.f - b2) * g * g;
+        float v = b2 * v_[i] + (1.f - b2) * g * g;
+        // Treat a second moment too small to be a normal float as zero.
+        // -ffast-math turns the square root below into a fast
+        // approximation that is wrong for such values and would make
+        // the weight NaN. On the main thread the toolchain's fast-math
+        // start-up code already zeroes them; other threads, and other
+        // toolchains, do not. The step is the same either way: a root
+        // this small adds nothing to eps.
+        if (v < std::numeric_limits<float>::min())
+            v = 0.f;
+        v_[i] = v;
         const float mhat = m_[i] / bc1;
-        const float vhat = v_[i] / bc2;
+        const float vhat = v / bc2;
         w[i] -= lr * mhat / (std::sqrt(vhat) + eps);
     }
 }

@@ -38,12 +38,21 @@ inline float MulAdd(float a, float b, float c)
 // vectorizes; the library tanh runs one value at a time and was most of
 // the forward pass. Same method as the Cephes single-precision tanhf: a
 // polynomial below 0.625, and 1 - 2 / (exp(2x) + 1) above it. Worst
-// error measured against double-precision tanh: 1.4 units in the last
-// place (the library's is 0.5).
+// error measured against double-precision tanh: 2.2 units in the last
+// place as built with -ffast-math, which replaces the division with a
+// faster approximate one; 1.4 with an exact division (the library's is
+// 0.5).
 inline float FastTanh(float x)
 {
-    // tanh is 1.0f in float from about 9.01 up, so the clamp loses nothing
-    const float ax = std::min(std::fabs(x), 9.5f);
+    // A NaN must stay NaN, as it does with the library tanh, so that bad
+    // input or a diverged run still shows. -ffast-math lets the compiler
+    // assume there are no NaNs, so test the bits.
+    const bool is_nan =
+        (std::bit_cast<uint32_t>(x) & 0x7fffffffu) > 0x7f800000u;
+    // tanh is 1.0f in float from about 9.01 up, so the clamp loses nothing.
+    // A NaN is worked through as 0: its result is discarded at the end,
+    // and converting a NaN to an integer below would be undefined.
+    const float ax = is_nan ? 0.f : std::min(std::fabs(x), 9.5f);
     // below 0.625: x + x^3 * P(x^2)
     const float z = ax * ax;
     float p = -5.70498872745e-3f;
@@ -67,11 +76,6 @@ inline float FastTanh(float x)
         (static_cast<int32_t>(n) + 127) << 23);
     const float large = 1.0f - 2.0f / (er * scale + 1.0f);
     const float t = (ax < 0.625f) ? small : large;
-    // A NaN must stay NaN, as it does with the library tanh, so that bad
-    // input or a diverged run still shows. -ffast-math lets the compiler
-    // assume there are no NaNs, so test the bits.
-    const bool is_nan =
-        (std::bit_cast<uint32_t>(x) & 0x7fffffffu) > 0x7f800000u;
     return is_nan ? x : std::copysign(t, x);
 }
 
@@ -235,8 +239,7 @@ void Core::Forward(const float* input_field)
         throw std::invalid_argument("Core::Forward input_field is null");
 
     ++forward_serial_;
-    if (owner_ != nullptr)
-        seen_weights_serial_ = owner_->weights_serial_;
+    seen_weights_serial_ = (owner_ ? owner_ : this)->weights_serial_;
     float* s = s_.data();
     const float* w = wp_;
     const size_t n = n_;

@@ -99,8 +99,9 @@ public:
     ///         guard: Forward(a), Loss, Forward(b), Backward would
     ///         otherwise mix b's activations with a's loss seed; a second
     ///         Backward without a fresh Loss would re-read a dirtied seed),
-    ///         or if the Core borrows its weights and they have changed
-    ///         since its last Forward.
+    ///         or if the weights have changed since the Core's last
+    ///         Forward (by Adam, a step in parts, Core::LoadWeights or
+    ///         RestoreBest, on this Core or on the one it borrows from).
     void Backward();
 
     /// @brief Zero the accumulated gradient. Call at the start of each
@@ -145,10 +146,12 @@ public:
     /// given, so the result does not depend on @p parts.
     ///
     /// Afterwards @ref Grad holds the summed gradient, as it does after
-    /// @ref AccumulateGrad.
+    /// @ref AccumulateGrad. @p grads must not include this Training's
+    /// own @ref Grad: it is overwritten before the gradients are read.
     /// @throws std::invalid_argument if @p part is not below @p parts, a
-    ///         gradient is not @ref Grad().size() long, or @ref BeginStep
-    ///         has never been called.
+    ///         gradient is not @ref Grad().size() long or is this
+    ///         Training's own, @ref BeginStep has never been called, or
+    ///         the Core borrows its weights.
     void StepPart(std::span<const std::span<const float>> grads,
                   size_t part, size_t parts);
 

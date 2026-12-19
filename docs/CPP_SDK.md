@@ -257,7 +257,7 @@ an output confined to (−1, 1), apply `std::tanh` to `Output()` yourself.
 | `Grad()` | The accumulated gradient, laid out like `Weights()`. |
 | `AccumulateGrad(span)` | Adds another gradient into this one. Throws unless the length matches. |
 | `BeginStep()` | Starts an Adam step that is taken in parts. Call it once, then `StepPart` for every part. |
-| `StepPart(grads, part, parts)` | For one share of the weights: sets the gradient to the sum of `grads` and takes the Adam step. Different parts may run on different threads at once. |
+| `StepPart(grads, part, parts)` | For one share of the weights: sets the gradient to the sum of `grads` and takes the Adam step. Different parts may run on different threads at once. `grads` must not include this trainer's own `Grad()`. |
 | `Config()` | The `TrainingConfig` it was built with. |
 | `CosineLR(lr_max, lr_min, epoch, num_epochs)` | The formula `SetEpoch` uses, as a free function. |
 
@@ -392,13 +392,13 @@ The library throws `std::invalid_argument` for:
 - A config value out of range, from either constructor.
 - A wrong length passed to `Forward`, `Loss`, `LoadWeights`,
   `AccumulateGrad`, or `StepPart`.
-- A `StepPart` whose part is not below `parts`, or with no `BeginStep`
-  before it.
+- A `StepPart` whose part is not below `parts`, with no `BeginStep`
+  before it, or given the trainer's own `Grad()`.
 - A null pointer passed to a pointer overload.
 - A `Backward` out of order; see [Call order](#call-order).
-- A `LoadWeights`, `Adam`, `BeginStep` or `RestoreBest` on a `Core`
-  that borrows its weights, or a `Backward` after the borrowed weights
-  have changed.
+- A `LoadWeights`, `Adam`, `BeginStep`, `StepPart` or `RestoreBest` on
+  a `Core` that borrows its weights.
+- A `Backward` after the weights have changed with no `Forward` since.
 
 A config too large for memory throws `std::bad_alloc` (or
 `std::length_error`) from allocation.

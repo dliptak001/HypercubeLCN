@@ -190,10 +190,12 @@ private:
     // records it at Loss and Backward checks it: the stale-gradient guard.
     uint64_t forward_serial_ = 0;
     // Bumped whenever this Core's own weights change (LoadWeights, a
-    // Training step). A borrowing Core cannot see those calls, so its
-    // Forward records the owner's count and Training::Backward checks it.
+    // Training step). Forward records the count of the Core that holds
+    // the weights (this one, or the owner) and Training::Backward checks
+    // it, so a gradient is never built from activations that predate a
+    // weight change.
     uint64_t weights_serial_ = 0;
-    uint64_t seen_weights_serial_ = 0;  // borrowing Core only
+    uint64_t seen_weights_serial_ = 0;  // weights_serial_ at the last Forward
     // The Core whose weights this one reads; null when it holds its own.
     const Core* owner_ = nullptr;
     // Where Forward and Backward read the weights: w_, or the owner's.
