@@ -1,69 +1,88 @@
 # HypercubeLCN examples
 
-Worked applications of the `Core` / `Training` library. Five build
-targets from
-three examples — the dim-11 Raman baseline, its dim-12 narrow-IO
-variant, and MNIST classification:
+Three worked examples of the `Core` / `Training` library, built as five
+programs:
 
 | Program | What it does |
 |---------|--------------|
-| `lcn_raman` | Train the baseline extractor, score it, save the weights |
-| `lcn_raman_extract` | Load saved weights, write selected predictions to disk |
-| `lcn_raman_narrow` | Same task on a dim-12 cube with 2048-wide IO |
-| `lcn_raman_narrow_extract` | Extraction for the narrow-IO model |
-| `lcn_mnist` | MNIST classification on a dim-11 cube, with a test-noise sweep |
+| `lcn_raman` | Trains the Raman baseline extractor, scores it, saves the weights |
+| `lcn_raman_extract` | Loads saved weights and writes chosen predictions to disk |
+| `lcn_raman_narrow` | The same task on a dim-12 cube, using half its vertices for input and output |
+| `lcn_raman_narrow_extract` | Writes predictions from that model |
+| `lcn_mnist` | MNIST digit classification on a dim-11 cube |
 
-Every knob is a `constexpr` at the top of a source file; there are no
-command-line arguments. Change the constant, rebuild, run.
+Every setting is a `constexpr` near the top of a source or header file.
+There are no command-line arguments: change the constant, rebuild, run.
 
-## The task: Raman baseline extraction
+## The examples
 
-A Raman spectrum is a line of 2048 amplitudes: sharp molecular peaks
-riding on a slow, unwanted background (fluorescence, mostly). The task
-is regression from the spectrum to that background, so it can be
-subtracted and the peaks measured cleanly.
+### Raman baseline (dim 11)
 
-The fit to the cube is direct. With `dim = 11` the hypercube has
-`N = 2048` vertices, exactly one per spectral bin, so a spectrum is
-already a field and no packing step exists. `Core` takes that field in
-vertex order, so the example chooses the placement itself:
-`BaselineExtractor` puts bin i on vertex gray(i) = i XOR (i >> 1) (the
-AxisGray mode of the example helper
-[common/Embedding.h](common/Embedding.h)), so adjacent wavenumbers sit
-on cube neighbors, and maps the output back to bin order. The gather
-mixes information across the line while training shapes what
-"background" means. The working configuration lives in
-`MakeCoreConfig()` / `MakeTrainConfig()` / `MakeGridConfig()` in
-[RamanBaseline/BaselineExtractor.h](RamanBaseline/BaselineExtractor.h):
-AxisGray placement, `z_max = 8`, `gather_span = 4`,
-cosine schedule from `5e-3` down to 5 percent of peak, `restore_best`
-on.
+A Raman spectrum is 2048 amplitudes: sharp molecular peaks on a slow,
+unwanted background (mostly fluorescence). The task is regression from
+the spectrum to that background, so it can be subtracted and the peaks
+measured cleanly.
 
-The narrow-IO variant
-([RamanBaselineNarrowIO](RamanBaselineNarrowIO/README.md)) runs the
-same task on a dim-12 cube whose other 2048 vertices are free hidden
-units — zero-fed on input, unconstrained by the loss — and beats the
-baseline (1.688 vs 2.028 validation RMSE, both recorded before the
-AxisGray placement was added). Its README carries the thesis and the
-results.
+With `dim = 11` the cube has N = 2048 vertices, one for each spectral
+bin.
 
-The MNIST example ([mnist](mnist/README.md)) is the first
-classification task on the LCN: the 28 × 28 image resized onto two
-32 × 32 planes (ink plus gradient) filling a dim-11 cube, the
-10-class one-hot pattern striped across all 2048 output vertices
-(vertex `v` targets class `v % 10`), prediction by argmax over the
-per-class replica means, with per-epoch affine augmentation of the
-raw digits. The default configuration scores 99.25 % clean test
-accuracy; its README explains the striped-regression scheme and
-records the reference run.
+**Placement.** The example chooses which vertex holds which bin. Bin i
+goes to vertex `i XOR (i >> 1)`, the Gray code of i. Two neighboring
+bins then differ in one bit, so they are neighbors on the cube. The
+output is mapped back to bin order the same way. This is the `AxisGray`
+mode of the helper [common/Embedding.h](common/Embedding.h).
 
-## Data
+**Configuration.** It is in
+[RamanBaseline/BaselineExtractor.h](RamanBaseline/BaselineExtractor.h),
+in `MakeCoreConfig()`, `MakeTrainConfig()` and `MakeGridConfig()`:
 
-The dataset ships as a release asset of the
+- `z_max = 8`, `gather_span = 4`
+- learning rate `5e-3`, falling to 5 % of that
+- `restore_best` on
+- `kEpochs = 100`, `kBatch = 48`
+
+The write-up and results are in
+[RamanBaseline/README.md](RamanBaseline/README.md).
+
+### Raman, narrow IO (dim 12)
+
+The same task on a dim-12 cube. The spectrum uses 2048 of the 4096
+vertices. The other 2048 are free hidden units: their input is zero,
+and the loss ignores their output.
+
+It scores 1.688 validation RMSE against the baseline's 2.028. Both
+figures are from runs made before the Gray-code placement was added.
+
+The write-up and results are in
+[RamanBaselineNarrowIO/README.md](RamanBaselineNarrowIO/README.md).
+
+### MNIST
+
+Digit classification on a dim-11 cube, the first classification task on
+the LCN:
+
+- **Input:** the 28 × 28 image is resized onto two 32 × 32 planes, the
+  ink and its gradient magnitude. Together they fill the 2048 vertices.
+- **Target:** striped. Vertex `v` belongs to class `v % 10`; the target
+  is +1 on the correct class's vertices and −1 on the others.
+- **Prediction:** the class whose vertices have the highest mean
+  output.
+- **Augmentation:** each epoch, every training digit gets a small
+  random rotation, scale, shift, shear and noise before it is resized.
+- **Noise sweep (optional):** scores the trained network on test images
+  with increasing added noise.
+
+The recorded run scores 99.25 % test accuracy. The write-up, the
+results and the data files it needs are in
+[mnist/README.md](mnist/README.md).
+
+## Raman data
+
+The dataset is a release asset of the
 [HypercubeAIData](https://github.com/dliptak001/HypercubeAIData)
 repository (about 75 MB zipped, roughly 1 GB unpacked). Download
 [RamanSpectraLCOHard.zip](https://github.com/dliptak001/HypercubeAIData/releases/download/v1.0/RamanSpectraLCOHard.zip)
-and unpack it into `C:\HypercubeAI\data`, so the tree lands at:
+and unpack it into `C:\HypercubeAI\data`, so the tree is:
 
 ```text
 C:\HypercubeAI\data\RamanSpectraLCOHard\
@@ -71,64 +90,79 @@ C:\HypercubeAI\data\RamanSpectraLCOHard\
   Validation\    same layout
 ```
 
-All four programs read it in place from that path, via `kRamanDataRoot` in
+The four Raman programs read it from that path, which is
+`kRamanDataRoot` in
 [RamanBaseline/RamanPaths.h](RamanBaseline/RamanPaths.h).
 
-Each `.data.txt` is one spectrum (2048 comma-separated floats, one
-line); the matching `.label.txt` is its ground-truth baseline.
+Each `.data.txt` is one spectrum: 2048 comma-separated floats on one
+line. The matching `.label.txt` is its true baseline.
 
-Normalization is per spectrum: the input's min/max maps it to
-`[-1, 1]`, and the label is mapped with the *input's* min and range,
-never its own, so the inverse transform of a prediction lands back in
-real counts. Training loss is reported in normalized units
-(`train_loss (norm)`), while the scoring RMSE is in counts
-(`eval_rmse (counts)`) - the two columns of the epoch log.
+**Normalization.** Each spectrum is scaled to `[-1, 1]` using its own
+minimum and maximum. Its label is scaled with the same two numbers (the
+spectrum's, not the label's own), so a prediction converts straight
+back to real counts.
+
+The epoch log has one column in each unit:
+
+- `train_loss (norm)`: the training loss, in scaled units.
+- `eval_rmse (counts)`: the validation RMSE, in real counts.
 
 ## `lcn_raman`: train and score
 
-Loads `kTrainSamples` from `Training` and `kTestSamples` from
-`Validation` (constants at the top of
-[RamanBaseline/lcn_raman.cpp](RamanBaseline/lcn_raman.cpp);
-0 means the whole split), then trains for `kEpochs` epochs of
-minibatch size `kBatch`. After every epoch it prints the training loss
-and the RMSE over the eval pack; that RMSE is also the `restore_best`
-metric, so the run ends on the best-eval weights, not the last-epoch
-ones. The eval pack is the first `kEval` validation spectra (by default
-all of them), so the final validation RMSE is a selection score.
+What a run does:
 
-After training it saves the weights to `kRamanModelStem` (a `.w` file
-under `C:/HypercubeLCN/RamanModels/`), reloads them into a fresh
-extractor, and checks the two agree on a probe spectrum before
-trusting the file.
+1. Loads `kTrainSamples` spectra from `Training` and `kTestSamples`
+   from `Validation`. Both constants are at the top of
+   [RamanBaseline/lcn_raman.cpp](RamanBaseline/lcn_raman.cpp); 0 means
+   the whole split.
+2. Trains for `kEpochs` epochs with batch size `kBatch`.
+3. After each epoch, prints the training loss and the RMSE over the
+   first `kEval` validation spectra (all of them by default).
+4. Saves the weights to a `.w` file, reloads them into a fresh
+   extractor, and checks that both give the same output on one
+   spectrum.
+5. Prints the RMSE over the full training and validation splits.
 
-The file starts with a four-character tag, `LCN3`, that marks it as
-this format. After the tag come dim, `z_max`, `gather_span`, and the
-extractor's placement (mode and shape), then the weights. Loading
-refuses a file whose tag or any of those values does not match.
+**Which epoch is kept.** The per-epoch validation RMSE is also the
+score `restore_best` uses. So the run ends on the epoch with the lowest
+validation RMSE, not the last one. That makes the final validation
+RMSE a selection score: the same data chose the model, so it is
+slightly optimistic.
 
-The final line reports RMSE over the full train and validation splits.
+**The weight file.** Its path is `kRamanModelStem` plus `.w`, under
+`C:/HypercubeLCN/RamanModels/`. The file starts with a four-character
+tag, `LCN3`, that marks it as this format. After the tag come dim,
+`z_max`, `gather_span`, and the extractor's placement (mode and shape),
+then the weights. Loading refuses a file whose tag or any of those
+values does not match.
 
-Set `kSkipTrain = true` to skip training and score an already-saved
-`.w` file instead.
+**Scoring without training.** Set `kSkipTrain = true` to load an
+already-saved `.w` file and score it.
 
 ## `lcn_raman_extract` and the plot
 
-Training prints aggregate RMSE; to actually look at predictions, run
-`lcn_raman_extract`. Its knobs sit at the top of
+`lcn_raman` prints only overall RMSE. To look at individual
+predictions, run `lcn_raman_extract`.
+
+Its settings are at the top of
 [RamanBaseline/lcn_raman_extract.cpp](RamanBaseline/lcn_raman_extract.cpp):
-which split, which spectrum indices, and the output directory. It loads
-the saved weights, predicts a baseline for each listed spectrum, and
-writes one `{index}.pred.txt` per spectrum plus a `manifest.txt`
-recording the stem, split, and indices.
+the split (`kSplit`), the spectra (`kIndices`), and the output folder
+(`kOutDir`).
+
+It loads the saved weights, predicts a baseline for each listed
+spectrum, and writes:
+
+- one `{index}.pred.txt` per spectrum
+- a `manifest.txt` recording the model, the split and the indices
 
 [RamanBaseline/plot_extracted.py](RamanBaseline/plot_extracted.py)
-reads that manifest - no second index list to keep in sync - and
-overlays spectrum, ground-truth baseline, and prediction for each
-extracted index into `extracted_baselines.png` (needs numpy and
-matplotlib).
+reads that manifest, so the list of spectra is kept in one place. For
+each one it overlays the spectrum, the true baseline and the
+prediction, and saves `extracted_baselines.png`. It needs numpy and
+matplotlib.
 
-The loop, end to end: train once, pick indices to inspect, extract,
-plot, adjust knobs, repeat.
+The narrow-IO example has its own two programs and plot script, which
+work the same way.
 
 ## Folder layout
 
@@ -136,11 +170,11 @@ plot, adjust knobs, repeat.
 examples/
   README.md               this file
   common/
-    print_config.h            run banners (Core / Training)
+    print_config.h            prints a run's Core / Training settings
     Embedding.*               grid order <-> vertex order (AxisGray, HilbertGray)
     pack_field.h              pack a short pattern into a length-N field
     find_data_dir.h           MNIST IDX location check
-    worker_pool.h             persistent threads for data-parallel training
+    worker_pool.h             thread pool for data-parallel training
     SpatialEmbed.*            image -> cube embedding (HypercubeCNN port)
     SpatialAug.*              affine/elastic/noise augmentation (HypercubeCNN port)
   RamanBaseline/
@@ -163,8 +197,8 @@ examples/
     plot_extracted.py         overlay plot (reads extracted_narrow)
     extracted_baselines_narrowIO.png   the README's figure
   mnist/
-    README.md                 classification as striped regression
-    lcn_mnist.cpp             train, score, and noise-sweep entry point
+    README.md                 the MNIST example: scheme and results
+    lcn_mnist.cpp             train-and-score entry point
     mnist_idx.h               MNIST IDX loader
 ```
 
@@ -176,20 +210,14 @@ path; only its config and entry points are its own.
 
 | Symbol / term | Meaning |
 |---------------|---------|
-| Core, Training | The library's network and its trainer. |
-| dim, N | Hypercube dimension and vertex count, N = 2ᵈⁱᵐ. |
+| Core, Training | The library's network class and its trainer. |
+| dim, N | Hypercube dimension and vertex count, `N = 2^dim`. |
 | bin | One of a spectrum's 2048 positions, in wavenumber order. |
-| vertex | A cube address, 0 … N−1. |
-| placement, AxisGray | Which vertex each bin is written to. `Core` works in vertex order; `BaselineExtractor` applies the placement with the example helper `Embedding`. AxisGray Gray-codes each axis, so adjacent bins land on cube neighbors. |
-| gray(i) | The binary-reflected Gray code, i XOR (i >> 1). |
-| z_max | Number of depths. |
-| gather_span | Lookback window width. |
-| free hidden units | Vertices beyond the IO: zero-fed on input, unconstrained by the loss. |
-| eval pack | The first `kEval` validation spectra, scored every epoch. |
-| restore_best | Keep the weights of the epoch with the lowest eval RMSE. |
-| RMSE | Root mean squared error, in raw counts after denormalization. |
-| kTrainSamples, kTestSamples, kEval, kSkipTrain | Constants at the top of each `lcn_raman*.cpp`: spectra loaded per split, eval-pack size, and load-instead-of-train. |
-| kEpochs, kBatch | Epoch count and minibatch size, in `BaselineExtractor.h`. |
-| kRamanDataRoot, kRamanModelStem | Data root and model path stem, in `RamanPaths.h`. |
-| .w file, LCN3 | Saved weights and their format tag. |
-| manifest.txt | The extractor's record of model stem, split, and indices, read by `plot_extracted.py`. |
+| placement, AxisGray | Which vertex each bin is written to. AxisGray puts bin i on vertex `i XOR (i >> 1)`, so adjacent bins are cube neighbors. |
+| z_max | Number of depths (layers). |
+| gather_span | The lookback: how many of the most recent layers each depth reads. |
+| free hidden units | Vertices that carry neither input nor target: fed zeros, and ignored by the loss. |
+| restore_best | Keep the weights of the epoch with the lowest validation RMSE. |
+| selection score | A score on data that also chose the model, so it is slightly optimistic. |
+| .w file, LCN3 | The saved weights, and the four-character tag at the start of the file. |
+| manifest.txt | The extractor's record of model, split and indices, read by `plot_extracted.py`. |
