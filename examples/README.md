@@ -52,7 +52,7 @@ vertices. The other 2048 are free hidden units: their input is zero,
 and the loss ignores their output.
 
 It scores 1.600 validation RMSE against the baseline's 1.887, and
-trains in 4 min 21 s against 1 min 29 s.
+trains in 3 min 17 s against 1 min 12 s.
 
 The write-up and results are in
 [RamanBaselineNarrowIO/README.md](RamanBaselineNarrowIO/README.md).
@@ -73,7 +73,7 @@ the LCN:
 - **Noise sweep (optional):** scores the trained network on test images
   with increasing added noise.
 
-The recorded run scores 99.28 % test accuracy and trains in 6.0
+The recorded run scores 99.28 % test accuracy and trains in 4.4
 minutes. The write-up, the results and the data files it needs are in
 [mnist/README.md](mnist/README.md).
 

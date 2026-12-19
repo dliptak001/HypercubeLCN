@@ -59,7 +59,7 @@ of [lcn_mnist.cpp](lcn_mnist.cpp):
 | `MakeCoreConfig()` | The network: dim, `z_max`, `gather_span`, seed |
 | `MakeTrainConfig()` | The learning rate and its decay, and `restore_best` |
 | `kEpochs`, `kBatch` | Epoch count and batch size |
-| `kThreads` | Training threads, 4 by default. 0 means half the logical CPUs. More were slower: a run on 16 threads took over twice as long as on 4 |
+| `kThreads` | Training threads, 4 by default. 0 means half the logical CPUs. More were slower: a run on 8 threads took 13 % longer than on 4 |
 | `kAugEnabled`, `kAug…` | Augmentation on or off, and its ranges |
 | `kTrainSamples`, `kTestSamples` | How many images to load. 0 means the whole file |
 | `kTestNoiseSweep` | When true, the trained network is also scored on test images with added noise, at a range of noise levels |
@@ -82,7 +82,7 @@ The recorded run:
 | Test accuracy | **99.28 %** |
 | Train accuracy | 99.31 % |
 | Kept epoch | 42, counting from 0, of 50 |
-| Training time | **6.0 min** on 4 threads of a laptop processor (Intel Core i9-13900HX) |
+| Training time | **4.4 min** on 4 threads of a laptop processor (Intel Core i9-13900HX) |
 
 The time includes scoring the 10,000 test images after every epoch.
 
