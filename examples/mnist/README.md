@@ -69,25 +69,20 @@ lines give the kept epoch and the final training and test accuracy.
 
 ## Results
 
-The table is from a run with `z_max = 10` (901,120 weights), made
-before the weight layout changed in version 1.2.0. The source now uses
-`z_max = 11` (991,232 weights), so a run today gives somewhat different
-numbers.
-
 The recorded run:
 
-- **Network:** dim 11, `z_max` 10, `gather_span` 4, seed
-  234791766227647176.
+- **Network:** dim 11, `z_max` 11, `gather_span` 4, seed
+  234791766227647176; 991,232 weights.
 - **Training:** 50 epochs, batch 48, learning rate 5e-3 falling to 5 %
   of that, `restore_best` on.
 - **Input:** augmentation on, fields rescaled to [0, 1].
 
 | Metric | Value |
 |--------|-------|
-| Test accuracy | **99.25 %** |
-| Train accuracy | 99.30 % |
-| Kept epoch | 43 of 50 |
-| Wall time | 30.3 min at 12 threads |
+| Test accuracy | **99.21 %** |
+| Train accuracy | 99.31 % |
+| Kept epoch | 45 of 50 |
+| Wall time | 17.3 min at 16 threads |
 
 For comparison, typical MNIST test accuracies are about 92 % for
 logistic regression, 98 % for a good MLP, and 99.3 % for a small CNN.

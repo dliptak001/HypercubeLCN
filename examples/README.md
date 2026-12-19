@@ -72,7 +72,7 @@ the LCN:
 - **Noise sweep (optional):** scores the trained network on test images
   with increasing added noise.
 
-The recorded run scores 99.25 % test accuracy. The write-up, the
+The recorded run scores 99.21 % test accuracy. The write-up, the
 results and the data files it needs are in
 [mnist/README.md](mnist/README.md).
 

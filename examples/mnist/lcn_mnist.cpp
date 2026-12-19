@@ -32,7 +32,7 @@
 ///
 /// Reference run (50 epochs, clean test; details in README.md) —
 /// DualPlaneResize + aug + zero-centered fields + striped readout:
-///   99.25 % test / 99.30 % train, best epoch 43, 30 min @ 12 threads
+///   99.21 % test / 99.31 % train, best epoch 45, 17 min @ 16 threads
 ///
 /// Optional test-only AWGN (additive white Gaussian noise) on the input
 /// field, after the [0, 1] remap; training stays clean. Demo knobs
