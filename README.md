@@ -158,7 +158,7 @@ counts.
 The LCN, with a dim-11 cube matched to the 2048-bin spectrum and
 every weight trained, scores **1.84 training / 1.89 validation**.
 
-Training takes **1 minute 39 seconds**: all 100 epochs, on four
+Training takes **1 minute 29 seconds**: all 100 epochs, on four
 threads of a laptop processor (Intel Core i9-13900HX).
 
 ![Validation extract, spectra 351 through 354](examples/RamanBaseline/extracted_baselines.png)
@@ -173,7 +173,7 @@ loss: free hidden units.
 
 Result: **1.56 training / 1.60 validation**, 15 % below the dim-11
 baseline, with a similar gap between training and validation. It
-trains in **5 minutes 32 seconds** on the same four threads. The
+trains in **4 minutes 21 seconds** on the same four threads. The
 write-up is
 [`examples/RamanBaselineNarrowIO/`](examples/RamanBaselineNarrowIO/README.md).
 
