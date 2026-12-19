@@ -14,9 +14,7 @@ DIM = 6
 EPOCHS = 40
 rng = np.random.default_rng(0)
 
-# The target below is defined on vertices (x[v ^ 1] is v's axis-0 cube
-# neighbor), so keep the field in vertex order.
-net = hl.LCN(dim=DIM, embed="none", gather_span=3, tanh_last=False,
+net = hl.LCN(dim=DIM, gather_span=3, tanh_last=False,
              lr=1e-2, lr_min_frac=0.05, restore_best=True)
 n = net.N
 

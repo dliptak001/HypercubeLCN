@@ -8,6 +8,8 @@
 #include <stdexcept>
 #include <string>
 
+namespace lcn_ex {
+
 namespace {
 
 // Binary-reflected Gray code: n and n+1 differ in exactly one bit.
@@ -161,7 +163,8 @@ Embedding::Embedding(std::span<const size_t> shape, EmbeddingMode mode)
         }
     }
 
-    // Invert while building: Transform reads inverse_[v] for each vertex v.
+    // Invert while building: both transforms walk the vertices and read
+    // inverse_[v].
     const auto rank = static_cast<uint32_t>(bits.size());
     n_ = uint32_t{1} << dim;
     mode_ = mode;
@@ -190,3 +193,24 @@ void Embedding::Transform(std::span<const float> in, std::span<float> out) const
     for (uint32_t v = 0; v < n_; ++v)
         dst[v] = src[inv[v]];
 }
+
+void Embedding::InverseTransform(std::span<const float> in, std::span<float> out) const
+{
+    if (in.size() != n_ || out.size() != n_)
+        throw std::invalid_argument(
+            "Embedding::InverseTransform: buffers must both have length N");
+
+    const float* src = in.data();
+    float* dst = out.data();
+    if (mode_ == EmbeddingMode::None)
+    {
+        std::copy(src, src + n_, dst);
+        return;
+    }
+
+    const uint32_t* inv = inverse_.data();
+    for (uint32_t v = 0; v < n_; ++v)
+        dst[inv[v]] = src[v];
+}
+
+} // namespace lcn_ex

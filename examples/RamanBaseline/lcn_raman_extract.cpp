@@ -14,7 +14,8 @@
 
 // Load the model lcn_raman saved, predict baselines for kIndices from kSplit,
 // and write them (plus a manifest) for plot_extracted.py. The model's
-// CoreConfig must match the one it was trained with; LoadWeights checks.
+// CoreConfig and GridConfig must match the ones it was trained with;
+// LoadWeights checks.
 static constexpr const char* kSplit = "Validation";
 static constexpr int kIndices[] = {351, 352, 353, 354};
 static constexpr const char* kOutDir = "C:/HypercubeLCN/RamanModels/extracted";
@@ -30,7 +31,8 @@ int main()
         const std::string stem(kRamanModelStem);
         const std::filesystem::path out_dir(kOutDir);
 
-        BaselineExtractor ex(MakeCoreConfig(), MakeTrainConfig());
+        BaselineExtractor ex(MakeCoreConfig(), MakeTrainConfig(),
+                             MakeGridConfig());
         LoadExtractor(ex, stem);
         const auto split = LoadRamanIndices(split_dir, indices);
 

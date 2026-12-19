@@ -31,13 +31,14 @@ namespace hcnn {
  * to Core::Forward as-is. Do not re-pad or truncate it afterwards: that would
  * overwrite a non-zero pad_value for unused cells.
  *
- * Layout is always a flat float[N] for **one** input channel, in grid order
- * (the cell order described per mode below). Core::Forward then places that
- * grid on vertices with CoreConfig::embed. Set CoreConfig::shape to match
- * where the layout is a power-of-two grid: {S, S} for ResizeToFit and
- * {2, S, S} for DualPlaneResize, each at full occupancy. PadLow and
- * PadLowCenter rows are 28 wide for MNIST, not a power of two, so no
- * shape describes them; leave shape unset (one axis of N).
+ * Layout is always a flat float[N] for **one** input channel, in the cell
+ * order described per mode below. Core::Forward takes the buffer in vertex
+ * order, so cell i lands on vertex i. To put neighboring pixels on cube
+ * neighbors instead, permute the buffer with lcn_ex::Embedding (Embedding.h)
+ * before Forward, where the layout is a power-of-two grid: shape {S, S} for
+ * ResizeToFit and {2, S, S} for DualPlaneResize, each at full occupancy.
+ * PadLow and PadLowCenter rows are 28 wide for MNIST, not a power of two,
+ * so no shape describes them.
  * Multi-channel networks are out of scope; use custom packing for c_in > 1.
  *
  * Bilinear OOB samples use pad_value (set to image background for digit-like
@@ -53,7 +54,7 @@ enum class SpatialEmbedMode {
     PadLow,
 
     /**
-     * Full native image in the low grid indices plus a centered crop after it:
+     * Full native image in the low cells plus a centered crop after it:
      *   out[0 .. H*W)              = image (row-major)
      *   out[H*W .. H*W + crop_h*crop_w) = centered crop (row-major)
      *   out[H*W + crop_h*crop_w .. N)   = pad_value
@@ -132,7 +133,7 @@ struct SpatialEmbedPlan {
 
 /**
  * @class SpatialEmbedder
- * @brief Maps 2D images into a length-N grid buffer for the LCN (P <= N).
+ * @brief Maps 2D images into a length-N input buffer for the LCN (P <= N).
  *
  * Stateless aside from config. Thread-safe for concurrent embed() with a
  * fixed config.

@@ -15,10 +15,13 @@ and unlike its fixed-preprocessor siblings it brings no preprocessor
 at all: the
 hypercube itself is the model, and every weight in it is trained. The
 cube is the same length as the spectrum (`N = 2048`, dim 11), so a
-spectrum is already a field and there is nothing to pack. The
-AxisGray embedding places bin i on vertex gray(i) = i XOR (i >> 1),
-which puts every pair of adjacent bins on cube neighbors; `Predict`
-maps the output back to bin order. Eight
+spectrum is already a field and there is nothing to pack. `Core`
+takes that field in vertex order, so `BaselineExtractor` chooses the
+placement: it writes bin i to vertex gray(i) = i XOR (i >> 1) (the
+AxisGray mode of the example helper `Embedding`, in
+`examples/common`), which puts every pair of adjacent bins on cube
+neighbors, for both the input and the label; `Predict` maps the
+output back to bin order. Eight
 depths rewrite that field in place, each vertex mixing a span-4
 window of its neighbors' recent history through its own private
 weight table, and the last depth writes its sum raw — a baseline in
@@ -34,7 +37,7 @@ Train with `lcn_raman`, write selected spectra with
 
 ## Results
 
-**Status: Release run of `lcn_raman`. The table was produced before the weight layout changed (1.2.0) and before the AxisGray embedding existed: that run placed bin i on vertex i. The same seed now draws a different net on a different placement, so a re-run gives different numbers; it has not been re-run yet.**
+**Status: Release run of `lcn_raman`. The table was produced before the weight layout changed (1.2.0) and before the AxisGray placement existed: that run placed bin i on vertex i. The same seed now draws a different net on a different placement, so a re-run gives different numbers; it has not been re-run yet.**
 
 Full LCOHard split — 10000 training spectra, 2000 held-out validation
 spectra. Denormalized RMSE in raw counts (see [Error](#error)).
@@ -172,7 +175,7 @@ results above:
 | Knob | Value |
 |------|-------|
 | Cube | dim 11, N = 2048 |
-| Embedding | AxisGray, shape unset (one axis of 2048). The recorded run predates it and used bin i on vertex i. |
+| Placement | AxisGray on one axis of 2048 (`MakeGridConfig`), applied by `BaselineExtractor`. The recorded run predates it and used bin i on vertex i. |
 | Depths | z_max 8, gather_span 4, tanh_last off, seed 934791766227647176 |
 | Weights | 720 896 floats (z_max × N × dim × span) |
 | Training | 100 epochs, batch 48, Adam (β1 0.9, β2 0.999, ε 1e-8) |
@@ -255,8 +258,8 @@ percent-of-peak error are out of scope.
 | dim | Hypercube dimension. This example uses 11. |
 | N | Vertex count, N = 2ᵈⁱᵐ = 2048. Spectrum length and field length. |
 | bin | One of the 2048 spectral positions, in wavenumber order. The grid index of the spectrum. |
-| vertex | A cube address, 0 … N−1. The network computes in vertex order. |
-| embed, AxisGray | The placement of bins on vertices. AxisGray puts bin i on vertex i XOR (i >> 1), so adjacent bins are cube neighbors. |
+| vertex | A cube address, 0 … N−1. `Core` and `Training` work in vertex order. |
+| placement, AxisGray | Which vertex each bin is written to; `BaselineExtractor` applies it, `Core` never sees it. AxisGray puts bin i on vertex i XOR (i >> 1), so adjacent bins are cube neighbors. |
 | gray(i) | The binary-reflected Gray code, i XOR (i >> 1). |
 | z_max | Depth count. This example uses 8. |
 | span, gather_span | Lookback window width. This example uses 4. |
@@ -264,4 +267,4 @@ percent-of-peak error are out of scope.
 | LCOHard | The Raman dataset split: 10000 training spectra, 2000 held-out. |
 | eval pack | The first kEval validation spectra, scored every epoch; that RMSE picks the restore-best epoch. |
 | restore_best | Keep the weights from the epoch with the lowest eval RMSE, not the last epoch. |
-| .w file, LCN3 | The saved-weights file and its format tag; it records the embedding along with the weights. |
+| .w file, LCN3 | The saved-weights file and its format tag; it records the placement along with the weights. |

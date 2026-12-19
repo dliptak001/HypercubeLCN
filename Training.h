@@ -64,22 +64,20 @@ public:
     /// @brief Squared-error loss (0.5 * SSE) against the most recent
     /// Forward, and the gradient seed for @ref Backward.
     ///
-    /// The target is in the same grid order as the input and goes through
-    /// the Core's embedding. A target shorter than N covers grid indices
-    /// 0 .. target.size()-1 only; every vertex holding a later grid index
-    /// is a free hidden unit, unconstrained by the loss. Under None those
-    /// are vertices target.size() .. N-1.
+    /// Entry v of @p target is the target for vertex v. A target shorter
+    /// than N covers vertices 0 .. target.size()-1 only; the remaining
+    /// vertices are free hidden units, unconstrained by the loss.
     /// @throws std::invalid_argument if @p target is empty or longer than N.
     float Loss(std::span<const float> target);
 
     /// @brief Pointer form of the full-width @ref Loss: @p target points
-    /// at N floats in grid order.
+    /// at N floats.
     /// @throws std::invalid_argument if @p target is null.
     float Loss(const float* target);
 
     /// @brief Pointer form of @ref Loss: @p target points at
-    /// @p target_count floats in grid order (grid indices 0 ..
-    /// target_count-1). target_count == N is the full-width loss.
+    /// @p target_count floats (vertices 0 .. target_count-1).
+    /// target_count == N is the full-width loss.
     /// @throws std::invalid_argument if @p target is null or
     ///         @p target_count is not in [1, N].
     float Loss(const float* target, size_t target_count);

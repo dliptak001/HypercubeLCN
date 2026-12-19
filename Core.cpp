@@ -26,18 +26,6 @@ Core::Core(const CoreConfig& cfg)
     if (gather_span_ < 2 || gather_span_ > 6)
         throw std::invalid_argument("Core::Core gather_span must be [2..6]");
     n_ = 1ULL << dim_;
-    shape_ = cfg.shape.empty() ? std::vector<size_t>{n_} : cfg.shape;
-    size_t prod = 1;
-    for (size_t axis : shape_)
-    {
-        if (axis == 0 || prod > std::numeric_limits<size_t>::max() / axis)
-            throw std::invalid_argument("Core::Core embed shape must multiply to N");
-        prod *= axis;
-    }
-    if (prod != n_)
-        throw std::invalid_argument("Core::Core embed shape must multiply to N");
-    embed_ = cfg.embed;
-    embedding_.emplace(std::span<const size_t>(shape_.data(), shape_.size()), embed_);
     // n * dim * span <= 2^24 * 24 * 6 fits easily; z_max is the only factor
     // that could wrap the weight count and silently shrink the buffers
     if (z_max_ > std::numeric_limits<size_t>::max() / (n_ * dim_ * gather_span_))
@@ -91,8 +79,7 @@ void Core::Forward(const float* input_field)
     const size_t n = n_;
     const size_t dim = dim_;
     const size_t span = gather_span_;
-    embedding_->Transform(std::span<const float>(input_field, n),
-                          std::span<float>(s + (span - 1) * n, n));
+    std::copy(input_field, input_field + n, s + (span - 1) * n);
 
     // depth z reads slots z .. z+span-1, writes slot z+span.
     // v is innermost: consecutive vertices are contiguous.

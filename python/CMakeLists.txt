@@ -32,7 +32,6 @@ set(CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/..")
 set(CORE_SOURCES
     ${CORE_DIR}/Core.cpp
     ${CORE_DIR}/Training.cpp
-    ${CORE_DIR}/Embedding.cpp
 )
 
 # ── Package version (single source: hypercube_lcn/_version.py) ──

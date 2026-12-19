@@ -23,20 +23,22 @@ if(NOT HYPERCUBE_ARCH STREQUAL "none")
     endif()
 endif()
 
-# SDK surface: Core, Training, and Embedding. Core calls Embedding.
-# The Python wheel compiles these three sources itself (PIC); keep
-# python/CMakeLists.txt CORE_SOURCES in step with this list.
+# SDK surface: Core and Training, nothing else. The Python wheel
+# compiles these two sources itself (PIC); keep python/CMakeLists.txt
+# CORE_SOURCES in step with this list.
 add_library(HypercubeLCNCore STATIC
         Core.cpp
-        Training.cpp
-        Embedding.cpp)
+        Training.cpp)
 target_include_directories(HypercubeLCNCore PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR})
 
+# examples/common/Embedding is an example helper (grid order <-> vertex
+# order), not SDK surface: each target that uses it compiles it in.
 add_executable(lcn_raman
         examples/RamanBaseline/lcn_raman.cpp
         examples/RamanBaseline/BaselineExtractor.cpp
-        examples/RamanBaseline/RamanDataset.cpp)
+        examples/RamanBaseline/RamanDataset.cpp
+        examples/common/Embedding.cpp)
 target_link_libraries(lcn_raman PRIVATE HypercubeLCNCore)
 target_include_directories(lcn_raman PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/common
@@ -46,7 +48,8 @@ add_executable(lcn_raman_extract
         examples/RamanBaseline/lcn_raman_extract.cpp
         examples/RamanBaseline/BaselineExtractor.cpp
         examples/RamanBaseline/RamanDataset.cpp
-        examples/RamanBaseline/RamanExtract.cpp)
+        examples/RamanBaseline/RamanExtract.cpp
+        examples/common/Embedding.cpp)
 target_link_libraries(lcn_raman_extract PRIVATE HypercubeLCNCore)
 target_include_directories(lcn_raman_extract PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/common
@@ -55,7 +58,8 @@ target_include_directories(lcn_raman_extract PRIVATE
 add_executable(lcn_raman_narrow
         examples/RamanBaselineNarrowIO/lcn_raman_narrow.cpp
         examples/RamanBaseline/BaselineExtractor.cpp
-        examples/RamanBaseline/RamanDataset.cpp)
+        examples/RamanBaseline/RamanDataset.cpp
+        examples/common/Embedding.cpp)
 target_link_libraries(lcn_raman_narrow PRIVATE HypercubeLCNCore)
 target_include_directories(lcn_raman_narrow PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/common
@@ -66,7 +70,8 @@ add_executable(lcn_raman_narrow_extract
         examples/RamanBaselineNarrowIO/lcn_raman_narrow_extract.cpp
         examples/RamanBaseline/BaselineExtractor.cpp
         examples/RamanBaseline/RamanDataset.cpp
-        examples/RamanBaseline/RamanExtract.cpp)
+        examples/RamanBaseline/RamanExtract.cpp
+        examples/common/Embedding.cpp)
 target_link_libraries(lcn_raman_narrow_extract PRIVATE HypercubeLCNCore)
 target_include_directories(lcn_raman_narrow_extract PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/common
@@ -83,6 +88,9 @@ target_include_directories(lcn_mnist PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/mnist)
 
 enable_testing()
-add_executable(lcn_test_embedding tests/test_embedding.cpp)
-target_link_libraries(lcn_test_embedding PRIVATE HypercubeLCNCore)
+add_executable(lcn_test_embedding
+        tests/test_embedding.cpp
+        examples/common/Embedding.cpp)
+target_include_directories(lcn_test_embedding PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/common)
 add_test(NAME embedding COMMAND lcn_test_embedding)

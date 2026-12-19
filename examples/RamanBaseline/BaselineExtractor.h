@@ -4,9 +4,11 @@
 #pragma once
 
 #include "Core.h"
+#include "Embedding.h"
 #include "Training.h"
 
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <span>
 #include <string>
@@ -15,11 +17,13 @@
 struct RamanSplit;
 
 // IO geometry: every spectrum, label, and prediction is kN wide, in bin
-// order. The Core's embedding places that grid on the vertices (AxisGray:
-// adjacent bins land on adjacent vertices). The cube itself may be larger
-// (a wider CoreConfig); the spectrum then fills grid indices 0 .. kN-1,
-// the rest of the grid is zero-fed and unconstrained by the loss, and the
-// shape must keep the spectrum on one subcube (see NarrowConfig.h).
+// order. Core works in vertex order, so BaselineExtractor places that
+// grid on the vertices itself with lcn_ex::Embedding (AxisGray: adjacent
+// bins land on adjacent vertices) and undoes the placement on the way
+// out. The cube itself may be larger (a wider CoreConfig); the spectrum
+// then fills grid indices 0 .. kN-1, the rest of the grid is zero-fed and
+// unconstrained by the loss, and the shape must put the spectrum on
+// vertices 0 .. kN-1 (see NarrowConfig.h).
 constexpr size_t kDim = 11;
 constexpr size_t kN = size_t{1} << kDim;
 constexpr int kEpochs = 100;
@@ -33,8 +37,7 @@ constexpr uint64_t kShuffleSeed = 1;
 // fixed value; a different value changes the float summation order.
 constexpr size_t kThreads = 0;
 
-// The dim-11 baseline: one 2048-bin spectrum on the whole cube, AxisGray
-// so adjacent bins are cube neighbors (shape unset = one axis of kN).
+// The dim-11 baseline: one 2048-bin spectrum on the whole cube.
 inline CoreConfig MakeCoreConfig()
 {
     return CoreConfig{
@@ -43,8 +46,44 @@ inline CoreConfig MakeCoreConfig()
         .z_max = 8,
         .gather_span = 4,
         .tanh_last = false,
-        .embed = EmbeddingMode::AxisGray
     };
+}
+
+/// @brief The grid the spectrum is laid out on, and how BaselineExtractor
+/// places that grid on the cube's vertices.
+struct GridConfig
+{
+    /// Row-major grid axes, slowest first. Empty means one axis of
+    /// length N. Each axis is a power of two >= 2, and the product is N.
+    /// HilbertGray also requires every axis to have the same size.
+    std::vector<size_t> shape;
+    /// How the grid is written onto vertices. AxisGray: grid neighbors
+    /// land on cube neighbors. None: bin i on vertex i.
+    lcn_ex::EmbeddingMode embed = lcn_ex::EmbeddingMode::AxisGray;
+};
+
+// The dim-11 baseline placement: AxisGray on one axis of kN, so adjacent
+// bins are cube neighbors.
+inline GridConfig MakeGridConfig()
+{
+    return GridConfig{
+        .shape = {},
+        .embed = lcn_ex::EmbeddingMode::AxisGray,
+    };
+}
+
+/// Print one "embed: ..." line: the placement mode and the grid shape.
+inline void PrintGridConfig(const GridConfig& grid)
+{
+    const char* mode =
+        grid.embed == lcn_ex::EmbeddingMode::AxisGray      ? "axis_gray"
+        : grid.embed == lcn_ex::EmbeddingMode::HilbertGray ? "hilbert_gray"
+                                                           : "none";
+    std::printf("embed: %s shape=", mode);
+    for (size_t j = 0; j < grid.shape.size(); ++j)
+        std::printf(j == 0 ? "%zu" : "x%zu", grid.shape[j]);
+    std::printf("\n");
+    std::fflush(stdout);
 }
 
 inline TrainingConfig MakeTrainConfig()
@@ -66,7 +105,10 @@ inline TrainingConfig MakeTrainConfig()
 /// Each spectrum is normalized to [-1, 1] by its own min/max
 /// (RamanNorm); the label uses the spectrum's min/max, and the
 /// prediction is mapped back with it. The network works on the
-/// normalized values only.
+/// normalized values only, in vertex order: the extractor permutes the
+/// input and the label onto the vertices (@ref GridConfig) before
+/// Core::Forward and Training::Loss, and permutes the output back to bin
+/// order in @ref Predict.
 class BaselineExtractor
 {
 public:
@@ -76,11 +118,17 @@ public:
     /// mains return eval RMSE in counts.
     using EpochTick = float (*)(int epoch, float train_loss);
 
-    /// Same as BaselineExtractor(MakeCoreConfig(), MakeTrainConfig()).
+    /// Same as BaselineExtractor(MakeCoreConfig(), MakeTrainConfig(),
+    /// MakeGridConfig()).
     BaselineExtractor();
-    /// @throws std::invalid_argument from Core or Training on a bad config.
+    /// @throws std::invalid_argument from Core, Training, or Embedding on
+    ///         a bad config; if @p grid_cfg's shape does not multiply to
+    ///         N; or if the placement does not put grid indices
+    ///         0 .. kN-1 on vertices 0 .. kN-1 (Training::Loss masks a
+    ///         vertex prefix, so the spectrum has to occupy one).
     /// @throws std::logic_error if the cube has fewer than kN vertices.
-    BaselineExtractor(const CoreConfig& core_cfg, const TrainingConfig& train_cfg);
+    BaselineExtractor(const CoreConfig& core_cfg, const TrainingConfig& train_cfg,
+                      const GridConfig& grid_cfg);
     ~BaselineExtractor() = default;
 
     BaselineExtractor(const BaselineExtractor&) = delete;
@@ -92,6 +140,9 @@ public:
     [[nodiscard]] size_t N() const { return core_->N(); }
     [[nodiscard]] const CoreConfig& core_config() const { return core_cfg_; }
     [[nodiscard]] const TrainingConfig& train_config() const { return train_cfg_; }
+    /// The placement, with an empty shape already replaced by one axis
+    /// of length N.
+    [[nodiscard]] const GridConfig& grid_config() const { return grid_cfg_; }
     [[nodiscard]] Core& core() { return *core_; }
     [[nodiscard]] const Core& core() const { return *core_; }
 
@@ -115,13 +166,14 @@ public:
     [[nodiscard]] float BestMetric() const { return train_->BestMetric(); }
 
     /// @brief Write @p path_stem + ".w": format LCN3, recording dim,
-    /// z_max, gather_span, embed, and shape before the weights. Written
-    /// to a temporary file and renamed, so a crash never leaves half a file.
+    /// z_max, gather_span, and the placement (embed and shape) before the
+    /// weights. Written to a temporary file and renamed, so a crash never
+    /// leaves half a file.
     void SaveWeights(const std::string& path_stem) const;
 
     /// @brief Load @p path_stem + ".w" into the current Core.
     /// @throws std::runtime_error if the file is missing, truncated, an
-    ///         older format (LCN2 does not record the embedding), or was
+    ///         older format (LCN2 does not record the placement), or was
     ///         saved under a different dim, z_max, gather_span, embed, or
     ///         shape.
     void LoadWeights(const std::string& path_stem);
@@ -131,7 +183,8 @@ private:
     TrainingConfig train_cfg_{};
     std::unique_ptr<Core> core_;
     std::unique_ptr<Training> train_;
-    // Grid index (spectrum bin, or a free cell past kN) held by vertex v.
-    // Predict uses it to put the vertex-order output back in bin order.
-    std::vector<uint32_t> bin_of_vertex_;
+    GridConfig grid_cfg_{};             // shape resolved: never empty
+    // Bin order <-> vertex order. Transform before Forward and Loss,
+    // InverseTransform on the output.
+    lcn_ex::Embedding embedding_;
 };

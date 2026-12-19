@@ -14,9 +14,9 @@
 
 namespace lcn_ex {
 
-/// Copy @p data into grid indices 0 .. data.size()-1 of @p out (length N)
-/// and fill the rest with @p pad_value. Core's embedding decides which
-/// vertices those indices land on.
+/// Copy @p data into entries 0 .. data.size()-1 of @p out (length N) and
+/// fill the rest with @p pad_value. Passed to Core::Forward as-is, those
+/// entries are vertices 0 .. data.size()-1.
 /// @throws std::invalid_argument if data.size() > out.size().
 inline void PackPadLow(std::span<const float> data, std::span<float> out,
                        float pad_value = -1.0f)

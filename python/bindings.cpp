@@ -44,36 +44,22 @@ PYBIND11_MODULE(_core, m)
 #endif
     m.attr("__version__") = HYPERCUBE_LCN_VERSION;
 
-    py::enum_<EmbeddingMode>(m, "EmbeddingMode")
-        .value("none", EmbeddingMode::None)
-        .value("axis_gray", EmbeddingMode::AxisGray)
-        .value("hilbert_gray", EmbeddingMode::HilbertGray);
-
     py::class_<Core>(m, "_Core")
         .def(py::init([](size_t dim, uint64_t seed, size_t z_max,
-                         size_t gather_span, bool tanh_last,
-                         py::object shape, EmbeddingMode embed) {
+                         size_t gather_span, bool tanh_last) {
             CoreConfig cfg;
             cfg.dim         = dim;
             cfg.seed        = seed;
             cfg.z_max       = z_max;
             cfg.gather_span = gather_span;
             cfg.tanh_last   = tanh_last;
-            cfg.embed       = embed;
-            if (!shape.is_none())
-            {
-                for (py::handle axis : shape.cast<py::sequence>())
-                    cfg.shape.push_back(axis.cast<size_t>());
-            }
             return Core::Create(cfg);
         }),
             py::arg("dim"),
             py::arg("seed")        = 934791766227647176ULL,
             py::arg("z_max")       = 0ULL,
             py::arg("gather_span") = 2ULL,
-            py::arg("tanh_last")   = false,
-            py::arg("shape")       = py::none(),
-            py::arg("embed")       = EmbeddingMode::AxisGray)
+            py::arg("tanh_last")   = false)
 
         .def("forward", [](Core& self, FloatArray x) {
             auto buf = x.request();
@@ -84,38 +70,12 @@ PYBIND11_MODULE(_core, m)
             py::gil_scoped_release release;
             self.Forward(static_cast<const float*>(buf.ptr));
         }, py::arg("x"),
-           "Run the forward pass on one length-N row-major grid. The "
-           "embedding writes it onto vertices; None leaves the order "
-           "unchanged. output() is vertex order.")
+           "Run the forward pass on one length-N field (entry v is vertex "
+           "v). Read the result with output().")
 
         .def("output", [](const Core& self) {
             return vector_to_array(self.Output());
-        }, "Output field (length N) of the most recent forward(), in vertex "
-           "order.")
-
-        .def("output_grid", [](const Core& self) {
-            const std::vector<float>& out = self.Output();
-            const std::span<const uint32_t> idx = self.GridIndexOfVertex();
-            if (idx.empty())
-                return vector_to_array(out);
-            py::array_t<float> arr(out.size());
-            float* g = arr.mutable_data();
-            for (size_t v = 0; v < out.size(); ++v)
-                g[idx[v]] = out[v];
-            return arr;
-        }, "Output field (length N) of the most recent forward(), in grid "
-           "order: the embedding undone.")
-
-        .def("grid_index_of_vertex", [](const Core& self) {
-            const std::span<const uint32_t> idx = self.GridIndexOfVertex();
-            const size_t n = self.N();
-            py::array_t<int64_t> arr(n);
-            int64_t* a = arr.mutable_data();
-            for (size_t v = 0; v < n; ++v)
-                a[v] = idx.empty() ? static_cast<int64_t>(v)
-                                   : static_cast<int64_t>(idx[v]);
-            return arr;
-        }, "Entry v is the grid index held by vertex v (identity for none).")
+        }, "Output field (length N) of the most recent forward().")
 
         .def("weights", [](const Core& self) {
             return vector_to_array(self.Weights());
@@ -135,16 +95,6 @@ PYBIND11_MODULE(_core, m)
         .def_property_readonly("z_max", &Core::ZMax)
         .def_property_readonly("gather_span", &Core::GatherSpan)
         .def_property_readonly("tanh_last", &Core::TanhLast)
-        .def_property_readonly("shape", [](const Core& self) {
-            const std::vector<size_t>& axes = self.Config().shape;
-            py::tuple out(axes.size());
-            for (size_t i = 0; i < axes.size(); ++i)
-                out[i] = axes[i];
-            return out;
-        })
-        .def_property_readonly("embed", [](const Core& self) {
-            return self.Config().embed;
-        })
         .def_property_readonly("num_weights", [](const Core& self) {
             return self.Weights().size();
         });
@@ -183,9 +133,8 @@ PYBIND11_MODULE(_core, m)
                 static_cast<size_t>(buf.size)});
         }, py::arg("target"),
            "0.5 * SSE against the most recent forward(), and the gradient "
-           "seed for backward(). len(target) == N is the full grid and is "
-           "embedded with the core's map. Shorter covers grid indices "
-           "0..len-1 only; the rest of the cube is free hidden units.")
+           "seed for backward(). len(target) == N is full-width; shorter is "
+           "masked to vertices 0..len-1 (free hidden vertices).")
 
         .def("backward", [](Training& self) {
             py::gil_scoped_release release;

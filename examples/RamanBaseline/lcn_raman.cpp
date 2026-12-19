@@ -83,8 +83,9 @@ int main()
         const std::string stem(kRamanModelStem);
         const CoreConfig core_cfg = MakeCoreConfig();
         const TrainingConfig train_cfg = MakeTrainConfig();
+        const GridConfig grid_cfg = MakeGridConfig();
 
-        BaselineExtractor ex(core_cfg, train_cfg);
+        BaselineExtractor ex(core_cfg, train_cfg, grid_cfg);
         if (ex.N() != kN)
             throw std::logic_error("extractor N must equal kN");
         s_ex = &ex;
@@ -94,6 +95,7 @@ int main()
                     train.count, test.count, kEval,
                     kSkipTrain ? "true" : "false");
         lcn_ex::PrintCoreConfig(ex.core());
+        PrintGridConfig(ex.grid_config());
         lcn_ex::PrintTrainingConfig(train_cfg, kEpochs, kBatch);
         std::fflush(stdout);
 
@@ -126,7 +128,7 @@ int main()
 
             ex.SaveWeights(stem);
             {
-                BaselineExtractor check(core_cfg, train_cfg);
+                BaselineExtractor check(core_cfg, train_cfg, grid_cfg);
                 check.LoadWeights(stem);
                 std::vector<float> a(kN), b(kN);
                 const auto probe = train.Spectrum(0);

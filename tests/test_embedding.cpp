@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 David Charles Liptak
 
-// Embedding against golden permutations generated independently in Python
-// (tests/gen_embedding_golden.py, regenerate with it; never hand-edit the
-// .inc). Checks that each map is a bijection, matches the golden table, and
-// has the expected locality (AxisGray: every grid edge is a cube edge;
-// HilbertGray: the golden count), that the two Gray modes agree in 1D, and
-// that bad shapes and lengths throw. Exit code 0 when every check passes.
+// The example helper examples/common/Embedding against golden permutations
+// generated independently in Python (tests/gen_embedding_golden.py,
+// regenerate with it; never hand-edit the .inc). Checks that each map is a
+// bijection, matches the golden table, and has the expected locality
+// (AxisGray: every grid edge is a cube edge; HilbertGray: the golden
+// count), that InverseTransform undoes Transform, that the two Gray modes
+// agree in 1D, and that bad shapes and lengths throw. Exit code 0 when
+// every check passes.
 
 #include "Embedding.h"
 #include "embedding_golden.inc"
@@ -19,6 +21,9 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+using lcn_ex::Embedding;
+using lcn_ex::EmbeddingMode;
 
 namespace {
 
@@ -159,6 +164,15 @@ void CheckGolden(const EmbeddingGolden& g)
     std::vector<uint32_t> vertex_of;
     CHECK(VertexOf(placed, vertex_of));
     CHECK(MatchesGolden(placed, g.forward, g.n));
+    CHECK(emb.N() == n);
+
+    // InverseTransform puts the vertex-order field back in grid order.
+    std::vector<float> back(n, -1.f);
+    emb.InverseTransform(placed, back);
+    bool round_trip = true;
+    for (size_t i = 0; i < n; ++i)
+        round_trip = round_trip && back[i] == static_cast<float>(i);
+    CHECK(round_trip);
 
     if (std::strcmp(g.mode, "none") == 0)
         return;
@@ -210,6 +224,8 @@ void CheckInvalid()
     const Embedding emb(s, EmbeddingMode::None);
     std::vector<float> in(16), short_out(15);
     ExpectThrow("length", "length N", [&] { emb.Transform(in, short_out); });
+    ExpectThrow("inverse length", "length N",
+                [&] { emb.InverseTransform(in, short_out); });
 }
 
 } // namespace

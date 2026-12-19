@@ -84,8 +84,9 @@ int main()
         const std::string stem(kNarrowModelStem);
         const CoreConfig core_cfg = MakeNarrowCoreConfig();
         const TrainingConfig train_cfg = MakeTrainConfig();
+        const GridConfig grid_cfg = MakeNarrowGridConfig();
 
-        BaselineExtractor ex(core_cfg, train_cfg);
+        BaselineExtractor ex(core_cfg, train_cfg, grid_cfg);
         if (ex.N() != kNarrowN)
             throw std::logic_error("extractor N must equal kNarrowN");
         s_ex = &ex;
@@ -95,9 +96,10 @@ int main()
                     train.count, test.count, kEval,
                     kSkipTrain ? "true" : "false");
         std::printf("io: width=%zu of N=%zu (vertices 0 .. %zu via the "
-                    "embedding; %zu free hidden vertices)\n",
+                    "extractor's placement; %zu free hidden vertices)\n",
                     kN, kNarrowN, kN - 1, kNarrowN - kN);
         lcn_ex::PrintCoreConfig(ex.core());
+        PrintGridConfig(ex.grid_config());
         lcn_ex::PrintTrainingConfig(train_cfg, kEpochs, kBatch);
         std::fflush(stdout);
 
@@ -130,7 +132,7 @@ int main()
 
             ex.SaveWeights(stem);
             {
-                BaselineExtractor check(core_cfg, train_cfg);
+                BaselineExtractor check(core_cfg, train_cfg, grid_cfg);
                 check.LoadWeights(stem);
                 std::vector<float> a(kN), b(kN);
                 const auto probe = train.Spectrum(0);

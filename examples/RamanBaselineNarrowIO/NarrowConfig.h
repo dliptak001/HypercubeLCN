@@ -19,10 +19,17 @@ constexpr size_t kNarrowN = size_t{1} << kNarrowDim;
 inline CoreConfig MakeNarrowCoreConfig()
 {
     CoreConfig cfg = MakeCoreConfig();
-    cfg.shape = {2, 2048};
-    cfg.embed = EmbeddingMode::AxisGray;
     cfg.dim = kNarrowDim;
     return cfg;
+}
+
+// BaselineExtractor applies this placement; Core never sees it.
+inline GridConfig MakeNarrowGridConfig()
+{
+    return GridConfig{
+        .shape = {2, 2048},
+        .embed = lcn_ex::EmbeddingMode::AxisGray,
+    };
 }
 
 inline constexpr const char* kNarrowModelStem =

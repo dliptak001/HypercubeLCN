@@ -80,11 +80,8 @@ error flows toward the input. The full zeroing matters: Backward
 accumulates into ds_ with +=, so each sample must start from a
 clean slate.
 
-A target shorter than N is a masked loss. The target is in grid order
-and covers grid indices 0 .. width−1 only. Under None, grid index and
-vertex coincide, so the loop runs over vertices 0 .. width−1. Under an
-embedding, vertex v holds grid index inv[v], and Loss seeds ds only
-where inv[v] < width; every other vertex is a free hidden unit with a
+A target shorter than N is a masked loss: the loop runs over vertices
+0 .. width−1 only, and every other vertex is a free hidden unit with a
 zero seed.
 
 ## Backward: the nest in reverse
@@ -236,5 +233,4 @@ For gradient inspection, `Grad()` exposes the current dw_ read-only.
 | beta1, beta2, eps | Adam moment decays and denominator floor. |
 | t | Adam step count (minibatches, not epochs). |
 | TapOffset | Base of the N-float table for (z, axis, k), as in Core. |
-| inv | Embedding's vertex → grid-index table (GridIndexOfVertex); empty for None. |
-| masked loss | A target shorter than N constrains only grid indices 0 .. width−1; under None those are vertices 0 .. width−1. |
+| masked loss | A target shorter than N constrains only vertices 0 .. width−1. |

@@ -26,13 +26,17 @@ subtracted and the peaks measured cleanly.
 
 The fit to the cube is direct. With `dim = 11` the hypercube has
 `N = 2048` vertices, exactly one per spectral bin, so a spectrum is
-already a field and no packing step exists. The AxisGray embedding
-places bin i on vertex gray(i) = i XOR (i >> 1), so adjacent
-wavenumbers sit on cube neighbors; the gather mixes information across
-the line while training shapes what "background" means. The working
-configuration lives in `MakeCoreConfig()` / `MakeTrainConfig()` in
+already a field and no packing step exists. `Core` takes that field in
+vertex order, so the example chooses the placement itself:
+`BaselineExtractor` puts bin i on vertex gray(i) = i XOR (i >> 1) (the
+AxisGray mode of the example helper
+[common/Embedding.h](common/Embedding.h)), so adjacent wavenumbers sit
+on cube neighbors, and maps the output back to bin order. The gather
+mixes information across the line while training shapes what
+"background" means. The working configuration lives in
+`MakeCoreConfig()` / `MakeTrainConfig()` / `MakeGridConfig()` in
 [RamanBaseline/BaselineExtractor.h](RamanBaseline/BaselineExtractor.h):
-`embed = AxisGray`, `z_max = 8`, `gather_span = 4`, `tanh_last = false` (a baseline in
+AxisGray placement, `z_max = 8`, `gather_span = 4`, `tanh_last = false` (a baseline in
 counts is not confined to (-1, 1), so the last depth stays linear),
 cosine schedule from `5e-3` down to 5 percent of peak, `restore_best`
 on.
@@ -42,7 +46,8 @@ The narrow-IO variant
 same task on a dim-12 cube whose other 2048 vertices are free hidden
 units — zero-fed on input, unconstrained by the loss — and beats the
 baseline (1.688 vs 2.028 validation RMSE, both recorded before the
-embedding was added). Its README carries the thesis and the results.
+AxisGray placement was added). Its README carries the thesis and the
+results.
 
 The MNIST example ([mnist](mnist/README.md)) is the first
 classification task on the LCN: the 28 × 28 image resized onto two
@@ -97,10 +102,11 @@ After training it saves the weights to `kRamanModelStem` (a `.w` file
 under `C:/HypercubeLCN/RamanModels/`), reloads them into a fresh
 extractor, and checks the two agree on a probe spectrum before
 trusting the file. The file magic is `LCN3`: the header records dim,
-`z_max`, `gather_span`, the embedding mode, and the shape, and loading
-refuses a file saved under any other value of them. Older `LCN2` files
-(1.2.0) do not record the embedding and are refused with a retrain
-message; `LCN1` files (1.1.0) fail with bad magic. The final line
+`z_max`, `gather_span`, and the extractor's placement (mode and
+shape), and loading refuses a file saved under any other value of
+them. Older `LCN2` files (1.2.0) do not record the placement and are
+refused with a retrain message; `LCN1` files (1.1.0) fail with bad
+magic. The final line
 reports RMSE over the full train and validation splits.
 
 Set `kSkipTrain = true` to skip training and score an already-saved
@@ -132,6 +138,7 @@ examples/
   README.md               this file
   common/
     print_config.h            run banners (Core / Training)
+    Embedding.*               grid order <-> vertex order (AxisGray, HilbertGray)
     pack_field.h              pack a short pattern into a length-N field
     find_data_dir.h           MNIST IDX location check
     worker_pool.h             persistent threads for data-parallel training
@@ -141,7 +148,7 @@ examples/
     README.md                 the dim-11 baseline: task, results, figure
     lcn_raman.cpp             train-and-score entry point
     lcn_raman_extract.cpp     extraction entry point
-    BaselineExtractor.*       Core + Training wrapper; the config lives here
+    BaselineExtractor.*       Core + Training wrapper, bin placement; the config lives here
     RamanDataset.*            split loading
     RamanNorm.h               the [-1, 1] normalization
     RamanScore.h              RMSE in counts
@@ -174,7 +181,7 @@ path; only its config and entry points are its own.
 | dim, N | Hypercube dimension and vertex count, N = 2ᵈⁱᵐ. |
 | bin | One of a spectrum's 2048 positions, in wavenumber order. |
 | vertex | A cube address, 0 … N−1. |
-| embed, AxisGray | How the input grid is placed on vertices. AxisGray Gray-codes each axis, so adjacent bins land on cube neighbors. |
+| placement, AxisGray | Which vertex each bin is written to. `Core` works in vertex order; `BaselineExtractor` applies the placement with the example helper `Embedding`. AxisGray Gray-codes each axis, so adjacent bins land on cube neighbors. |
 | gray(i) | The binary-reflected Gray code, i XOR (i >> 1). |
 | z_max | Number of depths. |
 | gather_span | Lookback window width. |

@@ -21,8 +21,9 @@
 namespace {
 
 // Weight-file format tag ('LCN' + format version). 3 = depth, axis, tap,
-// vertex, plus the embedding (mode and shape) the vertices were trained
-// under. Per-vertex weights are only meaningful under that same map.
+// vertex, plus the placement (embed mode and shape) the vertices were
+// trained under. Per-vertex weights are only meaningful under that same
+// map.
 constexpr char kMagic[4] = {'L', 'C', 'N', '3'};
 
 // Sanity check before training: normalize then denormalize one real
@@ -44,38 +45,50 @@ void CheckRoundTrip(std::span<const float> spec)
     }
 }
 
-// bin[v] is the grid index the Core's embedding placed on vertex v.
-// Under None the table is empty and the map is the identity.
-std::vector<uint32_t> BinOfVertex(const Core& core)
+// An empty shape means one axis of length N.
+GridConfig ResolveGrid(GridConfig grid, size_t n)
 {
-    const std::span<const uint32_t> table = core.GridIndexOfVertex();
-    if (!table.empty())
-        return {table.begin(), table.end()};
-    std::vector<uint32_t> bin(core.N());
-    std::iota(bin.begin(), bin.end(), 0u);
-    return bin;
+    if (grid.shape.empty())
+        grid.shape = {n};
+    return grid;
 }
 
 } // namespace
 
 BaselineExtractor::BaselineExtractor()
-    : BaselineExtractor(MakeCoreConfig(), MakeTrainConfig())
+    : BaselineExtractor(MakeCoreConfig(), MakeTrainConfig(), MakeGridConfig())
 {
 }
 
 BaselineExtractor::BaselineExtractor(const CoreConfig& core_cfg,
-                                     const TrainingConfig& train_cfg)
+                                     const TrainingConfig& train_cfg,
+                                     const GridConfig& grid_cfg)
     : core_cfg_(core_cfg), train_cfg_(train_cfg),
       core_(Core::Create(core_cfg)),
       train_(std::make_unique<Training>(*core_, train_cfg)),
-      bin_of_vertex_(BinOfVertex(*core_))
+      grid_cfg_(ResolveGrid(grid_cfg, core_->N())),
+      embedding_(grid_cfg_.shape, grid_cfg_.embed)
 {
     // IO is grid indices 0 .. kN-1. A wider cube (dim > 11) leaves the
     // rest of the grid as free hidden units: zero-fed on input,
-    // unconstrained by the loss. Where they sit on the cube is the
-    // embedding's call (see NarrowConfig.h).
-    if (core_->N() < kN)
+    // unconstrained by the loss.
+    const size_t n = core_->N();
+    if (n < kN)
         throw std::logic_error("BaselineExtractor: cube must have N >= 2048");
+    if (embedding_.N() != n)
+        throw std::invalid_argument(
+            "BaselineExtractor: grid shape must multiply to N");
+    // Training::Loss constrains a vertex prefix, so the kN bins have to
+    // sit on vertices 0 .. kN-1 (in any order within them). Under None
+    // the table is empty and bin i is vertex i.
+    const std::span<const uint32_t> bin_of_vertex = embedding_.GridIndexOfVertex();
+    for (size_t v = 0; v < kN && !bin_of_vertex.empty(); ++v)
+    {
+        if (bin_of_vertex[v] >= kN)
+            throw std::invalid_argument(
+                "BaselineExtractor: the placement must put the spectrum "
+                "(grid indices 0 .. 2047) on vertices 0 .. 2047");
+    }
 }
 
 void BaselineExtractor::Train(const RamanSplit& split, EpochTick tick)
@@ -111,8 +124,9 @@ void BaselineExtractor::Train(const RamanSplit& split, EpochTick tick)
     {
         std::unique_ptr<Core> core;
         std::unique_ptr<Training> train;
-        std::vector<float> x;
-        std::vector<float> y;
+        std::vector<float> grid; // bin order, N wide; tail past kN stays zero
+        std::vector<float> x;    // input, vertex order
+        std::vector<float> y;    // label, vertex order
         float loss_sum = 0.f;
     };
     lcn_ex::WorkerPool pool(kThreads);
@@ -123,8 +137,9 @@ void BaselineExtractor::Train(const RamanSplit& split, EpochTick tick)
         Worker wk;
         wk.core = Core::Create(core_cfg_);
         wk.train = std::make_unique<Training>(*wk.core, train_cfg_);
-        wk.x.assign(core_->N(), 0.f); // tail past kN stays zero
-        wk.y.assign(kN, 0.f);
+        wk.grid.assign(core_->N(), 0.f);
+        wk.x.assign(core_->N(), 0.f);
+        wk.y.assign(core_->N(), 0.f);
         workers.push_back(std::move(wk));
     }
     const size_t nw = workers.size();
@@ -151,8 +166,13 @@ void BaselineExtractor::Train(const RamanSplit& split, EpochTick tick)
                     const auto spec = split.Spectrum(order[start + b]);
                     const auto lab = split.Baseline(order[start + b]);
                     const auto nrm = RamanNorm::FromSpectrum(spec);
-                    nrm.Apply(spec, std::span(wk.x).first(kN));
-                    nrm.Apply(lab, wk.y);
+                    // Bin order -> vertex order for both the input and
+                    // the label. The bins sit on vertices 0 .. kN-1, so
+                    // the kN-wide loss covers exactly the spectrum.
+                    nrm.Apply(spec, std::span(wk.grid).first(kN));
+                    embedding_.Transform(wk.grid, wk.x);
+                    nrm.Apply(lab, std::span(wk.grid).first(kN));
+                    embedding_.Transform(wk.grid, wk.y);
                     wk.core->Forward(wk.x.data());
                     wk.loss_sum += wk.train->Loss(wk.y.data(), kN);
                     wk.train->Backward();
@@ -190,14 +210,13 @@ void BaselineExtractor::Predict(std::span<const float> spectrum,
     }
 
     const auto nrm = RamanNorm::FromSpectrum(spectrum);
-    std::vector<float> xn(core_->N(), 0.f);
-    nrm.Apply(spectrum, std::span(xn).first(kN));
-    core_->Forward(xn.data());
-    const auto& out = core_->Output();
-    std::vector<float> field(core_->N());
-    for (size_t v = 0; v < core_->N(); ++v)
-        field[bin_of_vertex_[v]] = out[v];
-    nrm.Invert(std::span<const float>(field).first(kN), baseline);
+    std::vector<float> grid(core_->N(), 0.f); // bin order; tail stays zero
+    std::vector<float> x(core_->N());         // vertex order
+    nrm.Apply(spectrum, std::span(grid).first(kN));
+    embedding_.Transform(grid, x);
+    core_->Forward(x.data());
+    embedding_.InverseTransform(core_->Output(), grid);
+    nrm.Invert(std::span<const float>(grid).first(kN), baseline);
 }
 
 void BaselineExtractor::SaveWeights(const std::string& path_stem) const
@@ -225,7 +244,7 @@ void BaselineExtractor::SaveWeights(const std::string& path_stem) const
         const uint32_t z_max = static_cast<uint32_t>(core_->ZMax());
         const uint32_t span = static_cast<uint32_t>(core_->GatherSpan());
         const uint64_t nw = static_cast<uint64_t>(w.size());
-        const CoreConfig cfg = core_->Config();
+        const GridConfig& cfg = grid_cfg_;
         const auto embed = static_cast<uint32_t>(cfg.embed);
         const auto rank = static_cast<uint32_t>(cfg.shape.size());
         out.write(kMagic, 4);
@@ -276,7 +295,7 @@ void BaselineExtractor::LoadWeights(const std::string& path_stem)
     {
         throw std::runtime_error(
             "LoadWeights: " + src.string() + " is format LCN2, which does not "
-            "record the embedding it was trained under; retrain");
+            "record the placement it was trained under; retrain");
     }
     in.read(reinterpret_cast<char*>(&dim), sizeof(dim));
     in.read(reinterpret_cast<char*>(&z_max), sizeof(z_max));
@@ -297,10 +316,10 @@ void BaselineExtractor::LoadWeights(const std::string& path_stem)
     in.read(reinterpret_cast<char*>(&nw), sizeof(nw));
     if (!in)
         throw std::runtime_error("LoadWeights: short header " + src.string());
-    const CoreConfig cfg = core_->Config();
+    const GridConfig& cfg = grid_cfg_;
     if (embed != static_cast<uint32_t>(cfg.embed) || shape != cfg.shape)
         throw std::runtime_error(
-            "LoadWeights: embedding mismatch (file was trained under a "
+            "LoadWeights: placement mismatch (file was trained under a "
             "different embed mode or shape) " + src.string());
     if (dim != core_->Dim())
         throw std::runtime_error("LoadWeights: dim mismatch");

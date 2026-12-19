@@ -328,7 +328,7 @@ free function, the same formula as Etalon / Cascade / WTF.
   means — [lcn_mnist](../examples/mnist/lcn_mnist.cpp) is the worked
   recipe for the striped form.
 - **Host packing** (images, spectra, sensors → N) is outside the library.
-  `examples/common/` holds optional recipes (spatial embed, augmentation).
+  `examples/common/` holds optional recipes (spatial embed, augmentation, grid-to-vertex placement).
 - Everything is `float`; sizes and indices are `size_t`.
 
 ## Error handling

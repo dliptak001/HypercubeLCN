@@ -7,10 +7,12 @@ This example breaks that symmetry to test one thesis: **a cube wider
 than its IO is trainable too.**
 
 The cube here is dim 12 — 4096 vertices — but the IO stays 2048 wide.
-The input is a 2 × 2048 grid (`shape = {2, 2048}` in
-[NarrowConfig.h](NarrowConfig.h)): row 0 is the spectrum, row 1 is
-zeros. The AxisGray embedding puts the row in bit 11 and Gray-codes
-the bin in bits 0 … 10, so the spectrum lands on vertices `0 … 2047`
+The input is a 2 × 2048 grid (`MakeNarrowGridConfig` in
+[NarrowConfig.h](NarrowConfig.h), `shape = {2, 2048}`): row 0 is the
+spectrum, row 1 is zeros. `BaselineExtractor` places that grid on the
+vertices before `Core` sees it: the AxisGray placement puts the row
+in bit 11 and Gray-codes the bin in bits 0 … 10, so the spectrum
+lands on vertices `0 … 2047`
 (the bit-11 = 0 subcube; any other choice of fixed bit is the same
 network under relabeling), with adjacent bins on cube neighbors —
 the same placement as the dim-11 baseline. The other 2048 vertices
@@ -20,11 +22,13 @@ subcube through one bit-11 hop per vertex.
 
 Two mechanics make this work, both small:
 
-- The input is zero-padded from 2048 to 4096 (row 1 of the grid)
-  before `Forward`. After it, the output is mapped from vertex order
-  back to grid order and row 0 is read as the prediction.
-- The loss is masked: `Training::Loss(target, 2048)` covers grid row 0
-  only, so it seeds gradient only at the IO vertices and the free half
+- The input is zero-padded from 2048 to 4096 (row 1 of the grid) and
+  permuted into vertex order before `Forward`. After it, the output is
+  mapped from vertex order back to grid order and row 0 is read as the
+  prediction.
+- The loss is masked: `Training::Loss(target, 2048)` covers vertices
+  `0 … 2047` only — exactly where the placement put grid row 0 — so it
+  seeds gradient only at the IO vertices and the free half
   is trained by nothing but its usefulness to them. Without the mask,
   zero-padding the *target* would train the free half to output zero —
   hidden units demoted to constrained outputs, which is a different
@@ -45,7 +49,7 @@ spectra with `lcn_raman_narrow_extract`, plot with this folder's
 
 ## Results
 
-**Status: Release run of `lcn_raman_narrow`. The table was produced before the weight layout changed (1.2.0) and before the AxisGray embedding existed: that run put bin i on vertex i and zero-padded vertices 2048 … 4095 directly. The same seed now draws a different net on a different placement, so a re-run gives different numbers; it has not been re-run yet.**
+**Status: Release run of `lcn_raman_narrow`. The table was produced before the weight layout changed (1.2.0) and before the AxisGray placement existed: that run put bin i on vertex i and zero-padded vertices 2048 … 4095 directly. The same seed now draws a different net on a different placement, so a re-run gives different numbers; it has not been re-run yet.**
 
 The thesis holds, with room to spare. Full LCOHard split, denormalized
 RMSE in counts, against the dim-11 baseline's numbers:
@@ -113,12 +117,12 @@ is the right problem to have.
 | N | Vertex count, N = 2ᵈⁱᵐ = 4096. |
 | grid | The 2 × 2048 input layout, `shape = {2, 2048}`. Row 0 is the spectrum, row 1 is zeros. |
 | grid index | Row-major position in the grid, 0 … 4095. Row 0 is grid indices 0 … 2047. |
-| vertex | A cube address, 0 … 4095. The network computes in vertex order. |
-| AxisGray | The embedding: grid (row, bin) goes to vertex (row << 11) OR gray(bin). |
+| vertex | A cube address, 0 … 4095. `Core` and `Training` work in vertex order. |
+| AxisGray | The placement `BaselineExtractor` applies: grid (row, bin) goes to vertex (row << 11) OR gray(bin). |
 | gray(i) | The binary-reflected Gray code, i XOR (i >> 1). |
 | IO | Grid row 0: the 2048 bins that carry the spectrum and the loss. They land on vertices 0 … 2047, the bit-11 = 0 subcube. |
 | free hidden vertices | Grid row 1, on vertices 2048 … 4095: zero on input, unconstrained by the loss. |
-| masked loss | `Training::Loss(target, 2048)`: the loss covers grid indices 0 … 2047 only, so it seeds gradient only on the IO vertices. |
+| masked loss | `Training::Loss(target, 2048)`: the loss covers vertices 0 … 2047 only, which hold grid row 0, so it seeds gradient only on the IO vertices. |
 | RMSE | Root mean squared error in raw counts after denormalization. |
 | LCOHard | The Raman dataset split, same as the dim-11 baseline. |
 | eval pack | The validation spectra scored every epoch; here the whole 2000-spectrum split. |

@@ -180,39 +180,30 @@ pattern natively.)
 ## What a pass is
 
 ```text
-x  (length-N row-major grid)
+x  (length-N field, host-packed)
     │
     ▼
- embed onto vertices (none leaves the order unchanged)
-    │
-    ▼
- history stack: [zeros … zeros | x in vertex order]
+ history stack: [zeros … zeros | x]
     │
     ▼  for each depth (z_max of them):
  every vertex gathers its dim bit-flip neighbors × gather_span fields,
  weighs each value with its own private table, tanh, writes the next field
     │
     ▼
- last field written  (length N, vertex order)
-    │
-    ▼
- un-embed back to grid order  =  forward's return value
+ last field written  =  output (length N)
 ```
 
 - **N = 2ᵈⁱᵐ** vertices / field length (dim 4…24).
 - Every vertex owns a private weight table at every depth — nothing is
   shared, and **everything trains**: the gradient reaches all
   N × dim × gather_span × z_max weights.
-- The input is a length-N row-major grid. `shape` gives its axes (unset
-  means one axis of length N). `embed` writes that grid onto vertices:
-  `axis_gray` (default) Gray-codes each axis so grid neighbors are cube
-  neighbors, `none` leaves the passed order as vertex order, and
-  `hilbert_gray` Gray-codes the Hilbert index with every axis the same
-  size. Laying a 784-pixel image or a 2048-bin
-  spectrum out into that length-N array is still the caller's job.
-- A full-length target is in the same grid order as the input. A target
-  **narrower than N** constrains grid indices `0 .. width-1` only; the
-  vertices holding the rest of the grid are free hidden units.
+- Fields are in **vertex order**: entry `v` of an input, target, or
+  output is cube vertex `v`. Host packing (images → N, spectra → N, …)
+  is the host's job — this package does not reshape domain data onto
+  the cube, and which vertex holds which piece of your data is your
+  choice.
+- Targets may be **narrower than N**: then only vertices `0 .. width-1`
+  carry loss and the rest of the cube is free hidden units.
 
 ## API reference
 
@@ -230,8 +221,6 @@ net = hl.LCN(
     z_max=0,                   # depths; 0 = use dim, else >= 2
     gather_span=2,             # lookback window width, 2-6
     tanh_last=False,           # True: confine the output to (-1, 1)
-    shape=None,                # grid axes; None = one axis of length N
-    embed="axis_gray",         # axis_gray | none | hilbert_gray
     lr=5e-3,                   # Adam step; cosine peak (finite, > 0)
     lr_min_frac=1.0,           # cosine floor as a fraction of lr; [0, 1]
     lr_decay_epochs=0,         # cosine horizon; 0 = fit's epochs
@@ -249,8 +238,6 @@ net = hl.LCN(
 | `z_max` | `int` | `0` | Depth count; **0 = use dim**, else must be ≥ 2. Depth buys reach: z depths let vertices z bits apart interact. |
 | `gather_span` | `int` | `2` | Lookback window width, **[2, 6]**. The Raman runs use 4. |
 | `tanh_last` | `bool` | `False` | Default: the last depth writes the raw accumulator (what squared-error training wants). `True` confines the output to (-1, 1). |
-| `shape` | sequence of int or None | `None` | Row-major axis sizes. Product is N; each axis is a power of two ≥ 2. `None` is one axis of length N. `hilbert_gray` requires every axis the same size. |
-| `embed` | `str` | `"axis_gray"` | `axis_gray`, `none`, or `hilbert_gray`. `axis_gray` puts grid neighbors on cube neighbors; `none` leaves the passed order as vertex order. |
 | `lr` | `float` | `5e-3` | Adam step size and cosine peak. Finite, > 0. |
 | `lr_min_frac` | `float` | `1.0` | Cosine floor = `lr * lr_min_frac`; **[0, 1]**; 1 = constant lr. |
 | `lr_decay_epochs` | `int` | `0` | Cosine horizon; 0 = use `fit`'s `epochs`. ≥ 0. |
@@ -267,10 +254,10 @@ at the top of the dim range allocation itself is the limit.
 
 | Method | Role |
 |--------|------|
-| `forward(x)` | One forward pass on a row-major grid (flat length N, or shaped exactly `shape`). Returns a flat length-N float32 array in grid order (a copy), the same order as the input and targets. |
+| `forward(x)` | One forward pass; returns the length-N float32 output field (a copy). |
 | `fit(fields, targets, *, epochs, batch_size=32, shuffle_seed=1, verbose=False)` | Shuffle, batch, cosine schedule, restore-best — the standard cycle. Returns `self`. Calling again continues from the current weights. |
 | `zero_grad()` | Clear the accumulated gradient (start of each batch). |
-| `loss(target)` | 0.5 × SSE against the most recent `forward`; seeds the gradient. `target` is grid order: a full grid (flat or shaped `shape`), or a flat prefix covering grid indices 0..len-1 only; the rest of the cube is free. |
+| `loss(target)` | 0.5 × SSE against the most recent `forward`; seeds the gradient. `len(target) == N` is full width; shorter is masked to vertices 0..len-1. |
 | `backward()` | Backprop the most recent `loss`; **accumulates (sums)** into the gradient. Once per sample. |
 | `adam()` | One Adam step on the accumulated gradient. |
 | `accumulate_grad(g)` | Add an external gradient (a worker's `grad`) into this network's gradient — the data-parallel merge. Exact length required. |
@@ -286,9 +273,6 @@ at the top of the dim range allocation itself is the limit.
 |----------|---------|
 | `dim`, `N` | Geometry (N = 2^dim) |
 | `z_max` | Resolved depth count (constructor 0 already replaced by dim) |
-| `shape` | Resolved grid axes (an unset constructor shape is one axis of length N) |
-| `embed` | `none`, `axis_gray`, or `hilbert_gray` |
-| `grid_index_of_vertex` | int64 array of length N: entry v is the grid index placed on vertex v (identity for `none`). `y[net.grid_index_of_vertex]` is the vertex-order view of a grid-order output `y` |
 | `gather_span`, `tanh_last`, `seed` | Config mirrors |
 | `num_weights` | N × dim × gather_span × z_max |
 | `weights` | All weights as a float32 array (depth, axis, tap, vertex). **Settable** — exact length required |
@@ -298,20 +282,17 @@ at the top of the dim range allocation itself is the limit.
 
 ## Input data layout
 
-- **Fields** are row-major grids: flat length **N**, or shaped exactly
-  `shape`. `fit` takes `(count, N)` or `(count, *shape)`. A multi-axis
-  array of any other shape is rejected, so a transposed image is an error
-  rather than a silent reorder.
-- **Targets** are shape `(count, width)` with **width ≤ N**, or
-  `(count, *shape)`. A full grid is in the same grid order as the field. Smaller widths mask the loss to grid
-  indices `0 .. width-1`.
+- **Fields** must be length **N** per sample. `fit` takes shape `(count, N)`;
+  single-sample methods accept any array that ravel-flattens to N.
+- **Targets** are shape `(count, width)` with **width ≤ N**. Width == N is
+  full-field regression; smaller widths mask the loss to vertices
+  `0 .. width-1` — pack your task there.
 - **Classification** is not a separate mode: encode classes as a one-hot
-  ±1 field. Either mask the loss to the first `num_classes` grid indices and
+  ±1 field. Either mask the loss to the first `num_classes` vertices and
   argmax those outputs, or stripe the pattern across all N outputs
   (vertex `v` targets class `v % num_classes`) and argmax the per-class
   means (the C++ MNIST demo is the worked recipe for the striped form).
-- **Laying domain data out into a length-N array** (images, spectra, sensors)
-  is outside this package. `shape` and `embed` reorder that array onto the cube.
+- **Host packing** (images, spectra, sensors → N) is outside this package.
 
 ## Data types
 
@@ -322,9 +303,8 @@ at the top of the dim range allocation itself is the limit.
 
 ## Error handling
 
-Python-side checks raise `ValueError` with a short message (bad `dim`, a
-`shape` axis that is not a positive integer, field or target shape, weight
-length, `epochs`/`batch_size` < 1, an unknown `embed` string). Native
+Python-side checks raise `ValueError` with a short message (bad `dim`, field
+or target shape, weight length, `epochs`/`batch_size` < 1). Native
 `std::invalid_argument` — the C++ constructors validate every config range,
 and `forward`/`loss` validate lengths — maps to `ValueError`; other C++
 failures surface as `RuntimeError` via pybind11.
@@ -348,12 +328,9 @@ Typical mistakes:
 |-----------|----------------|------------------|
 | `save` / `pickle` | Constructor config + all weights | **No** (Adam moments, step count, best snapshot are not saved) |
 
-Pickle version is 3 (weight layout depth, axis, tap, vertex; `shape` and
-`embed` always recorded in the constructor knobs). A version-2 pickle from
-1.2.0, written before those knobs existed, loads as `embed='none'` (not the
-`axis_gray` default) and one axis of length N. Version 1 pickles from 1.1.0
-(depth, vertex, axis, tap) are rejected — retrain. Newer libraries reject unknown future versions with an
-upgrade message.
+Pickle version is 2 as of 1.2.0 (weight layout depth, axis, tap, vertex).
+Version 1 pickles from 1.1.0 (depth, vertex, axis, tap) are rejected — retrain.
+Newer libraries reject unknown future versions with an upgrade message.
 
 ```python
 net.save("model.pkl")
@@ -403,16 +380,11 @@ The C++ core is compiled into the extension itself.
 | LCN | The Python class: forward, fit, custom loops, weights, persistence. |
 | dim | Hypercube dimension. Valid range [4, 24]. |
 | N | Vertex count, N = 2ᵈⁱᵐ. Field length. |
-| shape | Row-major axis sizes of the length-N grid. Unset means one axis of length N. |
-| embed | How that grid is written onto vertices: `none`, `axis_gray`, or `hilbert_gray`. |
-| grid order | Row-major order of `shape`. Axis 0 is the slowest. Inputs, targets, and `forward` outputs all use this order. |
-| vertex | A cube address, an integer 0 .. N−1. The network computes in this order internally. |
-| vertex order | Values indexed by vertex. Only `grid_index_of_vertex` exposes it; everything else in the API is grid order. |
-| grid_index_of_vertex | Length-N table: entry v is the grid index the embedding placed on vertex v. |
-| field | Length-N float32 array, in grid order on the way in and on the way out. |
+| vertex | A cube address, an integer 0 .. N−1. Its neighbors are the dim addresses one bit-flip away. |
+| field | Length-N float32 vector on the cube, indexed by vertex (the host packs domain data). |
 | depth, z_max | One gather-and-write over all vertices; z_max of them per pass. Constructor 0 means use dim. |
 | gather_span | Lookback window width, 2…6. |
 | tanh_last | False = last depth writes the raw accumulator (raw-unit regression). |
 | weights | All trainable weights: depth, axis, tap, vertex. Length N × dim × gather_span × z_max. |
-| masked loss | A target narrower than N constrains grid indices 0..width−1 only; under `none` those are vertices 0..width−1. |
+| masked loss | A target narrower than N constrains only vertices 0..width−1. |
 | free hidden vertices | The unconstrained rest of the cube — computation without loss. |
