@@ -73,8 +73,8 @@ the LCN:
 - **Noise sweep (optional):** scores the trained network on test images
   with increasing added noise.
 
-The recorded run scores 99.21 % test accuracy. The write-up, the
-results and the data files it needs are in
+The recorded run scores 99.28 % test accuracy and trains in 6.0
+minutes. The write-up, the results and the data files it needs are in
 [mnist/README.md](mnist/README.md).
 
 ## Raman data

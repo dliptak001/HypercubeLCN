@@ -19,10 +19,13 @@
 ///
 /// Training is data-parallel (kThreads): each worker owns a Core clone +
 /// Training and runs Forward/Loss/Backward on a strided share of every
-/// batch; the master merges the worker gradients (AccumulateGrad) and
-/// takes the single Adam step, then workers re-sync via LoadWeights.
-/// Augmentation is seeded per (epoch, sample), so results do not depend
-/// on the thread count.
+/// batch. The workers then share the merge and the single Adam step
+/// (Training::StepPart), each on its own share of the weights, and
+/// re-sync via LoadWeights.
+/// Augmentation is seeded per (epoch, sample), so every sample gets the
+/// same augmentation whatever the thread count. The results still vary
+/// with it, because it sets the order the gradients are added in: a
+/// z_max 11 run scored 99.27 % at 4 threads and 99.21 % at 16.
 ///
 /// The embedder and the optional per-epoch 2D augmentation are ports of
 /// HypercubeCNN's HCNNSpatialEmbedder / HCNNSpatialAugmenter (see
@@ -32,7 +35,7 @@
 ///
 /// Reference run (50 epochs, clean test; details in README.md) —
 /// DualPlaneResize + aug + zero-centered fields + striped readout:
-///   99.21 % test / 99.31 % train, best epoch 45, 17 min @ 16 threads
+///   z_max 10: 99.28 % test / 99.31 % train, best epoch 42, 6.0 min @ 4 threads
 ///
 /// Optional test-only AWGN (additive white Gaussian noise) on the input
 /// field, after the [0, 1] remap; training stays clean. Demo knobs
@@ -78,10 +81,15 @@ static constexpr int kBatch = 48;
 static constexpr uint64_t kShuffleSeed = 1;
 
 // Data-parallel workers: each owns a Core clone + Training and handles a
-// strided share of every batch; one master merges gradients
-// (Training::AccumulateGrad) and takes the single Adam step.
+// strided share of every batch. The merge of their gradients and the
+// single Adam step are shared out the same way (Training::StepPart).
 // 0 = half the logical CPUs (~physical cores on SMT machines).
-static constexpr size_t kThreads = 0;
+//
+// More threads are not faster here. Every thread works through its own
+// copy of the weights and its own gradient for each sample, so the
+// threads compete for cache and memory: past 4, the forward and backward
+// passes take as long or longer.
+static constexpr size_t kThreads = 4;
 
 // DC-offset experiment: remap every input field from the family
 // convention [-1, 1] (background/pad = -1, most of the field) to
@@ -112,7 +120,9 @@ static CoreConfig MakeCoreConfig()
     return CoreConfig{
         .dim = kDim,
         .seed = 234791766227647176,
-        .z_max = kDim,
+        // One layer fewer than the cube's diameter. A full kDim layers
+        // scored the same and took longer.
+        .z_max = kDim - 1,
         .gather_span = 4,
     };
 }
@@ -220,7 +230,7 @@ struct Workers
 
 /// Per-sample augmentation seed (splitmix64 finalizer over kAugSeed,
 /// epoch, sample index): the augmentation stream is a pure function of
-/// the sample and epoch, so runs are independent of thread count.
+/// the sample and epoch, so it is independent of thread count.
 static uint32_t AugSeedFor(int epoch, size_t sample_idx)
 {
     uint64_t z = (static_cast<uint64_t>(kAugSeed) << 34)
@@ -355,6 +365,11 @@ static void TrainClassifier(Core& core, Training& train, Workers& ws,
     std::iota(order.begin(), order.end(), 0);
     std::mt19937_64 rng(kShuffleSeed);
     const size_t nw = ws.w.size();
+    // The worker gradients, in worker order, for the merge.
+    std::vector<std::span<const float>> grads;
+    grads.reserve(nw);
+    for (const Worker& wk : ws.w)
+        grads.emplace_back(wk.train->Grad());
 
     for (int epoch = 0; epoch < kEpochs; ++epoch)
     {
@@ -392,15 +407,14 @@ static void TrainClassifier(Core& core, Training& train, Workers& ws,
                     wk.train->Backward();
                 }
             });
-            // Master: merge in fixed worker order (deterministic for a
-            // given thread count) and take the one Adam step.
-            train.ZeroGrad();
+            // Merge and step, also on the pool: each worker takes a
+            // share of the weights, adds up the worker gradients for it
+            // in fixed worker order (deterministic for a given thread
+            // count) and takes the Adam step.
+            train.BeginStep();
+            ws.pool.Run([&](size_t wi) { train.StepPart(grads, wi, nw); });
             for (const Worker& wk : ws.w)
-            {
-                train.AccumulateGrad(wk.train->Grad());
                 loss_sum += wk.loss_sum;
-            }
-            train.Adam();
             nseen += n;
         }
         const float mean_loss = loss_sum / static_cast<float>(nseen);

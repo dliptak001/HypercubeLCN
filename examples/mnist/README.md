@@ -59,7 +59,7 @@ of [lcn_mnist.cpp](lcn_mnist.cpp):
 | `MakeCoreConfig()` | The network: dim, `z_max`, `gather_span`, seed |
 | `MakeTrainConfig()` | The learning rate and its decay, and `restore_best` |
 | `kEpochs`, `kBatch` | Epoch count and batch size |
-| `kThreads` | Training threads. 0 means half the logical CPUs |
+| `kThreads` | Training threads, 4 by default. 0 means half the logical CPUs. More were slower: a run on 16 threads took over twice as long as on 4 |
 | `kAugEnabled`, `kAug…` | Augmentation on or off, and its ranges |
 | `kTrainSamples`, `kTestSamples` | How many images to load. 0 means the whole file |
 | `kTestNoiseSweep` | When true, the trained network is also scored on test images with added noise, at a range of noise levels |
@@ -71,18 +71,20 @@ lines give the kept epoch and the final training and test accuracy.
 
 The recorded run:
 
-- **Network:** dim 11, `z_max` 11, `gather_span` 4, seed
-  234791766227647176; 991,232 weights.
+- **Network:** dim 11, `z_max` 10, `gather_span` 4, seed
+  234791766227647176; 901,120 weights.
 - **Training:** 50 epochs, batch 48, learning rate 5e-3 falling to 5 %
   of that, `restore_best` on.
 - **Input:** augmentation on, fields rescaled to [0, 1].
 
 | Metric | Value |
 |--------|-------|
-| Test accuracy | **99.21 %** |
+| Test accuracy | **99.28 %** |
 | Train accuracy | 99.31 % |
-| Kept epoch | 45 of 50 |
-| Wall time | 17.3 min at 16 threads |
+| Kept epoch | 42, counting from 0, of 50 |
+| Training time | **6.0 min** on 4 threads of a laptop processor (Intel Core i9-13900HX) |
+
+The time includes scoring the 10,000 test images after every epoch.
 
 For comparison, typical MNIST test accuracies are about 92 % for
 logistic regression, 98 % for a good MLP, and 99.3 % for a small CNN.
