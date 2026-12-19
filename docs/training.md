@@ -1,6 +1,6 @@
 # Training
 
-**Status: Training.cpp as of 1.2.0. Gradients use the same packing as w_: depth, axis, tap, vertex.**
+**Status: Training.cpp as of 1.3.0. Gradients use the same packing as w_: depth, axis, tap, vertex.**
 
 `Core` is the network: it owns the weights and runs the forward pass.
 `Training` is a friend class that walks the same loop nest backwards,
@@ -101,8 +101,8 @@ y        = s[(z + span) * n + v]
 inc[v]  *= (1 − y[v]²)
 ```
 
-(On the last depth with tanh_last false, Forward wrote acc raw,
-so this scale is skipped.)
+(The last depth is the exception: Forward wrote acc raw there, so
+this scale is skipped.)
 
 inc is then the gradient at the accumulator. The accumulator was a
 plain weighted sum, so the gradient splits by the product rule into

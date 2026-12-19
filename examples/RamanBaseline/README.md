@@ -176,7 +176,7 @@ results above:
 |------|-------|
 | Cube | dim 11, N = 2048 |
 | Placement | AxisGray on one axis of 2048 (`MakeGridConfig`), applied by `BaselineExtractor`. The recorded run predates it and used bin i on vertex i. |
-| Depths | z_max 8, gather_span 4, tanh_last off, seed 934791766227647176 |
+| Depths | z_max 8, gather_span 4, seed 934791766227647176 |
 | Weights | 720 896 floats (z_max × N × dim × span) |
 | Training | 100 epochs, batch 48, Adam (β1 0.9, β2 0.999, ε 1e-8) |
 | Schedule | lr 0.005, cosine to lr_min_frac 0.05 over the full run, restore_best on |

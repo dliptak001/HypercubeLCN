@@ -1,6 +1,6 @@
 # Hypercube LCN
 
-**Status: Python package 1.2.x. Weights are packed depth, axis, tap, vertex.**
+**Status: Python package 1.3.x. Weights are packed depth, axis, tap, vertex.**
 
 [![Build wheels](https://github.com/dliptak001/HypercubeLCN/actions/workflows/wheels.yml/badge.svg)](https://github.com/dliptak001/HypercubeLCN/actions/workflows/wheels.yml)
 [![PyPI](https://img.shields.io/pypi/v/hypercube-lcn)](https://pypi.org/project/hypercube-lcn/)
@@ -212,7 +212,7 @@ rng = np.random.default_rng(0)
 fields = rng.standard_normal((256, N)).astype(np.float32)
 targets = 0.5 * (fields + fields[:, np.arange(N) ^ 1])  # a local map
 
-net = hl.LCN(dim=dim, gather_span=3, tanh_last=False,
+net = hl.LCN(dim=dim, gather_span=3,
              lr=1e-2, lr_min_frac=0.05, restore_best=True)
 net.fit(fields, targets, epochs=40, batch_size=16, verbose=True)
 
@@ -257,8 +257,8 @@ batch size — the same convention as the C++ examples.
   (default: dim); lookback window `gather_span` 2–6
 - **Masked loss** — targets narrower than N leave the rest of the cube as
   free hidden units
-- **`tanh_last`** — off by default (raw accumulator out); on confines the
-  output to (-1, 1)
+- **Linear output** — the last depth writes its raw sum; apply `np.tanh`
+  yourself for an output confined to (-1, 1)
 - **Weights and gradient as NumPy** — `net.weights` (settable) and
   `net.grad`, layout depth, axis, tap, vertex
 - **Save / load** — `save` / `load` (pickle: config + weights; optimizer

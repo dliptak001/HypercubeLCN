@@ -11,13 +11,17 @@ Quick start::
     import hypercube_lcn as hl
 
     # fields: (num_samples, N) float32, targets: (num_samples, N) float32
-    net = hl.LCN(dim=11, gather_span=4, tanh_last=False,
+    net = hl.LCN(dim=11, gather_span=4,
                  lr=5e-3, lr_min_frac=0.05, restore_best=True)
     net.fit(fields_train, targets_train, epochs=30, batch_size=48)
     baseline = net.forward(fields_test[0])   # (N,)
 
 Fields are in vertex order: entry v of an input, target, or output is
 cube vertex v, and the vertices one bit-flip from v are its neighbors.
+
+The output is the last depth's raw sum, so it is unbounded: what
+squared-error training wants. For an output confined to (-1, 1), apply
+``np.tanh`` to it yourself.
 """
 
 from __future__ import annotations
@@ -66,10 +70,6 @@ class LCN:
         Depth count; 0 (default) = use ``dim``, else must be >= 2.
     gather_span : int
         Lookback window width in fields, 2-6. Default: 2.
-    tanh_last : bool
-        If True the last depth applies tanh, confining the output to
-        (-1, 1). Default False: the raw accumulator — what squared-error
-        training wants, even against ±1 targets.
     lr : float
         Adam step size; cosine peak. Default: 5e-3.
     lr_min_frac : float
@@ -110,7 +110,6 @@ class LCN:
         seed: int = 934791766227647176,
         z_max: int = 0,
         gather_span: int = 2,
-        tanh_last: bool = False,
         lr: float = 5e-3,
         lr_min_frac: float = 1.0,
         lr_decay_epochs: int = 0,
@@ -128,7 +127,6 @@ class LCN:
             "seed": seed,
             "z_max": z_max,
             "gather_span": gather_span,
-            "tanh_last": tanh_last,
             "lr": lr,
             "lr_min_frac": lr_min_frac,
             "lr_decay_epochs": lr_decay_epochs,
@@ -138,8 +136,7 @@ class LCN:
             "eps": eps,
         }
         self._core = _Core(
-            dim=dim, seed=seed, z_max=z_max,
-            gather_span=gather_span, tanh_last=tanh_last,
+            dim=dim, seed=seed, z_max=z_max, gather_span=gather_span,
         )
         self._train = _Training(
             self._core, lr=lr, lr_min_frac=lr_min_frac,
@@ -387,11 +384,6 @@ class LCN:
         return int(self._core.gather_span)
 
     @property
-    def tanh_last(self) -> bool:
-        """Whether the last depth applies tanh."""
-        return bool(self._core.tanh_last)
-
-    @property
     def num_weights(self) -> int:
         """Total trainable weights: N * dim * gather_span * z_max."""
         return int(self._core.num_weights)
@@ -419,8 +411,7 @@ class LCN:
     def __repr__(self) -> str:
         return (
             f"LCN(dim={self.dim}, N={self.N}, z_max={self.z_max}, "
-            f"gather_span={self.gather_span}, tanh_last={self.tanh_last}, "
-            f"weights={self.num_weights})"
+            f"gather_span={self.gather_span}, weights={self.num_weights})"
         )
 
     # ── Persistence ──
@@ -453,7 +444,18 @@ class LCN:
                 "This version stores depth, axis, tap, vertex. "
                 "Retrain; old pickles are not loaded."
             )
-        self.__init__(**dict(state["ctor"]))
+        ctor = dict(state["ctor"])
+        # 1.2.0 and earlier had a tanh_last option (default False). The
+        # last depth now always writes the raw sum, which is what
+        # tanh_last=False did, so those pickles load unchanged.
+        if ctor.pop("tanh_last", False):
+            raise ValueError(
+                "Model was saved with tanh_last=True, which was removed "
+                "in 1.3.0: the last depth now always writes the raw sum. "
+                "Its weights compute a different function here. Retrain, "
+                "or load it with hypercube-lcn 1.2.0."
+            )
+        self.__init__(**ctor)
         self._core.load_weights(_to_float32(state["weights"]))
 
     def save(self, path) -> None:

@@ -45,7 +45,6 @@ inline CoreConfig MakeCoreConfig()
         .seed = 934791766227647176,
         .z_max = 8,
         .gather_span = 4,
-        .tanh_last = false,
     };
 }
 

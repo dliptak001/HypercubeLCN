@@ -1,6 +1,6 @@
 # HypercubeLCN Python SDK
 
-**Status: package 1.2.x. Weights are packed depth, axis, tap, vertex.**
+**Status: package 1.3.x. Weights are packed depth, axis, tap, vertex.**
 
 HypercubeLCN is a **locally connected network on a Boolean hypercube** — a
 deep feedforward net whose connectivity is the cube's own edges and whose
@@ -112,7 +112,7 @@ rng = np.random.default_rng(0)
 fields = rng.standard_normal((256, N)).astype(np.float32)
 targets = (0.5 * (fields + fields[:, np.arange(N) ^ 1])).astype(np.float32)
 
-net = hl.LCN(dim=dim, gather_span=3, tanh_last=False,
+net = hl.LCN(dim=dim, gather_span=3,
              lr=1e-2, lr_min_frac=0.05, restore_best=True)
 net.fit(fields, targets, epochs=40, batch_size=16, verbose=True)
 
@@ -220,7 +220,6 @@ net = hl.LCN(
     seed=934791766227647176,   # weight-init seed
     z_max=0,                   # depths; 0 = use dim, else >= 2
     gather_span=2,             # lookback window width, 2-6
-    tanh_last=False,           # True: confine the output to (-1, 1)
     lr=5e-3,                   # Adam step; cosine peak (finite, > 0)
     lr_min_frac=1.0,           # cosine floor as a fraction of lr; [0, 1]
     lr_decay_epochs=0,         # cosine horizon; 0 = fit's epochs
@@ -237,7 +236,6 @@ net = hl.LCN(
 | `seed` | `int` | `934791766227647176` | Weight-init seed (normal draw, Xavier-style scale). |
 | `z_max` | `int` | `0` | Depth count; **0 = use dim**, else must be ≥ 2. Depth buys reach: z depths let vertices z bits apart interact. |
 | `gather_span` | `int` | `2` | Lookback window width, **[2, 6]**. The Raman runs use 4. |
-| `tanh_last` | `bool` | `False` | Default: the last depth writes the raw accumulator (what squared-error training wants). `True` confines the output to (-1, 1). |
 | `lr` | `float` | `5e-3` | Adam step size and cosine peak. Finite, > 0. |
 | `lr_min_frac` | `float` | `1.0` | Cosine floor = `lr * lr_min_frac`; **[0, 1]**; 1 = constant lr. |
 | `lr_decay_epochs` | `int` | `0` | Cosine horizon; 0 = use `fit`'s `epochs`. ≥ 0. |
@@ -273,7 +271,7 @@ at the top of the dim range allocation itself is the limit.
 |----------|---------|
 | `dim`, `N` | Geometry (N = 2^dim) |
 | `z_max` | Resolved depth count (constructor 0 already replaced by dim) |
-| `gather_span`, `tanh_last`, `seed` | Config mirrors |
+| `gather_span`, `seed` | Config mirrors |
 | `num_weights` | N × dim × gather_span × z_max |
 | `weights` | All weights as a float32 array (depth, axis, tap, vertex). **Settable** — exact length required |
 | `grad` | The accumulated gradient, same layout as `weights` |
@@ -330,6 +328,9 @@ Typical mistakes:
 
 Pickle version is 2 as of 1.2.0 (weight layout depth, axis, tap, vertex).
 Version 1 pickles from 1.1.0 (depth, vertex, axis, tap) are rejected — retrain.
+Pickles from 1.2.0 load unchanged, except one saved with `tanh_last=True`,
+which is rejected: that option was removed in 1.3.0 and its weights compute a
+different function here.
 Newer libraries reject unknown future versions with an upgrade message.
 
 ```python
@@ -384,7 +385,6 @@ The C++ core is compiled into the extension itself.
 | field | Length-N float32 vector on the cube, indexed by vertex (the host packs domain data). |
 | depth, z_max | One gather-and-write over all vertices; z_max of them per pass. Constructor 0 means use dim. |
 | gather_span | Lookback window width, 2…6. |
-| tanh_last | False = last depth writes the raw accumulator (raw-unit regression). |
 | weights | All trainable weights: depth, axis, tap, vertex. Length N × dim × gather_span × z_max. |
 | masked loss | A target narrower than N constrains only vertices 0..width−1. |
 | free hidden vertices | The unconstrained rest of the cube — computation without loss. |

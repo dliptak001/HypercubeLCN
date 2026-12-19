@@ -25,11 +25,6 @@ struct CoreConfig
     /// Lookback window: each depth reads the gather_span most recently
     /// written fields (the input counts as one). Must be in [2, 6].
     size_t gather_span = 2;
-    /// If true, the last depth applies tanh like every other depth,
-    /// confining the output to (-1, 1). Default false: the last depth
-    /// writes the raw accumulator — what squared-error training wants,
-    /// even against ±1 targets (tanh only reaches ±1 asymptotically).
-    bool tanh_last = false;
 };
 
 class Training;
@@ -42,8 +37,10 @@ class Training;
 /// over every axis and every tap k in the lookback window, its own
 /// weight times the value its cube neighbor v XOR (1 << axis) held k
 /// fields back. A vertex never reads its own value directly. Every depth
-/// applies tanh, except the last when @ref CoreConfig::tanh_last is
-/// false. The last depth's field is the output.
+/// but the last applies tanh. The last depth writes the raw sum, and its
+/// field is the output: unbounded, which is what the squared-error loss
+/// in @ref Training wants. For an output confined to (-1, 1), apply tanh
+/// to @ref Output yourself.
 ///
 /// Which vertex holds which piece of the caller's data is the caller's
 /// choice: entry v of the input is vertex v, and the cube's edges are
@@ -104,14 +101,12 @@ public:
     [[nodiscard]] size_t ZMax() const { return z_max_; }
     /// Lookback window width.
     [[nodiscard]] size_t GatherSpan() const { return gather_span_; }
-    /// Whether the last depth applies tanh.
-    [[nodiscard]] bool TanhLast() const { return tanh_last_; }
 
     /// The resolved configuration (z_max = 0 already replaced by dim).
     [[nodiscard]] CoreConfig Config() const
     {
         return CoreConfig{.dim = dim_, .seed = rng_seed_, .z_max = z_max_,
-                          .gather_span = gather_span_, .tanh_last = tanh_last_};
+                          .gather_span = gather_span_};
     }
 
     /// @brief All weights, packed depth, axis, tap, vertex (vertex
@@ -154,7 +149,6 @@ private:
     size_t n_ = 0;                  // 2^dim_
     size_t z_max_ = 0;              // depths; z runs 0 .. z_max_-1
     size_t gather_span_ = 0;
-    bool tanh_last_ = false;
     // History stack, z_max_ + gather_span_ slots of N floats. Slots
     // 0 .. span-2 stay zero; slot span-1 is the input; depth z
     // reads slots z .. z+span-1 and writes slot z+span. The last slot is

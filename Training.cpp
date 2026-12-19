@@ -114,7 +114,8 @@ void Training::Backward()
     for (size_t z = core_.z_max_; z-- > 0;)
     {
         float* inc = ds + (z + span) * n;
-        if (!((z + 1 == core_.z_max_) && !core_.tanh_last_))
+        // the last depth wrote its sum raw, so it has no tanh' factor
+        if (z + 1 < core_.z_max_)
         {
             const float* y = s + (z + span) * n;
             for (size_t v = 0; v < n; ++v)

@@ -14,7 +14,7 @@ DIM = 6
 EPOCHS = 40
 rng = np.random.default_rng(0)
 
-net = hl.LCN(dim=DIM, gather_span=3, tanh_last=False,
+net = hl.LCN(dim=DIM, gather_span=3,
              lr=1e-2, lr_min_frac=0.05, restore_best=True)
 n = net.N
 

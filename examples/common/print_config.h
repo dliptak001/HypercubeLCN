@@ -17,10 +17,9 @@ namespace lcn_ex {
 inline void PrintCoreConfig(const Core& core)
 {
     std::printf(
-        "core: dim=%zu N=%zu z_max=%zu gather_span=%zu tanh_last=%s "
+        "core: dim=%zu N=%zu z_max=%zu gather_span=%zu "
         "seed=%llu |w|=%zu\n",
         core.Dim(), core.N(), core.ZMax(), core.GatherSpan(),
-        core.TanhLast() ? "true" : "false",
         static_cast<unsigned long long>(core.Seed()),
         core.Weights().size());
     std::fflush(stdout);

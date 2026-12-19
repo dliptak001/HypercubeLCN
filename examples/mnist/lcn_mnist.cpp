@@ -112,9 +112,8 @@ static CoreConfig MakeCoreConfig()
     return CoreConfig{
         .dim = kDim,
         .seed = 234791766227647176,
-        .z_max = 11,
-        .gather_span = 3,
-        .tanh_last = false,
+        .z_max = kDim,
+        .gather_span = 4,
     };
 }
 
@@ -122,7 +121,7 @@ static TrainingConfig MakeTrainConfig()
 {
     return TrainingConfig{
         .lr = 5e-3f,
-        .lr_min_frac = 2*0.05f,
+        .lr_min_frac = 0.05f,
         .lr_decay_epochs = 0, // 0 = the num_epochs SetEpoch gets (kEpochs)
         .restore_best = true,
         .beta1 = 0.9f,

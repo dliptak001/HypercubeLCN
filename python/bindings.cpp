@@ -46,20 +46,18 @@ PYBIND11_MODULE(_core, m)
 
     py::class_<Core>(m, "_Core")
         .def(py::init([](size_t dim, uint64_t seed, size_t z_max,
-                         size_t gather_span, bool tanh_last) {
+                         size_t gather_span) {
             CoreConfig cfg;
             cfg.dim         = dim;
             cfg.seed        = seed;
             cfg.z_max       = z_max;
             cfg.gather_span = gather_span;
-            cfg.tanh_last   = tanh_last;
             return Core::Create(cfg);
         }),
             py::arg("dim"),
             py::arg("seed")        = 934791766227647176ULL,
             py::arg("z_max")       = 0ULL,
-            py::arg("gather_span") = 2ULL,
-            py::arg("tanh_last")   = false)
+            py::arg("gather_span") = 2ULL)
 
         .def("forward", [](Core& self, FloatArray x) {
             auto buf = x.request();
@@ -94,7 +92,6 @@ PYBIND11_MODULE(_core, m)
         .def_property_readonly("seed", &Core::Seed)
         .def_property_readonly("z_max", &Core::ZMax)
         .def_property_readonly("gather_span", &Core::GatherSpan)
-        .def_property_readonly("tanh_last", &Core::TanhLast)
         .def_property_readonly("num_weights", [](const Core& self) {
             return self.Weights().size();
         });

@@ -113,8 +113,8 @@ The forward pass goes something like this.
         every value with its own private table.
 
         tanh the sum. Write it as the next field. (The last depth
-        may skip the tanh — regression targets are not confined
-        to (-1, 1).)
+        skips the tanh and writes the raw sum — regression targets
+        are not confined to (-1, 1).)
 
     The last field written is the output.
 
@@ -123,6 +123,26 @@ gradient reaches every weight at every depth. For the full story,
 [`docs/forward.md`](docs/forward.md) and
 [`docs/training.md`](docs/training.md) walk through the code loop by
 loop, with dim-4 examples small enough to check by hand.
+
+### Weight count against an MLP
+
+An MLP of the same shape — N units per layer, the same number of
+layers — differs from the LCN in one thing: fan-in. In each field an
+LCN vertex reads only its dim cube neighbors; a dense unit reads all N
+units. At dim 11 (N = 2048) with a lookback window of four fields, the
+shape of the Raman baseline below:
+
+| Network | Weights per layer | Total, 8 layers | Against the LCN |
+|---------|-------------------|-----------------|-----------------|
+| LCN | N × dim × 4 = 90,112 | 720,896 | 1× |
+| Plain MLP, no lookback | N × N = 4,194,304 | 33,554,432 | 47× |
+| Dense, same 4-field lookback | N × N × 4 = 16,777,216 | 134,217,728 | 186× |
+
+Depth multiplies every row equally, so the ratios hold at any depth:
+N / (dim × 4) against the plain MLP, and N / dim against a dense
+network given the same lookback window. Both grow with the cube; at
+dim 12 the second is about 341. The LCN also carries no biases, where
+an MLP would add N per layer.
 
 ---
 
@@ -196,3 +216,32 @@ configuring a run means editing a few lines and rebuilding.
 ## License
 
 Apache 2.0 — see [LICENSE](LICENSE).
+
+---
+
+## Definitions
+
+| Symbol / term | Meaning |
+|---------------|---------|
+| LCN | Locally Connected Network: every unit reads a small neighborhood through its own private weights. |
+| Boolean hypercube | The graph whose vertices are the dim-bit integers, with an edge between any two that differ in one bit. |
+| dim | Hypercube dimension: the number of bits in a vertex index. The Raman runs use 11 and 12. |
+| N | Vertex count, 2ᵈⁱᵐ. 2048 at dim 11, 4096 at dim 12. |
+| vertex | One node of the cube, addressed by an integer 0 … N−1. |
+| neighbor | A vertex one bit-flip away. Every vertex has dim neighbors. |
+| field | N floats, one per vertex. The input, the output, and every intermediate are fields. |
+| depth | One pass in which every vertex gathers from its neighbors and writes a new field. |
+| lookback window | How many of a neighbor's most recent fields a vertex reads, two to six. |
+| MLP | Multilayer perceptron: every unit in a layer reads every unit of the layer before. Also called dense. |
+| fan-in | How many units one unit reads in one field: dim for the LCN, N for a dense layer. |
+| history stack | The fields written so far in one forward pass, in order. |
+| weight table | A vertex's private weights at one depth: one per neighbor and per field in the window. |
+| tanh | The squashing function applied to each vertex's sum at every depth but the last. |
+| Core | The class that owns the weights and runs the forward pass. |
+| Training | The class that runs the pass in reverse, accumulates gradients, and steps the weights. |
+| Adam | The optimizer Training uses to step the weights. |
+| frozen stage, readout | In the sibling projects: an untrained hypercube stage, and the small trained layer that reads it. |
+| IO | The vertices that carry the input and the output. |
+| free hidden units | Vertices outside the IO: fed zeros, with no target in the loss. |
+| RMSE | Root mean squared error, here in raw counts. |
+| baseline | The slow fluorescence background under a Raman spectrum's peaks. |

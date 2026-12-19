@@ -36,8 +36,7 @@ mixes information across the line while training shapes what
 "background" means. The working configuration lives in
 `MakeCoreConfig()` / `MakeTrainConfig()` / `MakeGridConfig()` in
 [RamanBaseline/BaselineExtractor.h](RamanBaseline/BaselineExtractor.h):
-AxisGray placement, `z_max = 8`, `gather_span = 4`, `tanh_last = false` (a baseline in
-counts is not confined to (-1, 1), so the last depth stays linear),
+AxisGray placement, `z_max = 8`, `gather_span = 4`,
 cosine schedule from `5e-3` down to 5 percent of peak, `restore_best`
 on.
 
@@ -185,7 +184,6 @@ path; only its config and entry points are its own.
 | gray(i) | The binary-reflected Gray code, i XOR (i >> 1). |
 | z_max | Number of depths. |
 | gather_span | Lookback window width. |
-| tanh_last | Whether the last depth applies tanh; off here, so the output is in raw units. |
 | free hidden units | Vertices beyond the IO: zero-fed on input, unconstrained by the loss. |
 | eval pack | The first `kEval` validation spectra, scored every epoch. |
 | restore_best | Keep the weights of the epoch with the lowest eval RMSE. |

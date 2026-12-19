@@ -100,17 +100,26 @@ def test_forward_wrong_length_throws():
         net.forward(np.zeros(net.N + 1, dtype=np.float32))
 
 
-def test_tanh_last_bounds_output():
-    x = 100.0 * np.ones(16, dtype=np.float32)
-    y = make_net(tanh_last=True).forward(x)
-    assert np.all(np.abs(y) <= 1.0)
+def test_output_is_unbounded():
+    # The last depth writes its raw sum: no tanh confines the output.
+    # All-ones weights on a saturating input: every earlier depth writes
+    # tanh(large) = 1, so the last depth sums dim * gather_span ones.
+    net = make_net(dim=4, gather_span=2)
+    net.weights = np.ones(net.num_weights, dtype=np.float32)
+    y = net.forward(100.0 * np.ones(net.N, dtype=np.float32))
+    np.testing.assert_allclose(y, net.dim * net.gather_span, rtol=1e-5)
+
+
+def test_tanh_last_option_is_gone():
+    with pytest.raises(TypeError):
+        make_net(tanh_last=False)
 
 
 # ── Training ──
 
 def test_fit_reduces_loss():
     rng = np.random.default_rng(0)
-    net = make_net(dim=4, tanh_last=False, lr=1e-2)
+    net = make_net(dim=4, lr=1e-2)
     n = net.N
     fields = rng.standard_normal((64, n)).astype(np.float32)
     targets = np.roll(fields, 1, axis=1) * 0.5  # a learnable local-ish map
@@ -277,7 +286,7 @@ def test_weights_roundtrip():
 
 def test_pickle_roundtrip(tmp_path):
     rng = np.random.default_rng(2)
-    net = make_net(dim=5, z_max=3, gather_span=3, tanh_last=False, seed=99)
+    net = make_net(dim=5, z_max=3, gather_span=3, seed=99)
     net.weights = rng.standard_normal(net.num_weights).astype(np.float32)
     x = rng.standard_normal(net.N).astype(np.float32)
     y_before = net.forward(x)
@@ -287,7 +296,7 @@ def test_pickle_roundtrip(tmp_path):
     loaded = hl.LCN.load(path)
 
     assert loaded.dim == 5 and loaded.z_max == 3 and loaded.gather_span == 3
-    assert loaded.tanh_last is False and loaded.seed == 99
+    assert loaded.seed == 99
     np.testing.assert_array_equal(loaded.forward(x), y_before)
 
 
@@ -303,9 +312,9 @@ def _tap_offset(z, axis, k, dim, span, n):
     return ((z * dim + axis) * span + k) * n
 
 
-def _numpy_forward(x, w, dim, n, z_max, span, tanh_last):
-    """Independent float64 forward pass. Returns the output and the
-    whole history stack."""
+def _numpy_forward(x, w, dim, n, z_max, span):
+    """Independent float64 forward pass: tanh on every depth but the
+    last. Returns the output and the whole history stack."""
     s = np.zeros((z_max + span) * n, dtype=np.float64)
     s[(span - 1) * n : span * n] = x
     for z in range(z_max):
@@ -316,15 +325,14 @@ def _numpy_forward(x, w, dim, n, z_max, span, tanh_last):
                 src = s[(z + k) * n : (z + k + 1) * n]
                 off = _tap_offset(z, axis, k, dim, span, n)
                 out += w[off : off + n] * src[idx]
-        last = z + 1 == z_max
-        if not (last and not tanh_last):
+        if z + 1 < z_max:
             out = np.tanh(out)
         s[(z + span) * n : (z + span + 1) * n] = out
     o = s[(z_max + span - 1) * n : (z_max + span) * n].copy()
     return o.astype(np.float32), s
 
 
-def _numpy_backward(s, w, o, target, dim, n, z_max, span, tanh_last):
+def _numpy_backward(s, w, o, target, dim, n, z_max, span):
     """Independent float64 weight gradient of 0.5 x SSE (a short target
     covers vertices 0 .. len-1)."""
     dw = np.zeros_like(w, dtype=np.float64)
@@ -333,8 +341,7 @@ def _numpy_backward(s, w, o, target, dim, n, z_max, span, tanh_last):
     ds[base : base + target.size] = o[: target.size] - target
     for z in range(z_max - 1, -1, -1):
         inc = ds[(z + span) * n : (z + span + 1) * n].copy()
-        last = z + 1 == z_max
-        if not (last and not tanh_last):
+        if z + 1 < z_max:
             y = s[(z + span) * n : (z + span + 1) * n]
             inc *= 1.0 - y * y
         for axis in range(dim):
@@ -349,17 +356,21 @@ def _numpy_backward(s, w, o, target, dim, n, z_max, span, tanh_last):
     return dw.astype(np.float32)
 
 
-@pytest.mark.parametrize("tanh_last", [False, True])
-def test_forward_backward_match_numpy_reference(tanh_last):
+@pytest.mark.parametrize(
+    "dim, z_max, span, width",
+    [(4, 3, 2, 16), (5, 5, 4, 32), (5, 7, 6, 10), (4, 2, 2, 1)],
+)
+def test_forward_backward_match_numpy_reference(dim, z_max, span, width):
     # Independent gather: out[v] += w[z, axis, k, v] * src[v XOR mask].
-    net = make_net(dim=4, z_max=3, gather_span=2, tanh_last=tanh_last, seed=11)
+    # width < N is the masked loss (vertices 0 .. width-1).
+    net = make_net(dim=dim, z_max=z_max, gather_span=span, seed=11)
     rng = np.random.default_rng(3)
     x = rng.standard_normal(net.N).astype(np.float32)
-    t = rng.standard_normal(net.N).astype(np.float32)
+    t = rng.standard_normal(width).astype(np.float32)
     w = net.weights.astype(np.float64)
 
     y_ref, s = _numpy_forward(
-        x, w, net.dim, net.N, net.z_max, net.gather_span, tanh_last)
+        x, w, net.dim, net.N, net.z_max, net.gather_span)
     y = net.forward(x)
     np.testing.assert_allclose(y, y_ref, rtol=1e-5, atol=1e-6)
 
@@ -368,8 +379,26 @@ def test_forward_backward_match_numpy_reference(tanh_last):
     net.backward()
     dw_ref = _numpy_backward(
         s, w, y_ref.astype(np.float64), t.astype(np.float64),
-        net.dim, net.N, net.z_max, net.gather_span, tanh_last)
+        net.dim, net.N, net.z_max, net.gather_span)
     np.testing.assert_allclose(net.grad, dw_ref, rtol=1e-5, atol=1e-6)
+
+
+def test_pickle_from_1_2_0_loads_without_tanh_last():
+    # 1.2.0 pickles carry tanh_last in the constructor arguments.
+    net = make_net(dim=4, seed=5)
+    x = np.linspace(-1, 1, net.N, dtype=np.float32)
+    y = net.forward(x)
+
+    state = net.__getstate__()
+    state["ctor"]["tanh_last"] = False
+    old = hl.LCN.__new__(hl.LCN)
+    old.__setstate__(state)
+    np.testing.assert_array_equal(old.forward(x), y)
+
+    state["ctor"]["tanh_last"] = True
+    bad = hl.LCN.__new__(hl.LCN)
+    with pytest.raises(ValueError, match="tanh_last"):
+        bad.__setstate__(state)
 
 
 def test_pickle_v1_rejected():

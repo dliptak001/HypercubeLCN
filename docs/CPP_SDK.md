@@ -1,22 +1,6 @@
 # HypercubeLCN C++ SDK
 
-**Status: matches the public headers for 1.2.x. Weights are packed depth, axis, tap, vertex.**
-
-## Definitions
-
-| Symbol / term | Meaning |
-|---------------|---------|
-| Core | The network: owns the weights and runs Forward. |
-| Training | Friend class: Backward, Adam, cosine LR, restore-best. |
-| dim | Hypercube dimension. Valid range [4, 24]. |
-| N | Vertex count, N = 2ᵈⁱᵐ. Field length. |
-| field | Length-N float vector on the cube (the host packs domain data). |
-| depth, z_max | One gather-and-write over all vertices; z_max of them per pass. Config 0 means use dim. |
-| gather_span | Lookback window width, 2…6. Each read sees a neighbor's last gather_span fields. |
-| tanh_last | false = last depth writes the raw accumulator (raw-unit regression). |
-| w_ | All trainable weights: depth, axis, tap, vertex. Length N × dim × gather_span × z_max. |
-| masked loss | A target narrower than N constrains only vertices 0..width−1. |
-| free hidden vertices | The unconstrained rest of the cube — computation without loss. |
+**Status: matches the public headers for 1.3.x. Weights are packed depth, axis, tap, vertex.**
 
 HypercubeLCN is a **locally connected network on a Boolean hypercube** — a
 deep feedforward net whose connectivity is the cube's own edges and whose
@@ -113,7 +97,6 @@ int main() {
     CoreConfig cfg;
     cfg.dim = 5;               // N = 32
     cfg.gather_span = 3;
-    cfg.tanh_last = false;     // regression targets, not confined to (-1, 1)
 
     TrainingConfig tcfg;
     tcfg.lr = 1e-2f;
@@ -204,8 +187,8 @@ x  (length-N field, host-packed)
   N × dim × gather_span × z_max weights.
 - The lookback window is a short skip connection: depths `0 .. span-1`
   still see the raw input directly; from depth `span` on, the network
-  works from its own mixtures. The last depth may skip the tanh
-  (`tanh_last = false`) so regression targets are not confined to (-1, 1).
+  works from its own mixtures. The last depth skips the tanh and writes
+  the raw sum, so regression targets are not confined to (-1, 1).
 - Host packing (images → N, spectra → N, …) is the host's job — the
   library does not reshape domain data onto the cube.
 - Targets may be **narrower than N**: then only vertices `0 .. width-1`
@@ -228,7 +211,6 @@ struct CoreConfig {
     uint64_t seed = ...;      // weight-init seed (normal, Xavier-style scale)
     size_t z_max = 0;         // depths; 0 = use dim, else must be >= 2
     size_t gather_span = 2;   // lookback window width [2, 6]
-    bool tanh_last = false;   // true: tanh on the last depth too
 };
 
 struct TrainingConfig {
@@ -247,9 +229,12 @@ struct TrainingConfig {
 | `dim` | Sized to your task width; the Raman runs use 11 and 12 |
 | `z_max` | Depth buys reach: z depths let vertices z bits apart interact. Default (dim) gives antipodal reach |
 | `gather_span` | Wider keeps the input visible longer; the Raman runs use 4 |
-| `tanh_last` | Default off (raw accumulator); turn on only if you truly want the output confined to (-1, 1) |
 | `lr`, batch size | The gradient is a batch **sum** — scale them together |
 | `restore_best` | On for real runs; feed `Observe` a validation metric |
+
+**Output range:** the last depth always writes its raw sum, so the output
+is unbounded. 1.3.0 removed the `tanh_last` option; for an output confined
+to (-1, 1), apply `std::tanh` to `Output()` yourself.
 
 **Sizing note:** the weight count is `N × dim × gather_span × z_max` — it
 grows fast with dim. The dim-12 Raman configuration is about 1.6 M weights;
@@ -266,7 +251,7 @@ core->Forward(x_ptr);                      // pointer form: N floats, trusted
 const std::vector<float>& y = core->Output();   // length N; valid until next Forward
 
 core->Dim();  core->N();  core->ZMax();  core->GatherSpan();
-core->TanhLast();  core->Seed();
+core->Seed();
 core->Config();                        // resolved CoreConfig (z_max filled in)
 
 const std::vector<float>& w = core->Weights();  // depth, axis, tap, vertex
@@ -351,7 +336,6 @@ Typical mistakes:
 | Loss never falls | Check the cycle order, and that `ZeroGrad` runs per batch, not per epoch |
 | Learning rate never decays | Call `SetEpoch(epoch, num_epochs)` each epoch; `lr_min_frac = 1` also means constant |
 | Second run behaves oddly | `Reset()` the Training — Adam moments and step count persist |
-| Output saturates at ±1 | `tanh_last` was set to true somewhere — the default (false) writes the raw accumulator |
 | `RestoreBest` did nothing | `restore_best` must be true in the config, and `Observe` must have seen a finite metric |
 | `Observe` never snapshots | It wants **lower-is-better, strictly** — feed a loss or error rate, not an accuracy |
 | Weights load rejected | `LoadWeights` requires the exact current weight count — same dim, z_max, and span |
@@ -374,8 +358,9 @@ training, construct a fresh `Training` — Adam starts cold.
 The Raman examples carry a ready-made recipe: a small header + weights
 file format with a config check on load
 ([BaselineExtractor](../examples/RamanBaseline/BaselineExtractor.cpp)).
-The magic is `LCN2` as of 1.2.0; a 1.1.0 (`LCN1`) file fails with bad
-magic and needs a retrain. The Python surface pickles the same weights
+The magic is `LCN3`: the header also records the example's bin placement.
+Older `LCN2` (1.2.0) and `LCN1` (1.1.0) files are refused and need a
+retrain. The Python surface pickles the same weights
 (config + weights; pickle v1 is rejected the same way).
 
 ## Limitations
@@ -408,3 +393,18 @@ magic and needs a retrain. The Python surface pickles the same weights
 | Examples | Same, plus the datasets described in [examples/README.md](../examples/README.md) |
 
 There are no third-party dependencies.
+
+## Definitions
+
+| Symbol / term | Meaning |
+|---------------|---------|
+| Core | The network: owns the weights and runs Forward. |
+| Training | Friend class: Backward, Adam, cosine LR, restore-best. |
+| dim | Hypercube dimension. Valid range [4, 24]. |
+| N | Vertex count, N = 2ᵈⁱᵐ. Field length. |
+| field | Length-N float vector on the cube (the host packs domain data). |
+| depth, z_max | One gather-and-write over all vertices; z_max of them per pass. Config 0 means use dim. |
+| gather_span | Lookback window width, 2…6. Each read sees a neighbor's last gather_span fields. |
+| w_ | All trainable weights: depth, axis, tap, vertex. Length N × dim × gather_span × z_max. |
+| masked loss | A target narrower than N constrains only vertices 0..width−1. |
+| free hidden vertices | The unconstrained rest of the cube — computation without loss. |

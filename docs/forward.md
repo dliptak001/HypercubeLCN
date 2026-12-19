@@ -1,32 +1,6 @@
 # Forward
 
-**Status: Core.cpp as of 1.2.0. Weights are packed depth, axis, tap, vertex.**
-
-## Definitions
-
-| Symbol / term | Meaning |
-|---------------|---------|
-| Core | The network: owns the weights and runs the forward pass. |
-| dim | Hypercube dimension. Valid range [4, 24]. |
-| N, n | Vertex count, N = 2ᵈⁱᵐ. Also the length of one field. |
-| v | Vertex address, a dim-bit integer 0 .. N−1. |
-| axis | One of the dim bit positions. Flipping it walks to a neighbor. |
-| neighbor, v_nn | The vertex reached by v XOR (1 << axis). Every vertex has dim neighbors. |
-| field | N floats, one per vertex, laid out by address. Input, output, and every intermediate are fields. |
-| depth, z | One gather-and-write over the cube. z runs 0 .. z_max−1. |
-| z_max | Depth count. Config 0 means use dim. Must be ≥ 2 otherwise. |
-| gather_span, span | Lookback window width in fields. Valid range [2, 6]. |
-| tap, k | One slot in the window. Tap k at depth z reads slot z+k. k runs 0 .. span−1. |
-| s_ | History stack: (z_max + span) consecutive slots of N floats. |
-| slot | One field in s_. Slot t holds s[t·N + v] for each vertex v. |
-| prefix | The first span−1 slots, zeroed at construction and never written again. |
-| w_ | All trainable weights. Layout depth, axis, tap, vertex. Length N × dim × span × z_max. |
-| TapOffset | Base of the N-float table for (z, axis, k): ((z·dim + axis)·span + k)·N. Vertex is the fastest index. |
-| o_ | Output field of the most recent Forward: a copy of the last slot written. |
-| tanh_last | If false (default), the last depth writes the raw accumulator instead of tanh. |
-| acc | Pre-activation at one vertex: the weighted sum of neighbor taps before tanh. |
-| seed | RNG seed for the initial weight draw (normal, Xavier-style scale). |
-| fan-in | Number of products in one accumulator: dim × span. |
+**Status: Core.cpp as of 1.3.0. Weights are packed depth, axis, tap, vertex.**
 
 One field goes in, one field comes out. In between, the network writes a
 stack of new fields on the same hypercube, one per depth. Each depth
@@ -206,13 +180,12 @@ neighbor's window first and then apply one scale; it weighs every slot
 of every neighbor independently. tanh runs once per vertex, after the
 whole sum, and there is no bias term.
 
-The one exception is the last depth when `CoreConfig.tanh_last` is
-false (the default): it writes acc raw instead of tanh(acc). A
-tanh output is trapped in (−1, 1); a regression target normalized to
-roughly unit scale can still exceed that, so squared-error training
-wants the final depth linear (the Raman baselines and the MNIST run
-all use it that way). Set tanh_last true only to confine the output
-to (−1, 1) like every other depth.
+The one exception is the last depth: it writes acc raw instead of
+tanh(acc). A tanh output is trapped in (−1, 1); a regression target
+normalized to roughly unit scale can still exceed that, and squared
+error against a saturating output learns slowly, so the final depth
+is linear. For an output confined to (−1, 1), apply tanh to the
+output yourself.
 
 Within one depth, order does not matter: every vertex reads only
 finished slots (z + span − 1 and older) and writes only its own entry
@@ -258,8 +231,8 @@ s[3][11] = tanh(acc)
 ```
 
 **Depth 2** reads slots 2 and 3: the window has slid off the input.
-**Depth 3** reads slots 3 and 4 and writes slot 5, the output — raw if
-tanh_last is false.
+**Depth 3** reads slots 3 and 4 and writes slot 5, the output — raw, with
+no tanh.
 
 Notice what vertex 11 never reads: itself. Its own input s[1][11]
 reaches it only by a round trip — a neighbor folds it into slot 2, and
@@ -281,7 +254,6 @@ From `CoreConfig` in [Core.h](../Core.h), enforced in the constructor:
 | seed | fixed | — | RNG seed for the weight draw |
 | z_max | 0 | 0, or ≥ 2 | Number of depths; 0 means "use dim" |
 | gather_span | 2 | 2 .. 6 | Window width in slots |
-| tanh_last | false | — | If true, the last depth applies tanh like the rest |
 
 Sizes that follow: s_ is (z_max + span) × n floats, w_ is
 z_max × dim × span × n floats, o_ is n floats.
@@ -304,10 +276,35 @@ for z = 0 .. z_max-1:
             wv  = w + TapOffset(z, axis, k)
             for v = 0 .. n-1:
                 out[v] += wv[v] * src[v XOR mask]
-    if not (last depth and tanh_last false):
+    if not last depth:
         out[v] = tanh(out[v])          for all v
 
 o[v] = s[z_max + span - 1][v]          for all v
 ```
 
 [training.md](training.md) walks this same nest in reverse.
+
+## Definitions
+
+| Symbol / term | Meaning |
+|---------------|---------|
+| Core | The network: owns the weights and runs the forward pass. |
+| dim | Hypercube dimension. Valid range [4, 24]. |
+| N, n | Vertex count, N = 2ᵈⁱᵐ. Also the length of one field. |
+| v | Vertex address, a dim-bit integer 0 .. N−1. |
+| axis | One of the dim bit positions. Flipping it walks to a neighbor. |
+| neighbor, v_nn | The vertex reached by v XOR (1 << axis). Every vertex has dim neighbors. |
+| field | N floats, one per vertex, laid out by address. Input, output, and every intermediate are fields. |
+| depth, z | One gather-and-write over the cube. z runs 0 .. z_max−1. |
+| z_max | Depth count. Config 0 means use dim. Must be ≥ 2 otherwise. |
+| gather_span, span | Lookback window width in fields. Valid range [2, 6]. |
+| tap, k | One slot in the window. Tap k at depth z reads slot z+k. k runs 0 .. span−1. |
+| s_ | History stack: (z_max + span) consecutive slots of N floats. |
+| slot | One field in s_. Slot t holds s[t·N + v] for each vertex v. |
+| prefix | The first span−1 slots, zeroed at construction and never written again. |
+| w_ | All trainable weights. Layout depth, axis, tap, vertex. Length N × dim × span × z_max. |
+| TapOffset | Base of the N-float table for (z, axis, k): ((z·dim + axis)·span + k)·N. Vertex is the fastest index. |
+| o_ | Output field of the most recent Forward: a copy of the last slot written. |
+| acc | Pre-activation at one vertex: the weighted sum of neighbor taps before tanh. |
+| seed | RNG seed for the initial weight draw (normal, Xavier-style scale). |
+| fan-in | Number of products in one accumulator: dim × span. |

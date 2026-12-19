@@ -17,7 +17,7 @@ static_assert(sizeof(size_t) >= 8,
 Core::Core(const CoreConfig& cfg)
     : rng_seed_(cfg.seed), dim_(cfg.dim),
       z_max_(cfg.z_max == 0 ? cfg.dim : cfg.z_max),
-      gather_span_(cfg.gather_span), tanh_last_(cfg.tanh_last)
+      gather_span_(cfg.gather_span)
 {
     if (dim_ < 4 || dim_ > 24)
         throw std::invalid_argument("Core::Core dim must be [4..24]");
@@ -98,7 +98,8 @@ void Core::Forward(const float* input_field)
                     out[v] += wv[v] * src[v ^ mask];
             }
         }
-        if (!((z + 1 == z_max_) && !tanh_last_))
+        // every depth but the last applies tanh; the last writes the raw sum
+        if (z + 1 < z_max_)
         {
             for (size_t v = 0; v < n; ++v)
                 out[v] = std::tanh(out[v]);
