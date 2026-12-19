@@ -81,12 +81,34 @@ float Training::Loss(const float* target, size_t target_count)
     loss_serial_ = core_.forward_serial_;
     std::ranges::fill(ds_, 0.f);
     const size_t base = (core_.z_max_ + core_.gather_span_ - 1) * n;
+    const float* o = core_.o_.data();
+    float* ds = ds_.data() + base;
     float sum = 0.f;
-    for (size_t v = 0; v < target_count; ++v)
+
+    // The target is grid indices 0 .. target_count-1. Under None the grid
+    // index is the vertex. Otherwise vertex v holds grid index inv[v], and
+    // vertices whose grid index is past the target stay unconstrained.
+    const std::span<const uint32_t> inv = core_.embedding_->GridIndexOfVertex();
+    if (inv.empty())
     {
-        const float d = core_.o_[v] - target[v];
-        ds_[base + v] = d;
-        sum += d * d;
+        for (size_t v = 0; v < target_count; ++v)
+        {
+            const float d = o[v] - target[v];
+            ds[v] = d;
+            sum += d * d;
+        }
+    }
+    else
+    {
+        for (size_t v = 0; v < n; ++v)
+        {
+            const size_t i = inv[v];
+            if (i >= target_count)
+                continue;
+            const float d = o[v] - target[i];
+            ds[v] = d;
+            sum += d * d;
+        }
     }
     return 0.5f * sum;
 }

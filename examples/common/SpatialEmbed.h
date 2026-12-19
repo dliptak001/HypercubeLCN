@@ -27,11 +27,17 @@ namespace hcnn {
  * @endcode
  *
  * **Caller contract:** embed() fills the entire length-N buffer — occupied
- * vertices from the image, the rest with pad_value — so the result is passed
+ * cells from the image, the rest with pad_value — so the result is passed
  * to Core::Forward as-is. Do not re-pad or truncate it afterwards: that would
- * overwrite a non-zero pad_value for unused vertices.
+ * overwrite a non-zero pad_value for unused cells.
  *
- * Layout is always a flat float[N] for **one** input channel (vertex-major).
+ * Layout is always a flat float[N] for **one** input channel, in grid order
+ * (the cell order described per mode below). Core::Forward then places that
+ * grid on vertices with CoreConfig::embed. Set CoreConfig::shape to match
+ * where the layout is a power-of-two grid: {S, S} for ResizeToFit and
+ * {2, S, S} for DualPlaneResize, each at full occupancy. PadLow and
+ * PadLowCenter rows are 28 wide for MNIST, not a power of two, so no
+ * shape describes them; leave shape unset (one axis of N).
  * Multi-channel networks are out of scope; use custom packing for c_in > 1.
  *
  * Bilinear OOB samples use pad_value (set to image background for digit-like
@@ -47,7 +53,7 @@ enum class SpatialEmbedMode {
     PadLow,
 
     /**
-     * Full native image in low addresses plus a centered crop in the tail:
+     * Full native image in the low grid indices plus a centered crop after it:
      *   out[0 .. H*W)              = image (row-major)
      *   out[H*W .. H*W + crop_h*crop_w) = centered crop (row-major)
      *   out[H*W + crop_h*crop_w .. N)   = pad_value
@@ -68,8 +74,9 @@ enum class SpatialEmbedMode {
      * Bilinear-resize to SxS with S = floor(sqrt(N/2)) so 2*S*S <= N
      * (or plane_side if set).
      * out[0 .. S*S)       = resized intensity (ink)
-     * out[S*S .. 2*S*S)   = per-image max-normalized |grad| of that plane,
-     *                       approximately [-1, 1] (blank plane -> pad_value)
+     * out[S*S .. 2*S*S)   = |grad| of that plane (forward differences),
+     *                       max-normalized per image to [-1, 1]
+     *                       (blank plane -> pad_value)
      * out[2*S*S .. N)     = pad_value
      * Full occupancy when 2*S*S == N (e.g. N=512 -> S=16, N=2048 -> S=32).
      * Ink plane is not range-clipped; only |grad| is max-normalized.
@@ -81,12 +88,13 @@ enum class SpatialEmbedMode {
  * @brief Configuration for spatial -> length-N embedding.
  */
 struct SpatialEmbedConfig {
-    /// Hypercube dimension. Capacity N = 2^dim. Must be in [1, 30].
+    /// Hypercube dimension. Capacity N = 2^dim. Must be in [1, 30] here;
+    /// Core itself accepts only [4, 24].
     int dim = 10;
 
     SpatialEmbedMode mode = SpatialEmbedMode::PadLow;
 
-    /// Fill value for unused vertices, bilinear OOB, and blank dual-plane grads.
+    /// Fill value for unused cells, bilinear OOB, and blank dual-plane grads.
     /// For MNIST-like [-1,1] ink, use -1 (background), not the default 0.
     float pad_value = 0.0f;
 
@@ -98,7 +106,7 @@ struct SpatialEmbedConfig {
      */
     int plane_side = 0;
 
-    /// Vertex capacity N = 2^dim.
+    /// Field length N = 2^dim.
     int capacity() const;
 
     /// Validate dim / plane_side / mode; throws std::runtime_error if invalid.
@@ -110,7 +118,7 @@ struct SpatialEmbedConfig {
  */
 struct SpatialEmbedPlan {
     int dim = 0;
-    int N = 0;              ///< capacity (= 2^dim), output length of embed()
+    int N = 0;              ///< field length (= 2^dim), output length of embed()
     int height_in = 0;
     int width_in = 0;
     int plane_side = 0;     ///< S used for resize modes; 0 for PadLow / PadLowCenter
@@ -124,7 +132,7 @@ struct SpatialEmbedPlan {
 
 /**
  * @class SpatialEmbedder
- * @brief Maps 2D images into a length-N vertex buffer for the LCN (P <= N).
+ * @brief Maps 2D images into a length-N grid buffer for the LCN (P <= N).
  *
  * Stateless aside from config. Thread-safe for concurrent embed() with a
  * fixed config.

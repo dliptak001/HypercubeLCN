@@ -3,8 +3,10 @@
 
 #pragma once
 
-// Example-only packing helpers (caller-owned field → length-N drive).
-// Not part of the Core library. Raman does not pack: N = 2048 already.
+// Example-only packing helper: a short pattern into a length-N field.
+// Not part of the Core library, and no example currently uses it: the
+// dim-11 Raman spectrum is already N long, the narrow-IO example pads in
+// BaselineExtractor, and MNIST packs with SpatialEmbedder.
 
 #include <cstddef>
 #include <span>
@@ -12,8 +14,10 @@
 
 namespace lcn_ex {
 
-/// Fill @p out (length N) with @p data in low addresses; pad the rest.
-/// Requires data.size() <= out.size().
+/// Copy @p data into grid indices 0 .. data.size()-1 of @p out (length N)
+/// and fill the rest with @p pad_value. Core's embedding decides which
+/// vertices those indices land on.
+/// @throws std::invalid_argument if data.size() > out.size().
 inline void PackPadLow(std::span<const float> data, std::span<float> out,
                        float pad_value = -1.0f)
 {

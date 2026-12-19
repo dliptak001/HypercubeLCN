@@ -13,6 +13,8 @@
 
 namespace lcn_ex {
 
+/// Print two lines: the resolved Core config ("core: ...") and its
+/// embedding mode and shape ("embed: ...").
 inline void PrintCoreConfig(const Core& core)
 {
     std::printf(
@@ -22,9 +24,20 @@ inline void PrintCoreConfig(const Core& core)
         core.TanhLast() ? "true" : "false",
         static_cast<unsigned long long>(core.Seed()),
         core.Weights().size());
+    const CoreConfig cfg = core.Config();
+    const char* mode = cfg.embed == EmbeddingMode::AxisGray      ? "axis_gray"
+                       : cfg.embed == EmbeddingMode::HilbertGray ? "hilbert_gray"
+                                                                 : "none";
+    std::printf("embed: %s shape=", mode);
+    for (size_t j = 0; j < cfg.shape.size(); ++j)
+        std::printf(j == 0 ? "%zu" : "x%zu", cfg.shape[j]);
+    std::printf("\n");
     std::fflush(stdout);
 }
 
+/// Print one "train: ..." line: the run's epoch count and batch size,
+/// which are host constants rather than TrainingConfig fields, then the
+/// TrainingConfig fields.
 inline void PrintTrainingConfig(const TrainingConfig& t, int epochs, int batch)
 {
     std::printf(

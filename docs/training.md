@@ -2,34 +2,6 @@
 
 **Status: Training.cpp as of 1.2.0. Gradients use the same packing as w_: depth, axis, tap, vertex.**
 
-## Definitions
-
-| Symbol / term | Meaning |
-|---------------|---------|
-| Core | The network: owns w_ and runs Forward. See [forward.md](forward.md). |
-| Training | Friend class that walks the forward nest backwards, accumulates gradients, and steps the weights with Adam. |
-| n, dim, span, z_max, v, axis, k, slot | As in [forward.md](forward.md). |
-| s_ | History stack left by the most recent Forward. |
-| w_ | Trainable weights, packed depth, axis, tap, vertex. |
-| o_ | Output field of that Forward. |
-| ds_ | Gradient of the loss with respect to each history slot. Same shape as s_. |
-| dw_ | Gradient with respect to each weight, summed over a minibatch. Same layout as w_. |
-| m_, v_ | Adam first and second moment estimates, one pair per weight. |
-| y | Stored activation at a slot: tanh(acc), so tanh' = 1 − y² from y itself. |
-| incoming, inc | Gradient at the accumulator after the tanh' scale. |
-| Loss | 0.5 · Σ (o[v] − y[v])² over the target width; seeds ds_ at the output slot. |
-| Backward | Reverse of Forward: tanh' on the written slot, then dw and ds scatters. |
-| ZeroGrad | Clears dw_ at the start of a minibatch. |
-| Adam | One optimizer step on the accumulated dw_. Mutates w_. |
-| lr | Adam step size; peak of the cosine schedule. |
-| lr_min_frac | Schedule floor as a fraction of lr; 1 = constant. |
-| lr_decay_epochs | Cosine horizon; 0 = use SetEpoch's num_epochs. |
-| restore_best | Snapshot w_ on a new low score; restore at the end of the run. |
-| beta1, beta2, eps | Adam moment decays and denominator floor. |
-| t | Adam step count (minibatches, not epochs). |
-| TapOffset | Base of the N-float table for (z, axis, k), as in Core. |
-| masked loss | A target shorter than N constrains only vertices 0 .. width−1. |
-
 `Core` is the network: it owns the weights and runs the forward pass.
 `Training` is a friend class that walks the same loop nest backwards,
 accumulates gradients, and steps the weights with Adam. This note
@@ -107,6 +79,13 @@ else in ds_ starts at zero and is filled in by Backward as the
 error flows toward the input. The full zeroing matters: Backward
 accumulates into ds_ with +=, so each sample must start from a
 clean slate.
+
+A target shorter than N is a masked loss. The target is in grid order
+and covers grid indices 0 .. width−1 only. Under None, grid index and
+vertex coincide, so the loop runs over vertices 0 .. width−1. Under an
+embedding, vertex v holds grid index inv[v], and Loss seeds ds only
+where inv[v] < width; every other vertex is a free hidden unit with a
+zero seed.
 
 ## Backward: the nest in reverse
 
@@ -230,3 +209,32 @@ training after a restore would take a few steps to re-estimate the
 moments.
 
 For gradient inspection, `Grad()` exposes the current dw_ read-only.
+
+## Definitions
+
+| Symbol / term | Meaning |
+|---------------|---------|
+| Core | The network: owns w_ and runs Forward. See [forward.md](forward.md). |
+| Training | Friend class that walks the forward nest backwards, accumulates gradients, and steps the weights with Adam. |
+| n, dim, span, z_max, v, axis, k, slot | As in [forward.md](forward.md). |
+| s_ | History stack left by the most recent Forward. |
+| w_ | Trainable weights, packed depth, axis, tap, vertex. |
+| o_ | Output field of that Forward. |
+| ds_ | Gradient of the loss with respect to each history slot. Same shape as s_. |
+| dw_ | Gradient with respect to each weight, summed over a minibatch. Same layout as w_. |
+| m_, v_ | Adam first and second moment estimates, one pair per weight. |
+| y | Stored activation at a slot: tanh(acc), so tanh' = 1 − y² from y itself. |
+| incoming, inc | Gradient at the accumulator after the tanh' scale. |
+| Loss | 0.5 · Σ (o[v] − y[v])² over the target width; seeds ds_ at the output slot. |
+| Backward | Reverse of Forward: tanh' on the written slot, then dw and ds scatters. |
+| ZeroGrad | Clears dw_ at the start of a minibatch. |
+| Adam | One optimizer step on the accumulated dw_. Mutates w_. |
+| lr | Adam step size; peak of the cosine schedule. |
+| lr_min_frac | Schedule floor as a fraction of lr; 1 = constant. |
+| lr_decay_epochs | Cosine horizon; 0 = use SetEpoch's num_epochs. |
+| restore_best | Snapshot w_ on a new low score; restore at the end of the run. |
+| beta1, beta2, eps | Adam moment decays and denominator floor. |
+| t | Adam step count (minibatches, not epochs). |
+| TapOffset | Base of the N-float table for (z, axis, k), as in Core. |
+| inv | Embedding's vertex → grid-index table (GridIndexOfVertex); empty for None. |
+| masked loss | A target shorter than N constrains only grid indices 0 .. width−1; under None those are vertices 0 .. width−1. |

@@ -13,6 +13,9 @@
 #include <string>
 #include <vector>
 
+// Load the model lcn_raman_narrow saved, predict baselines for kIndices from kSplit,
+// and write them (plus a manifest) for plot_extracted.py. The model's
+// CoreConfig must match the one it was trained with; LoadWeights checks.
 static constexpr const char* kSplit = "Validation";
 static constexpr int kIndices[] = {351, 352, 353, 354};
 

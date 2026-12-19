@@ -1,8 +1,9 @@
 """Smallest end-to-end hypercube_lcn run: learn a synthetic field map.
 
-The task: given a random input field, predict a smoothed copy shifted one
-vertex along axis 0 — local structure an LCN picks up quickly. Prints the
-train loss falling and a held-out MSE at the end.
+The task: given a random input field, predict at every vertex the average
+of that vertex and its axis-0 cube neighbor (v XOR 1) — local structure an
+LCN picks up quickly. Prints the train loss falling and a held-out MSE at
+the end.
 """
 
 import numpy as np
@@ -13,7 +14,9 @@ DIM = 6
 EPOCHS = 40
 rng = np.random.default_rng(0)
 
-net = hl.LCN(dim=DIM, gather_span=3, tanh_last=False,
+# The target below is defined on vertices (x[v ^ 1] is v's axis-0 cube
+# neighbor), so keep the field in vertex order.
+net = hl.LCN(dim=DIM, embed="none", gather_span=3, tanh_last=False,
              lr=1e-2, lr_min_frac=0.05, restore_best=True)
 n = net.N
 

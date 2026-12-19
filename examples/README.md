@@ -26,13 +26,13 @@ subtracted and the peaks measured cleanly.
 
 The fit to the cube is direct. With `dim = 11` the hypercube has
 `N = 2048` vertices, exactly one per spectral bin, so a spectrum is
-already a field and no packing step exists. Neighboring addresses
-differ in one bit, which for low bits means nearby wavenumbers; the
-gather mixes information across the line while training shapes what
-"background" means. The working configuration lives in
-`MakeCoreConfig()` / `MakeTrainConfig()` in
+already a field and no packing step exists. The AxisGray embedding
+places bin i on vertex gray(i) = i XOR (i >> 1), so adjacent
+wavenumbers sit on cube neighbors; the gather mixes information across
+the line while training shapes what "background" means. The working
+configuration lives in `MakeCoreConfig()` / `MakeTrainConfig()` in
 [RamanBaseline/BaselineExtractor.h](RamanBaseline/BaselineExtractor.h):
-`z_max = 8`, `gather_span = 4`, `tanh_last = false` (a baseline in
+`embed = AxisGray`, `z_max = 8`, `gather_span = 4`, `tanh_last = false` (a baseline in
 counts is not confined to (-1, 1), so the last depth stays linear),
 cosine schedule from `5e-3` down to 5 percent of peak, `restore_best`
 on.
@@ -41,8 +41,8 @@ The narrow-IO variant
 ([RamanBaselineNarrowIO](RamanBaselineNarrowIO/README.md)) runs the
 same task on a dim-12 cube whose other 2048 vertices are free hidden
 units — zero-fed on input, unconstrained by the loss — and beats the
-baseline (1.688 vs 2.028 validation RMSE). Its README carries the
-thesis and the results.
+baseline (1.688 vs 2.028 validation RMSE, both recorded before the
+embedding was added). Its README carries the thesis and the results.
 
 The MNIST example ([mnist](mnist/README.md)) is the first
 classification task on the LCN: the 28 × 28 image resized onto two
@@ -90,13 +90,17 @@ Loads `kTrainSamples` from `Training` and `kTestSamples` from
 minibatch size `kBatch`. After every epoch it prints the training loss
 and the RMSE over the eval pack; that RMSE is also the `restore_best`
 metric, so the run ends on the best-eval weights, not the last-epoch
-ones.
+ones. The eval pack is the first `kEval` validation spectra (by default
+all of them), so the final validation RMSE is a selection score.
 
 After training it saves the weights to `kRamanModelStem` (a `.w` file
 under `C:/HypercubeLCN/RamanModels/`), reloads them into a fresh
 extractor, and checks the two agree on a probe spectrum before
-trusting the file. The file magic is `LCN2` as of 1.2.0; a 1.1.0
-(`LCN1`) file fails with bad magic and needs a retrain. The final line
+trusting the file. The file magic is `LCN3`: the header records dim,
+`z_max`, `gather_span`, the embedding mode, and the shape, and loading
+refuses a file saved under any other value of them. Older `LCN2` files
+(1.2.0) do not record the embedding and are refused with a retrain
+message; `LCN1` files (1.1.0) fail with bad magic. The final line
 reports RMSE over the full train and validation splits.
 
 Set `kSkipTrain = true` to skip training and score an already-saved
@@ -161,3 +165,26 @@ examples/
 The narrow-IO example reuses the baseline folder's helpers
 (`BaselineExtractor`, dataset, scoring, extraction) via the include
 path; only its config and entry points are its own.
+
+## Definitions
+
+| Symbol / term | Meaning |
+|---------------|---------|
+| Core, Training | The library's network and its trainer ([docs/forward.md](../docs/forward.md), [docs/training.md](../docs/training.md)). |
+| dim, N | Hypercube dimension and vertex count, N = 2ᵈⁱᵐ. |
+| bin | One of a spectrum's 2048 positions, in wavenumber order. |
+| vertex | A cube address, 0 … N−1. |
+| embed, AxisGray | How the input grid is placed on vertices. AxisGray Gray-codes each axis, so adjacent bins land on cube neighbors. |
+| gray(i) | The binary-reflected Gray code, i XOR (i >> 1). |
+| z_max | Number of depths. |
+| gather_span | Lookback window width. |
+| tanh_last | Whether the last depth applies tanh; off here, so the output is in raw units. |
+| free hidden units | Vertices beyond the IO: zero-fed on input, unconstrained by the loss. |
+| eval pack | The first `kEval` validation spectra, scored every epoch. |
+| restore_best | Keep the weights of the epoch with the lowest eval RMSE. |
+| RMSE | Root mean squared error, in raw counts after denormalization. |
+| kTrainSamples, kTestSamples, kEval, kSkipTrain | Constants at the top of each `lcn_raman*.cpp`: spectra loaded per split, eval-pack size, and load-instead-of-train. |
+| kEpochs, kBatch | Epoch count and minibatch size, in `BaselineExtractor.h`. |
+| kRamanDataRoot, kRamanModelStem | Data root and model path stem, in `RamanPaths.h`. |
+| .w file, LCN3 | Saved weights and their format tag. |
+| manifest.txt | The extractor's record of model stem, split, and indices, read by `plot_extracted.py`. |

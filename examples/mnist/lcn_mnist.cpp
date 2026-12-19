@@ -4,20 +4,29 @@
 /// @file lcn_mnist.cpp
 /// @brief MNIST → (augment) → spatial embed → LCN → held-out test.
 ///
-/// The first classification task on the LCN, done as striped regression:
-/// the image is embedded onto a dim-11 cube (kEmbedMode), and the 10-class
-/// one-hot pattern is striped across the whole output field — vertex v
-/// carries the target for class v % kClasses (+1 for the labeled class,
-/// -1 otherwise), so all kN outputs train (full-width Training::Loss).
-/// The predicted class is the argmax of the per-class means over each
-/// class's ~kN/kClasses replica vertices.
+/// The first classification task on the LCN, done as striped regression.
+///
+/// Two placement stages, in order:
+///  1. hcnn::SpatialEmbedder (kEmbedMode) turns the 28x28 image into a
+///     length-N grid. DualPlaneResize writes a 2 x 32 x 32 row-major grid:
+///     plane 0 the resized ink, plane 1 its gradient magnitude.
+///  2. Core's embedding (CoreConfig::shape = {2, 32, 32}, AxisGray) places
+///     that grid on the cube so that neighboring pixels, and the same
+///     pixel in the two planes, are cube neighbors.
+///
+/// The 10-class one-hot target is striped across grid indices: index i
+/// carries the target for class i % kClasses (+1 for the labeled class,
+/// -1 otherwise). Training::Loss places that stripe with the same Core
+/// embedding as the image, so every output vertex trains. The predicted
+/// class is the argmax of the per-class means of the output over the
+/// vertices assigned to each class.
 ///
 /// Training is data-parallel (kThreads): each worker owns a Core clone +
 /// Training and runs Forward/Loss/Backward on a strided share of every
 /// batch; the master merges the worker gradients (AccumulateGrad) and
 /// takes the single Adam step, then workers re-sync via LoadWeights.
 /// Augmentation is seeded per (epoch, sample), so results do not depend
-/// on the thread count — though they differ from the old serial stream.
+/// on the thread count.
 ///
 /// The embedder and the optional per-epoch 2D augmentation are ports of
 /// HypercubeCNN's HCNNSpatialEmbedder / HCNNSpatialAugmenter (see
@@ -26,13 +35,19 @@
 /// The test set is embedded once, clean.
 ///
 /// Reference run (50 epochs, clean test; details in README.md) —
-/// DualPlaneResize + aug + zero-centered fields + striped readout,
-/// i.e. the defaults as committed:
+/// DualPlaneResize + aug + zero-centered fields + striped readout:
 ///   99.25 % test / 99.30 % train, best epoch 43, 30 min @ 12 threads
+/// That run predates the Core embedding (stage 2 above): the grid went
+/// onto the cube as-is, grid index i on vertex i. It has not been re-run
+/// with AxisGray.
 ///
-/// Optional test-only AWGN on the packed field (train clean). Demo knobs
+/// Optional test-only AWGN (additive white Gaussian noise) on the grid
+/// field, after the [0, 1] remap; training stays clean. Demo knobs
 /// kTestNoiseSweep / Start / End / Step. Off = clean test. On = train once,
-/// then score start, start+step, ... while <= end and print a table.
+/// then score sigma = start, start+step, ... while <= end and print a table.
+///
+/// Test accuracy is scored every epoch and is the restore-best metric, so
+/// the final test accuracy is a selection score, not a fully held-out one.
 ///
 /// Data: C:\HypercubeAI\data\mnist (uncompressed MNIST IDX files).
 
@@ -75,17 +90,18 @@ static constexpr uint64_t kShuffleSeed = 1;
 // 0 = half the logical CPUs (~physical cores on SMT machines).
 static constexpr size_t kThreads = 0;
 
-// DC-offset experiment: remap every packed field from the family
-// convention [-1, 1] (background/pad = -1, ~87% of the field) to
+// DC-offset experiment: remap every grid field from the family
+// convention [-1, 1] (background/pad = -1, most of the field) to
 // [0, 1] (background/pad = 0, ink = 1) just before it reaches the
 // core, so the input is sparse instead of carrying a large negative
-// DC offset. One transform at the embed boundary; targets stay +-1.
+// DC offset. One transform after SpatialEmbedder; targets stay +-1.
 // Flip to false to back the experiment out exactly.
 static constexpr bool kZeroCenterBackground = true;
 
-// How the 28x28 lands on the cube (HCNNSpatialEmbedder port).
+// How the 28x28 becomes a length-N grid (HCNNSpatialEmbedder port).
 // DualPlaneResize at dim 11 is a perfect fit: 32x32 ink plane +
-// 32x32 gradient plane = 2048 vertices, zero padding.
+// 32x32 gradient plane = 2048 cells, no padding. MakeCoreConfig's shape
+// must describe the same layout.
 static constexpr auto kEmbedMode = hcnn::SpatialEmbedMode::DualPlaneResize;
 
 // Per-epoch 2D augmentation on the raw image (HCNNSpatialAugmenter port).
@@ -99,14 +115,18 @@ static constexpr float kAugShearXMax = 0.15f;
 static constexpr float kAugNoiseSigma = 0.03f;
 static constexpr unsigned kAugSeed = 0xA46u;
 
+// shape {2, 32, 32} is the DualPlaneResize layout (plane, row, column);
+// AxisGray makes grid neighbors cube neighbors. z_max 10 of a possible 11.
 static CoreConfig MakeCoreConfig()
 {
     return CoreConfig{
         .dim = kDim,
-        .seed = 234791766227647176,//934791766227647176,
-        .z_max = 10,
-        .gather_span = 4,
+        .seed = 234791766227647176,
+        .z_max = 11,
+        .gather_span = 3,
         .tanh_last = false,
+        //.shape = {2, 32, 32},
+        .embed = EmbeddingMode::None,
     };
 }
 
@@ -114,8 +134,8 @@ static TrainingConfig MakeTrainConfig()
 {
     return TrainingConfig{
         .lr = 5e-3f,
-        .lr_min_frac = 0.05f,
-        .lr_decay_epochs = 0, // 0 = kEpochs
+        .lr_min_frac = 2*0.05f,
+        .lr_decay_epochs = 0, // 0 = the num_epochs SetEpoch gets (kEpochs)
         .restore_best = true,
         .beta1 = 0.9f,
         .beta2 = 0.999f,
@@ -127,12 +147,16 @@ static TrainingConfig MakeTrainConfig()
 // Demo / task (not product config)
 // =============================================================================
 
-// MNIST train is 60000, test 10000. A short demo is 1000 / 500.
+// MNIST train is 60000, test 10000; 0 = the whole file, in file order.
+// A short demo is 1000 / 500.
 static constexpr int kTrainSamples = 60000;
 static constexpr int kTestSamples = 10000;
+// Background value for padding, out-of-bounds samples, and augmentation
+// borders: MNIST pixels are [-1, 1] with background -1.
 static constexpr float kPad = -1.0f;
 static constexpr int kImgSide = 28;
 static constexpr int kImgPixels = kImgSide * kImgSide;
+// Sanity gate: exit code 1 if clean test accuracy ends below this.
 static constexpr double kMinTestAcc = 0.50;
 
 static constexpr bool kTestNoiseSweep = false;
@@ -223,7 +247,8 @@ static uint32_t AugSeedFor(int epoch, size_t sample_idx)
 
 // =============================================================================
 
-/// kZeroCenterBackground: [-1, 1] -> [0, 1] at the embed boundary.
+/// kZeroCenterBackground: [-1, 1] -> [0, 1], after SpatialEmbedder and
+/// before Core::Forward. No-op when the flag is off.
 static void RemapField(std::span<float> f)
 {
     if constexpr (!kZeroCenterBackground)
@@ -232,7 +257,8 @@ static void RemapField(std::span<float> f)
         v = 0.5f * (v + 1.0f);
 }
 
-/// Clean (un-augmented) embed of a whole set, for scoring.
+/// Clean (un-augmented) grid fields for a whole set, kN floats per
+/// sample, for scoring.
 static void EmbedSet(const hcnn::SpatialEmbedder& emb,
                      const lcn_ex::MnistSet& ds,
                      std::vector<float>& fields,
@@ -249,17 +275,34 @@ static void EmbedSet(const hcnn::SpatialEmbedder& emb,
     }
 }
 
-static int Classify(Core& core, std::span<const float> field)
+/// Class supervised at each vertex: vertex v holds grid index g, which
+/// MakeTarget assigns to class g % kClasses. Under None, g == v.
+static std::vector<int> ClassOfVertex(const Core& core)
+{
+    const std::span<const uint32_t> grid = core.GridIndexOfVertex();
+    std::vector<int> cls(core.N());
+    for (size_t v = 0; v < cls.size(); ++v)
+    {
+        const size_t g = grid.empty() ? v : grid[v];
+        cls[v] = static_cast<int>(g % kClasses);
+    }
+    return cls;
+}
+
+/// Forward one grid field and return the class whose assigned vertices
+/// have the highest mean output. @p class_of comes from ClassOfVertex.
+static int Classify(Core& core, std::span<const float> field,
+                    std::span<const int> class_of)
 {
     core.Forward(field.data());
     const auto& o = core.Output();
-    // Mean output of each class's striped replicas (vertex v -> class
-    // v % kClasses), argmax of the 10 means.
+    if (class_of.size() != o.size())
+        throw std::invalid_argument("Classify: class map length is not N");
     double sum[kClasses] = {};
     size_t cnt[kClasses] = {};
-    for (size_t v = 0; v < kN; ++v)
+    for (size_t v = 0; v < o.size(); ++v)
     {
-        const int c = static_cast<int>(v % kClasses);
+        const int c = class_of[v];
         sum[c] += o[v];
         ++cnt[c];
     }
@@ -277,11 +320,12 @@ static int Classify(Core& core, std::span<const float> field)
     return best;
 }
 
-/// Parallel scoring: sync every worker to the master's weights, then
-/// stride the samples across the pool.
+/// Fraction of samples classified correctly. Parallel: sync every worker
+/// to the master's weights, then stride the samples across the pool.
 static double Accuracy(Workers& ws, const Core& master,
                        std::span<const float> fields,
-                       std::span<const int> labels)
+                       std::span<const int> labels,
+                       std::span<const int> class_of)
 {
     if (labels.empty() || fields.size() != labels.size() * kN)
         throw std::invalid_argument("Accuracy: field/label size mismatch");
@@ -292,7 +336,8 @@ static double Accuracy(Workers& ws, const Core& master,
         size_t hits = 0;
         for (size_t i = wi; i < labels.size(); i += nw)
         {
-            if (Classify(*wk.core, fields.subspan(i * kN, kN)) == labels[i])
+            if (Classify(*wk.core, fields.subspan(i * kN, kN), class_of)
+                == labels[i])
                 ++hits;
         }
         wk.hits = hits;
@@ -303,24 +348,29 @@ static double Accuracy(Workers& ws, const Core& master,
     return static_cast<double>(hits) / static_cast<double>(labels.size());
 }
 
-/// Striped one-hot in field convention: vertex v targets class
-/// v % kClasses, +1 where that class is the label, -1 elsewhere.
-/// Full kN width — every output vertex carries a target.
+/// Striped one-hot in grid order: grid index i targets class
+/// i % kClasses, +1 where that class is the label, -1 elsewhere. Loss
+/// places this buffer with the core embedding. Full kN width.
 static void MakeTarget(int label, std::span<float> y)
 {
-    for (size_t v = 0; v < kN; ++v)
+    for (size_t i = 0; i < kN; ++i)
     {
-        y[v] = (static_cast<int>(v % kClasses) == label)
+        y[i] = (static_cast<int>(i % kClasses) == label)
             ? 1.0f : -1.0f;
     }
 }
+
+/// Train for kEpochs with per-epoch augmentation, scoring clean test
+/// accuracy after every epoch; that error rate is the restore-best
+/// metric. Ends on the best epoch's weights when restore_best is on.
 
 static void TrainClassifier(Core& core, Training& train, Workers& ws,
                             const lcn_ex::MnistSet& train_set,
                             const hcnn::SpatialAugmenter& aug,
                             const hcnn::SpatialEmbedder& emb,
                             std::span<const float> test_fields,
-                            std::span<const int> test_labels)
+                            std::span<const int> test_labels,
+                            std::span<const int> class_of)
 {
     const size_t count = train_set.size();
     if (count == 0)
@@ -387,7 +437,7 @@ static void TrainClassifier(Core& core, Training& train, Workers& ws,
             nseen += n;
         }
         const float mean_loss = loss_sum / static_cast<float>(nseen);
-        const double acc = Accuracy(ws, core, test_fields, test_labels);
+        const double acc = Accuracy(ws, core, test_fields, test_labels, class_of);
         std::printf("epoch=%d/%d train_loss=%.6f test_acc=%.4f\n",
                     epoch, kEpochs, mean_loss, acc);
         std::fflush(stdout);
@@ -398,9 +448,11 @@ static void TrainClassifier(Core& core, Training& train, Workers& ws,
 }
 
 // =============================================================================
-// Test-only noise (ported from cascade_mnist)
+// Test-only noise (ported from the HypercubeCascade MNIST example)
 // =============================================================================
 
+/// The sigmas to score: empty when the sweep is off, else start, start +
+/// step, ... up to end (at most 1000 points).
 static std::vector<float> MakeTestNoiseGrid()
 {
     std::vector<float> grid;
@@ -442,7 +494,9 @@ static std::vector<float> MakeTestNoiseGrid()
     return grid;
 }
 
-/// In-place i.i.d. Gaussian on a packed field (no clamp). No-op if sigma <= 0.
+/// In-place i.i.d. Gaussian on a grid field (no clamp). No-op if sigma <= 0.
+/// Seeded by sample index, so every sigma sees the same noise pattern,
+/// scaled.
 static void AddTestFieldNoise(std::span<float> field, size_t sample_index,
                               float sigma)
 {
@@ -455,12 +509,14 @@ static void AddTestFieldNoise(std::span<float> field, size_t sample_index,
         v += dist(rng);
 }
 
+/// Test accuracy with noise of @p sigma added to a copy of every field.
 static double ScoreNoisyTest(Workers& ws, const Core& core,
                              std::span<const float> clean_fields,
-                             std::span<const int> labels, float sigma)
+                             std::span<const int> labels, float sigma,
+                             std::span<const int> class_of)
 {
     if (sigma <= 0.0f)
-        return Accuracy(ws, core, clean_fields, labels);
+        return Accuracy(ws, core, clean_fields, labels, class_of);
 
     std::vector<float> noisy(clean_fields.begin(), clean_fields.end());
     for (size_t i = 0; i < labels.size(); ++i)
@@ -468,7 +524,7 @@ static double ScoreNoisyTest(Workers& ws, const Core& core,
         AddTestFieldNoise(
             std::span<float>(noisy.data() + i * kN, kN), i, sigma);
     }
-    return Accuracy(ws, core, noisy, labels);
+    return Accuracy(ws, core, noisy, labels, class_of);
 }
 
 // =============================================================================
@@ -519,10 +575,9 @@ int main()
                     mode_name, train_set.size(), test_set.size(),
                     static_cast<double>(kPad),
                     plan.plane_side, plan.pattern_length);
-        std::printf("lcn_mnist: io: %d classes striped over all %zu "
-                    "vertices (vertex v -> class v %% %d, ~%zu replicas "
-                    "each), no free hidden vertices\n",
-                    kClasses, kN, kClasses,
+        std::printf("lcn_mnist: io: %d classes striped on grid index "
+                    "i %% %d (~%zu replicas), placed by the core embed\n",
+                    kClasses, kClasses,
                     kN / static_cast<size_t>(kClasses));
         std::printf("lcn_mnist: field=%s\n",
                     kZeroCenterBackground
@@ -574,6 +629,7 @@ int main()
         const CoreConfig core_cfg = MakeCoreConfig();
         const TrainingConfig train_cfg = MakeTrainConfig();
         auto core = Core::Create(core_cfg);
+        const std::vector<int> class_of = ClassOfVertex(*core);
         Training train(*core, train_cfg);
         Workers workers(core_cfg, train_cfg);
 
@@ -585,7 +641,7 @@ int main()
 
         const auto t0 = std::chrono::steady_clock::now();
         TrainClassifier(*core, train, workers, train_set, aug, emb,
-                        test_fields, test_labels);
+                        test_fields, test_labels, class_of);
         const auto t1 = std::chrono::steady_clock::now();
         const double train_secs =
             std::chrono::duration<double>(t1 - t0).count();
@@ -599,7 +655,7 @@ int main()
         std::fflush(stdout);
 
         const double train_acc =
-            Accuracy(workers, *core, train_fields, train_labels);
+            Accuracy(workers, *core, train_fields, train_labels, class_of);
         double test_acc = -1.0;
         if (kTestNoiseSweep)
         {
@@ -611,7 +667,7 @@ int main()
             {
                 const auto s0 = std::chrono::steady_clock::now();
                 const double acc = ScoreNoisyTest(
-                    workers, *core, test_fields, test_labels, sigma);
+                    workers, *core, test_fields, test_labels, sigma, class_of);
                 const auto s1 = std::chrono::steady_clock::now();
                 std::printf("  %9.4f  %8.4f    %6.1f\n",
                             static_cast<double>(sigma), acc,
@@ -623,7 +679,7 @@ int main()
         }
         else
         {
-            test_acc = Accuracy(workers, *core, test_fields, test_labels);
+            test_acc = Accuracy(workers, *core, test_fields, test_labels, class_of);
             std::printf("train_acc=%.4f test_acc=%.4f\n",
                         train_acc, test_acc);
         }

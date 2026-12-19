@@ -2,17 +2,6 @@
 
 **Status: Python package 1.2.x. Weights are packed depth, axis, tap, vertex.**
 
-## Definitions
-
-| Symbol / term | Meaning |
-|---------------|---------|
-| LCN | The Python class wrapping Core + Training. |
-| dim | Hypercube dimension. Valid range [4, 24]. |
-| N | Vertex count, N = 2ᵈⁱᵐ. Field length. |
-| z_max | Depth count; constructor 0 means use dim. |
-| gather_span | Lookback window width, 2–6. |
-| weights | All trainable weights: depth, axis, tap, vertex. |
-
 [![Build wheels](https://github.com/dliptak001/HypercubeLCN/actions/workflows/wheels.yml/badge.svg)](https://github.com/dliptak001/HypercubeLCN/actions/workflows/wheels.yml)
 [![PyPI](https://img.shields.io/pypi/v/hypercube-lcn)](https://pypi.org/project/hypercube-lcn/)
 [![Python](https://img.shields.io/pypi/pyversions/hypercube-lcn)](https://pypi.org/project/hypercube-lcn/)
@@ -200,16 +189,23 @@ pip install . --no-build-isolation --force-reinstall --no-deps
 
 ## Quick start
 
-You bring each sample as a length-**N** float array (N = 2<sup>dim</sup>). How
-you get there — pad an image, reshape a spectrum, invent a layout — is up to
-you. This package does not pack 784 pixels or 2048 bins for you.
+You bring each sample as a length-**N** float array (N = 2<sup>dim</sup>), in
+row-major grid order. `shape` is the axis sizes of that grid; leave it unset
+and the grid is one axis of length N. `embed` writes the grid onto vertices:
+`axis_gray` (the default) Gray-codes each axis so grid neighbors are cube
+neighbors, `none` leaves the order you passed as vertex order, and
+`hilbert_gray` Gray-codes the Hilbert index (every axis the same size). The
+embedding is internal: inputs, targets, and `forward` outputs are all in grid
+order. A 784-pixel image or a
+2048-bin spectrum is still laid out into that length-N array before it
+reaches `LCN`.
 
 Shapes that matter:
 
 | Array | Shape | Notes |
 |-------|-------|-------|
-| `fields` | `(count, N)` | one length-N field per row |
-| `targets` | `(count, width)` | width ≤ N; width < N masks the loss to vertices 0..width-1 |
+| `fields` | `(count, N)` or `(count, *shape)` | one row-major grid per sample |
+| `targets` | `(count, width)` or `(count, *shape)` | a full grid is that same grid order. width < N constrains grid indices 0..width-1 only |
 
 ```python
 import numpy as np
@@ -264,8 +260,10 @@ batch size — the same convention as the C++ examples.
   `set_epoch` exposed one-to-one with the C++ API
 - **dim 4–24** — field length N = 2<sup>dim</sup>; depth `z_max`
   (default: dim); lookback window `gather_span` 2–6
-- **Masked loss** — targets narrower than N leave the rest of the cube as
-  free hidden units
+- **Embedding** — `shape` and `embed` (`none`, `axis_gray`, `hilbert_gray`)
+  place the length-N grid on the cube. Default `axis_gray`; `none` leaves the order unchanged
+- **Masked loss** — a target narrower than N constrains only that grid
+  prefix and leaves the rest of the cube as free hidden units
 - **`tanh_last`** — off by default (raw accumulator out); on confines the
   output to (-1, 1)
 - **Weights and gradient as NumPy** — `net.weights` (settable) and
@@ -327,3 +325,18 @@ These use easy made-up fields so the API is obvious — not scores to publish.
 ## License
 
 Apache 2.0.
+
+## Definitions
+
+| Symbol / term | Meaning |
+|---------------|---------|
+| LCN | The Python class wrapping Core + Training. |
+| dim | Hypercube dimension. Valid range [4, 24]. |
+| N | Vertex count, N = 2ᵈⁱᵐ. Field length. |
+| shape | Row-major axis sizes of the length-N grid. Unset means one axis of length N. |
+| embed | How that grid is placed onto vertices internally: `none`, `axis_gray`, or `hilbert_gray`. Inputs, targets, and outputs stay in grid order. |
+| grid order | Row-major order of `shape`. Axis 0 is the slowest. The input and a full-length target use this order. |
+| vertex | A cube address, an integer 0 .. N−1. `forward` returns values in this order. |
+| z_max | Depth count; constructor 0 means use dim. |
+| gather_span | Lookback window width, 2–6. |
+| weights | All trainable weights: depth, axis, tap, vertex. |

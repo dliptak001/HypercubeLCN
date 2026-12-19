@@ -7,8 +7,10 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/numpy.h>
 
+#include <cstdint>
 #include <cstring>
 #include <memory>
+#include <span>
 #include <stdexcept>
 #include <string>
 
@@ -42,22 +44,36 @@ PYBIND11_MODULE(_core, m)
 #endif
     m.attr("__version__") = HYPERCUBE_LCN_VERSION;
 
+    py::enum_<EmbeddingMode>(m, "EmbeddingMode")
+        .value("none", EmbeddingMode::None)
+        .value("axis_gray", EmbeddingMode::AxisGray)
+        .value("hilbert_gray", EmbeddingMode::HilbertGray);
+
     py::class_<Core>(m, "_Core")
         .def(py::init([](size_t dim, uint64_t seed, size_t z_max,
-                         size_t gather_span, bool tanh_last) {
+                         size_t gather_span, bool tanh_last,
+                         py::object shape, EmbeddingMode embed) {
             CoreConfig cfg;
             cfg.dim         = dim;
             cfg.seed        = seed;
             cfg.z_max       = z_max;
             cfg.gather_span = gather_span;
             cfg.tanh_last   = tanh_last;
+            cfg.embed       = embed;
+            if (!shape.is_none())
+            {
+                for (py::handle axis : shape.cast<py::sequence>())
+                    cfg.shape.push_back(axis.cast<size_t>());
+            }
             return Core::Create(cfg);
         }),
             py::arg("dim"),
             py::arg("seed")        = 934791766227647176ULL,
             py::arg("z_max")       = 0ULL,
             py::arg("gather_span") = 2ULL,
-            py::arg("tanh_last")   = false)
+            py::arg("tanh_last")   = false,
+            py::arg("shape")       = py::none(),
+            py::arg("embed")       = EmbeddingMode::AxisGray)
 
         .def("forward", [](Core& self, FloatArray x) {
             auto buf = x.request();
@@ -68,12 +84,38 @@ PYBIND11_MODULE(_core, m)
             py::gil_scoped_release release;
             self.Forward(static_cast<const float*>(buf.ptr));
         }, py::arg("x"),
-           "Run the forward pass on one length-N field. Read the result "
-           "with output().")
+           "Run the forward pass on one length-N row-major grid. The "
+           "embedding writes it onto vertices; None leaves the order "
+           "unchanged. output() is vertex order.")
 
         .def("output", [](const Core& self) {
             return vector_to_array(self.Output());
-        }, "Output field (length N) of the most recent forward().")
+        }, "Output field (length N) of the most recent forward(), in vertex "
+           "order.")
+
+        .def("output_grid", [](const Core& self) {
+            const std::vector<float>& out = self.Output();
+            const std::span<const uint32_t> idx = self.GridIndexOfVertex();
+            if (idx.empty())
+                return vector_to_array(out);
+            py::array_t<float> arr(out.size());
+            float* g = arr.mutable_data();
+            for (size_t v = 0; v < out.size(); ++v)
+                g[idx[v]] = out[v];
+            return arr;
+        }, "Output field (length N) of the most recent forward(), in grid "
+           "order: the embedding undone.")
+
+        .def("grid_index_of_vertex", [](const Core& self) {
+            const std::span<const uint32_t> idx = self.GridIndexOfVertex();
+            const size_t n = self.N();
+            py::array_t<int64_t> arr(n);
+            int64_t* a = arr.mutable_data();
+            for (size_t v = 0; v < n; ++v)
+                a[v] = idx.empty() ? static_cast<int64_t>(v)
+                                   : static_cast<int64_t>(idx[v]);
+            return arr;
+        }, "Entry v is the grid index held by vertex v (identity for none).")
 
         .def("weights", [](const Core& self) {
             return vector_to_array(self.Weights());
@@ -84,7 +126,8 @@ PYBIND11_MODULE(_core, m)
             self.LoadWeights(static_cast<const float*>(buf.ptr),
                              static_cast<size_t>(buf.size));
         }, py::arg("weights"),
-           "Replace all weights; length must equal len(weights()).")
+           "Replace all weights; length must equal len(weights()). "
+           "Invalidates any loss not yet consumed by backward().")
 
         .def_property_readonly("dim", &Core::Dim)
         .def_property_readonly("N", &Core::N)
@@ -92,6 +135,16 @@ PYBIND11_MODULE(_core, m)
         .def_property_readonly("z_max", &Core::ZMax)
         .def_property_readonly("gather_span", &Core::GatherSpan)
         .def_property_readonly("tanh_last", &Core::TanhLast)
+        .def_property_readonly("shape", [](const Core& self) {
+            const std::vector<size_t>& axes = self.Config().shape;
+            py::tuple out(axes.size());
+            for (size_t i = 0; i < axes.size(); ++i)
+                out[i] = axes[i];
+            return out;
+        })
+        .def_property_readonly("embed", [](const Core& self) {
+            return self.Config().embed;
+        })
         .def_property_readonly("num_weights", [](const Core& self) {
             return self.Weights().size();
         });
@@ -130,8 +183,9 @@ PYBIND11_MODULE(_core, m)
                 static_cast<size_t>(buf.size)});
         }, py::arg("target"),
            "0.5 * SSE against the most recent forward(), and the gradient "
-           "seed for backward(). len(target) == N is full-width; shorter is "
-           "masked to vertices 0..len-1 (free hidden vertices).")
+           "seed for backward(). len(target) == N is the full grid and is "
+           "embedded with the core's map. Shorter covers grid indices "
+           "0..len-1 only; the rest of the cube is free hidden units.")
 
         .def("backward", [](Training& self) {
             py::gil_scoped_release release;
@@ -145,11 +199,13 @@ PYBIND11_MODULE(_core, m)
         .def("adam", [](Training& self) {
             py::gil_scoped_release release;
             self.Adam();
-        }, "One Adam step on the accumulated gradient.")
+        }, "One Adam step on the accumulated gradient. Does not clear the "
+           "gradient; invalidates any loss not yet consumed by backward().")
 
         .def("set_epoch", &Training::SetEpoch,
              py::arg("epoch"), py::arg("num_epochs") = 0,
-             "Apply the cosine schedule for this epoch. Call once at the "
+             "Set lr for this epoch from the cosine schedule. Horizon is "
+             "lr_decay_epochs when > 0, else num_epochs. Call once at the "
              "start of the epoch.")
 
         .def("observe", [](Training& self, float metric, int epoch) {
@@ -158,16 +214,17 @@ PYBIND11_MODULE(_core, m)
             py::gil_scoped_release release;
             self.Observe(metric, epoch);
         }, py::arg("metric"), py::arg("epoch"),
-           "Snapshot weights on a new low metric (restore_best only; "
-           "lower wins).")
+           "Snapshot weights on a strict new low metric; non-finite metrics "
+           "are ignored. No-op unless restore_best is on.")
 
         .def("restore_best", &Training::RestoreBest,
              "Write the best-metric snapshot back into the core (no-op if "
-             "none).")
+             "restore_best is off or there is none). Adam state is not "
+             "rewound.")
 
         .def("reset", &Training::Reset,
-             "Forget Adam moments, step count, lr, and the best snapshot. "
-             "Core weights are untouched.")
+             "Forget the gradient, Adam moments, step count, lr, and the "
+             "best snapshot. Core weights are untouched.")
 
         .def("grad", [](const Training& self) {
             return vector_to_array(self.Grad());

@@ -11,6 +11,7 @@
 
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <functional>
 #include <mutex>
@@ -23,9 +24,10 @@ namespace lcn_ex {
 /// @brief T persistent threads; Run(fn) calls fn(worker_index) on every
 /// worker concurrently and blocks until all return.
 ///
-/// Run() is not reentrant and must be called from one thread at a time.
-/// If any fn throws, the first exception is rethrown from Run() after all
-/// workers finish the round.
+/// Run() is not reentrant and must be called from one thread at a time;
+/// calling it from inside fn deadlocks. If any fn throws, the other
+/// workers still finish the round, and the first exception is rethrown
+/// from Run() afterwards.
 class WorkerPool
 {
 public:
@@ -58,6 +60,7 @@ public:
     WorkerPool(const WorkerPool&) = delete;
     WorkerPool& operator=(const WorkerPool&) = delete;
 
+    /// Number of worker threads; Run passes worker indices 0 .. Size()-1.
     [[nodiscard]] size_t Size() const { return workers_.size(); }
 
     /// Run @p fn(worker_index) on every worker; blocks until all return.
@@ -112,14 +115,14 @@ private:
     }
 
     std::vector<std::thread> workers_;
-    std::mutex mu_;
-    std::condition_variable cv_work_;
-    std::condition_variable cv_done_;
-    const std::function<void(size_t)>* fn_ = nullptr;
-    std::exception_ptr first_error_;
-    uint64_t generation_ = 0;
-    size_t pending_ = 0;
-    bool stop_ = false;
+    std::mutex mu_;                     // guards everything below
+    std::condition_variable cv_work_;   // a new round, or stop
+    std::condition_variable cv_done_;   // pending_ reached 0
+    const std::function<void(size_t)>* fn_ = nullptr; // this round's work
+    std::exception_ptr first_error_;    // first throw of this round
+    uint64_t generation_ = 0;           // round counter; workers wake on change
+    size_t pending_ = 0;                // workers still running this round
+    bool stop_ = false;                 // set by the destructor
 };
 
 } // namespace lcn_ex

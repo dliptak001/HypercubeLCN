@@ -23,11 +23,13 @@ if(NOT HYPERCUBE_ARCH STREQUAL "none")
     endif()
 endif()
 
-# The SDK surface: Core + Training, nothing else. Examples and the
-# Python bindings both link this.
+# SDK surface: Core, Training, and Embedding. Core calls Embedding.
+# The Python wheel compiles these three sources itself (PIC); keep
+# python/CMakeLists.txt CORE_SOURCES in step with this list.
 add_library(HypercubeLCNCore STATIC
         Core.cpp
-        Training.cpp)
+        Training.cpp
+        Embedding.cpp)
 target_include_directories(HypercubeLCNCore PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR})
 
@@ -79,3 +81,8 @@ target_link_libraries(lcn_mnist PRIVATE HypercubeLCNCore)
 target_include_directories(lcn_mnist PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/common
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/mnist)
+
+enable_testing()
+add_executable(lcn_test_embedding tests/test_embedding.cpp)
+target_link_libraries(lcn_test_embedding PRIVATE HypercubeLCNCore)
+add_test(NAME embedding COMMAND lcn_test_embedding)

@@ -13,6 +13,7 @@
 
 namespace lcn_ex {
 
+/// True if @p dir exists and holds all four uncompressed MNIST IDX files.
 inline bool DirHasMnistIdx(const std::filesystem::path& dir)
 {
     namespace fs = std::filesystem;
@@ -25,6 +26,7 @@ inline bool DirHasMnistIdx(const std::filesystem::path& dir)
 
 /// Resolve C:\HypercubeAI\data\mnist when it contains the four MNIST IDX
 /// files. @p argv0 unused (kept for call-site stability).
+/// @throws std::runtime_error listing the expected path and files if not.
 inline std::filesystem::path FindMnistDataDir(const char* /*argv0*/)
 {
     namespace fs = std::filesystem;

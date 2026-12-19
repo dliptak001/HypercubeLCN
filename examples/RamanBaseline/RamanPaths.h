@@ -8,5 +8,6 @@
 // download and install steps.
 inline constexpr const char* kRamanDataRoot =
     "C:/HypercubeAI/data/RamanSpectraLCOHard";
+// Model stem; SaveWeights / LoadWeights append ".w".
 inline constexpr const char* kRamanModelStem =
     "C:/HypercubeLCN/RamanModels/lcn11";

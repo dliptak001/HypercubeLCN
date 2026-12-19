@@ -21,8 +21,11 @@ struct TrainingConfig
     float eps = 1e-8f;          ///< Floor under the Adam denominator. Finite, > 0.
 };
 
-// Epoch 0 -> lr_max. Last epoch of the horizon -> lr_min.
-// Same formula as Etalon / Cascade / WTF (HCNN cosine_lr).
+/// @brief Half-cosine learning-rate schedule.
+///
+/// lr_min + 0.5 * (lr_max - lr_min) * (1 + cos(pi * epoch / (num_epochs - 1))):
+/// epoch 0 gives lr_max and epoch num_epochs-1 gives lr_min. @p epoch is
+/// clamped to [0, num_epochs-1]. num_epochs <= 1 returns lr_max.
 [[nodiscard]] float CosineLR(float lr_max, float lr_min, int epoch, int num_epochs);
 
 /// @brief Gradient training for a @ref Core: backprop through every depth,
@@ -31,16 +34,24 @@ struct TrainingConfig
 /// The per-batch cycle is: @ref ZeroGrad, then for each sample
 /// Core::Forward → @ref Loss → @ref Backward, then @ref Adam. Loss reads
 /// the output of the most recent Forward on the bound Core; Backward reads
-/// the state that Forward and Loss left behind. @ref Backward accumulates
-/// (sums) into the gradient, so the effective step scales with batch size.
+/// the activations that Forward left and the seed that Loss wrote.
+/// @ref Backward sums into the gradient (no averaging over the batch).
+/// Adam divides each step by the gradient's own running magnitude, so the
+/// batch-size factor largely cancels out of the step length.
 ///
-/// Holds a reference to the Core passed at construction: the Core must
-/// outlive the Training (bindings should pin the Core to the Training).
+/// Per epoch: @ref SetEpoch at the start, @ref Observe with the epoch's
+/// score at the end; @ref RestoreBest after the last epoch.
+///
+/// Holds a reference to the Core passed at construction and reads its
+/// private state (Training is a friend of Core). The Core must outlive
+/// the Training (bindings should pin the Core to the Training).
 ///
 /// One instance is not thread-safe for concurrent public calls.
 class Training
 {
 public:
+    /// @brief Bind to @p core and allocate the gradient and Adam buffers
+    /// (all zero). The learning rate starts at @c cfg.lr.
     /// @throws std::invalid_argument if @p cfg violates the ranges
     ///         documented on @ref TrainingConfig.
     explicit Training(Core& core, const TrainingConfig& cfg);
@@ -53,26 +64,32 @@ public:
     /// @brief Squared-error loss (0.5 * SSE) against the most recent
     /// Forward, and the gradient seed for @ref Backward.
     ///
-    /// @p target may be shorter than N: only vertices
-    /// 0 .. target.size()-1 carry targets and seed gradient; the rest of
-    /// the output field is unconstrained (free hidden vertices).
+    /// The target is in the same grid order as the input and goes through
+    /// the Core's embedding. A target shorter than N covers grid indices
+    /// 0 .. target.size()-1 only; every vertex holding a later grid index
+    /// is a free hidden unit, unconstrained by the loss. Under None those
+    /// are vertices target.size() .. N-1.
     /// @throws std::invalid_argument if @p target is empty or longer than N.
     float Loss(std::span<const float> target);
 
-    /// Pointer form: full-width loss, @p target must point at N floats.
+    /// @brief Pointer form of the full-width @ref Loss: @p target points
+    /// at N floats in grid order.
     /// @throws std::invalid_argument if @p target is null.
     float Loss(const float* target);
 
-    /// Pointer form of the masked loss; @p target points at
-    /// @p target_count floats.
+    /// @brief Pointer form of @ref Loss: @p target points at
+    /// @p target_count floats in grid order (grid indices 0 ..
+    /// target_count-1). target_count == N is the full-width loss.
     /// @throws std::invalid_argument if @p target is null or
     ///         @p target_count is not in [1, N].
     float Loss(const float* target, size_t target_count);
 
-    /// Backprop the most recent @ref Loss through every depth,
-    /// accumulating into the gradient. Consumes the loss seed: another
-    /// Backward first needs another @ref Loss (against the same Forward
-    /// is fine — e.g. a second target on the same activations).
+    /// @brief Backprop the most recent @ref Loss through every depth,
+    /// adding into the gradient (@ref Grad).
+    ///
+    /// Consumes the loss seed: another Backward first needs another
+    /// @ref Loss. That Loss may be against the same Forward (for example
+    /// a second target on the same activations).
     /// @throws std::invalid_argument if no unconsumed Loss has been taken
     ///         against the most recent Core::Forward (stale-gradient
     ///         guard: Forward(a), Loss, Forward(b), Backward would
@@ -80,58 +97,83 @@ public:
     ///         Backward without a fresh Loss would re-read a dirtied seed).
     void Backward();
 
-    /// Clear the accumulated gradient. Call at the start of each batch.
+    /// @brief Zero the accumulated gradient. Call at the start of each
+    /// batch. Leaves the Adam moments, step count, and any pending loss
+    /// seed untouched.
     void ZeroGrad();
 
     /// @brief Add an externally accumulated gradient into this instance's
     /// gradient, elementwise. The data-parallel merge: worker Trainings
-    /// build private gradients (ZeroGrad / Loss / Backward on Core clones
-    /// of the same shape), then one master accumulates each worker's
-    /// @ref Grad and takes the single @ref Adam step.
+    /// build private gradients (ZeroGrad / Loss / Backward on Cores built
+    /// from the same CoreConfig and loaded with the master's weights), then
+    /// one master accumulates each worker's @ref Grad and takes the single
+    /// @ref Adam step.
     /// @throws std::invalid_argument if @p g is not @ref Grad().size() long.
     void AccumulateGrad(std::span<const float> g);
 
-    /// One Adam step on the accumulated gradient. Mutates the weights, so
-    /// any pending loss seed is invalidated: the next @ref Backward needs
-    /// a fresh Core::Forward + @ref Loss (Core::LoadWeights and
-    /// @ref RestoreBest invalidate the same way).
+    /// @brief One bias-corrected Adam step on the accumulated gradient at
+    /// the current rate @ref Lr. Does not clear the gradient.
+    ///
+    /// Mutates the weights, so any pending loss seed is invalidated: the
+    /// next @ref Backward needs a fresh Core::Forward + @ref Loss
+    /// (Core::LoadWeights and @ref RestoreBest invalidate the same way).
     void Adam();
 
-    // Apply CosineLR for this epoch. Call once at the start of the epoch.
-    // horizon = lr_decay_epochs if > 0, else num_epochs. horizon <= 0 keeps lr.
+    /// @brief Set the learning rate for @p epoch from @ref CosineLR,
+    /// running from @c lr down to @c lr * lr_min_frac. Call once at the
+    /// start of each epoch.
+    ///
+    /// The horizon is @c lr_decay_epochs when > 0, else @p num_epochs;
+    /// epochs past it stay at the floor. A horizon <= 0 sets the rate to
+    /// @c lr, and a horizon of 1 also stays at @c lr.
     void SetEpoch(int epoch, int num_epochs = 0);
+
+    /// The learning rate the next @ref Adam step uses.
     [[nodiscard]] float Lr() const { return lr_; }
 
-    /// @brief Forget everything learned about the run: Adam moments and
-    /// step count, the learning rate, and the best-weights snapshot.
-    /// The Core's weights are left as they are.
+    /// @brief Forget everything learned about the run: the accumulated
+    /// gradient, the Adam moments and step count, the learning rate (back
+    /// to @c lr), and the best-weights snapshot. The Core's weights are
+    /// left as they are.
     void Reset();
 
-    // Lower metric wins (strict). No-op when restore_best is false.
-    // RestoreBest writes the snapshot back; no-op if none.
+    /// @brief Report this epoch's score (lower is better). On a strict new
+    /// low, snapshot the Core's weights with @p metric and @p epoch; ties
+    /// keep the earlier epoch. Non-finite metrics are ignored. No-op when
+    /// @c restore_best is false.
     void Observe(float metric, int epoch);
+
+    /// @brief Write the best-weights snapshot back into the Core. No-op
+    /// when @c restore_best is false or nothing has been snapshotted. The
+    /// Adam moments are not rewound.
     void RestoreBest();
+
+    /// True once @ref Observe has taken a snapshot.
     [[nodiscard]] bool HasBest() const { return !best_w_.empty(); }
+    /// Epoch of the snapshot; -1 if none.
     [[nodiscard]] int BestEpoch() const { return best_epoch_; }
+    /// Metric of the snapshot; +infinity if none.
     [[nodiscard]] float BestMetric() const { return best_metric_; }
 
-    /// The accumulated gradient, same layout and length as Core::Weights().
+    /// The accumulated gradient: same layout (depth, axis, tap, vertex)
+    /// and length as Core::Weights().
     [[nodiscard]] const std::vector<float>& Grad() const { return dw_; }
 
+    /// The configuration this instance was built with.
     [[nodiscard]] const TrainingConfig& Config() const { return cfg_; }
 
 private:
     Core& core_;
     TrainingConfig cfg_;
-    float lr_;
-    std::vector<float> dw_;
-    std::vector<float> ds_;
-    std::vector<float> m_;
-    std::vector<float> v_;
-    std::vector<float> best_w_;
-    float best_metric_;
-    int best_epoch_ = -1;
-    int t_ = 0;
+    float lr_;                    // current rate, set by SetEpoch
+    std::vector<float> dw_;       // gradient w.r.t. w_, summed over the batch
+    std::vector<float> ds_;       // gradient w.r.t. each history slot; same shape as Core::s_
+    std::vector<float> m_;        // Adam first moment, one per weight
+    std::vector<float> v_;        // Adam second moment, one per weight
+    std::vector<float> best_w_;   // best-weights snapshot; empty if none
+    float best_metric_;           // metric of best_w_; +inf if none
+    int best_epoch_ = -1;         // epoch of best_w_; -1 if none
+    int t_ = 0;                   // Adam step count, for bias correction
     // Core::forward_serial_ at the last Loss; kNoLoss = no unconsumed loss
     // seed (none taken yet, consumed by Backward, or invalidated by Adam)
     static constexpr uint64_t kNoLoss = ~0ULL;

@@ -6,17 +6,21 @@
 #include "BaselineExtractor.h"
 
 // The narrow-IO experiment: same task, same 2048-wide IO, but the cube
-// is dim 12 (N = 4096). The spectrum occupies addresses 0 .. 2047 (the
-// bit-11 = 0 subcube); the other 2048 vertices are zero-fed on input
-// and unconstrained by the loss — free hidden units. Depth, span, seed,
-// schedule, epochs, and batch all match the dim-11 baseline, so the
-// only variable is the extra capacity.
+// is dim 12 (N = 4096). The grid is shape {2, 2048}: row 0 is the
+// spectrum, row 1 is zero-fed on input and unconstrained by the loss —
+// free hidden units. AxisGray puts the slow axis in bit 11, so row 0 is
+// exactly the bit-11 = 0 subcube (vertices 0 .. 2047, bins Gray-ordered
+// along it, the same placement as the dim-11 baseline) and row 1 is the
+// bit-11 = 1 subcube. Depth, span, seed, schedule, epochs, and batch all
+// match the dim-11 baseline, so the only variable is the extra capacity.
 constexpr size_t kNarrowDim = 12;
 constexpr size_t kNarrowN = size_t{1} << kNarrowDim;
 
 inline CoreConfig MakeNarrowCoreConfig()
 {
     CoreConfig cfg = MakeCoreConfig();
+    cfg.shape = {2, 2048};
+    cfg.embed = EmbeddingMode::AxisGray;
     cfg.dim = kNarrowDim;
     return cfg;
 }

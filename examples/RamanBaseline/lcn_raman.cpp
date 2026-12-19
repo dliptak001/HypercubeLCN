@@ -16,10 +16,16 @@
 #include <string>
 #include <vector>
 
-static constexpr int kTrainSamples = 10000;
-static constexpr int kTestSamples = 2000;
-static constexpr int kEval = kTestSamples;
-static constexpr bool kSkipTrain = false;
+// Train the dim-11 baseline (MakeCoreConfig) on the Raman set, save it, and report RMSE in raw counts.
+//
+// Each epoch scores the first kEval validation spectra; that RMSE is the
+// restore-best metric. With kEval = kTestSamples the final val_rmse is on
+// the same spectra that chose the epoch, so it is a selection score, not
+// a held-out one.
+static constexpr int kTrainSamples = 10000; // first N training spectra; 0 = all
+static constexpr int kTestSamples = 2000;   // first N validation spectra; 0 = all
+static constexpr int kEval = kTestSamples;  // per-epoch eval spectra; 0 = none
+static constexpr bool kSkipTrain = false;   // true: load the saved model instead
 
 static BaselineExtractor* s_ex = nullptr;
 static const RamanSplit* s_eval = nullptr;

@@ -1,17 +1,5 @@
 # Raman Baseline Extraction
 
-## Definitions
-
-| Symbol / term | Meaning |
-|---------------|---------|
-| LCN | Locally Connected Network: the trained hypercube, class `Core` + `Training`. |
-| dim | Hypercube dimension. This example uses 11. |
-| N | Vertex count, N = 2ᵈⁱᵐ = 2048. Spectrum length and field length. |
-| z_max | Depth count. This example uses 8. |
-| span, gather_span | Lookback window width. This example uses 4. |
-| RMSE | Root mean squared error in raw counts after denormalization. |
-| LCOHard | The Raman dataset split: 10000 training spectra, 2000 held-out. |
-
 A Raman spectrum is an array of intensity values: sharp molecular
 peaks sitting on a slow fluorescence background. The task is to
 characterize that background so that it can, in follow-on steps, be
@@ -27,7 +15,10 @@ and unlike its fixed-preprocessor siblings it brings no preprocessor
 at all: the
 hypercube itself is the model, and every weight in it is trained. The
 cube is the same length as the spectrum (`N = 2048`, dim 11), so a
-spectrum is already a field and there is nothing to pack. Eight
+spectrum is already a field and there is nothing to pack. The
+AxisGray embedding places bin i on vertex gray(i) = i XOR (i >> 1),
+which puts every pair of adjacent bins on cube neighbors; `Predict`
+maps the output back to bin order. Eight
 depths rewrite that field in place, each vertex mixing a span-4
 window of its neighbors' recent history through its own private
 weight table, and the last depth writes its sum raw — a baseline in
@@ -43,7 +34,7 @@ Train with `lcn_raman`, write selected spectra with
 
 ## Results
 
-**Status: Release run of `lcn_raman`. The table was produced before the weight layout changed (1.2.0); the same seed now draws a different net, so a re-run gives different numbers with the same picture.**
+**Status: Release run of `lcn_raman`. The table was produced before the weight layout changed (1.2.0) and before the AxisGray embedding existed: that run placed bin i on vertex i. The same seed now draws a different net on a different placement, so a re-run gives different numbers; it has not been re-run yet.**
 
 Full LCOHard split — 10000 training spectra, 2000 held-out validation
 spectra. Denormalized RMSE in raw counts (see [Error](#error)).
@@ -181,6 +172,7 @@ results above:
 | Knob | Value |
 |------|-------|
 | Cube | dim 11, N = 2048 |
+| Embedding | AxisGray, shape unset (one axis of 2048). The recorded run predates it and used bin i on vertex i. |
 | Depths | z_max 8, gather_span 4, tanh_last off, seed 934791766227647176 |
 | Weights | 720 896 floats (z_max × N × dim × span) |
 | Training | 100 epochs, batch 48, Adam (β1 0.9, β2 0.999, ε 1e-8) |
@@ -247,5 +239,29 @@ per-spectrum MSEs, then sqrt — same as RMSE over every bin in the split.
 
 That is the number this example reports. Each epoch line prints it
 over the 2000-spectrum eval pack; after training, the same score is
-printed on the full train and validation splits. Peaks and
+printed on the full train and validation splits. The eval pack is the
+whole validation split, so the reported validation RMSE is also the
+score that chose the restore-best epoch: a selection score, not a
+fully held-out one. Peaks and
 percent-of-peak error are out of scope.
+
+---
+
+## Definitions
+
+| Symbol / term | Meaning |
+|---------------|---------|
+| LCN | Locally Connected Network: the trained hypercube, class `Core` + `Training`. |
+| dim | Hypercube dimension. This example uses 11. |
+| N | Vertex count, N = 2ᵈⁱᵐ = 2048. Spectrum length and field length. |
+| bin | One of the 2048 spectral positions, in wavenumber order. The grid index of the spectrum. |
+| vertex | A cube address, 0 … N−1. The network computes in vertex order. |
+| embed, AxisGray | The placement of bins on vertices. AxisGray puts bin i on vertex i XOR (i >> 1), so adjacent bins are cube neighbors. |
+| gray(i) | The binary-reflected Gray code, i XOR (i >> 1). |
+| z_max | Depth count. This example uses 8. |
+| span, gather_span | Lookback window width. This example uses 4. |
+| RMSE | Root mean squared error in raw counts after denormalization. |
+| LCOHard | The Raman dataset split: 10000 training spectra, 2000 held-out. |
+| eval pack | The first kEval validation spectra, scored every epoch; that RMSE picks the restore-best epoch. |
+| restore_best | Keep the weights from the epoch with the lowest eval RMSE, not the last epoch. |
+| .w file, LCN3 | The saved-weights file and its format tag; it records the embedding along with the weights. |

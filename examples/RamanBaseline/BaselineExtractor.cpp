@@ -20,9 +20,13 @@
 
 namespace {
 
-// Weight-file format tag ('LCN' + format version). 2 = depth, axis, tap, vertex.
-constexpr char kMagic[4] = {'L', 'C', 'N', '2'};
+// Weight-file format tag ('LCN' + format version). 3 = depth, axis, tap,
+// vertex, plus the embedding (mode and shape) the vertices were trained
+// under. Per-vertex weights are only meaningful under that same map.
+constexpr char kMagic[4] = {'L', 'C', 'N', '3'};
 
+// Sanity check before training: normalize then denormalize one real
+// spectrum and require it back within 0.01 counts.
 void CheckRoundTrip(std::span<const float> spec)
 {
     const auto nrm = RamanNorm::FromSpectrum(spec);
@@ -40,6 +44,18 @@ void CheckRoundTrip(std::span<const float> spec)
     }
 }
 
+// bin[v] is the grid index the Core's embedding placed on vertex v.
+// Under None the table is empty and the map is the identity.
+std::vector<uint32_t> BinOfVertex(const Core& core)
+{
+    const std::span<const uint32_t> table = core.GridIndexOfVertex();
+    if (!table.empty())
+        return {table.begin(), table.end()};
+    std::vector<uint32_t> bin(core.N());
+    std::iota(bin.begin(), bin.end(), 0u);
+    return bin;
+}
+
 } // namespace
 
 BaselineExtractor::BaselineExtractor()
@@ -51,11 +67,13 @@ BaselineExtractor::BaselineExtractor(const CoreConfig& core_cfg,
                                      const TrainingConfig& train_cfg)
     : core_cfg_(core_cfg), train_cfg_(train_cfg),
       core_(Core::Create(core_cfg)),
-      train_(std::make_unique<Training>(*core_, train_cfg))
+      train_(std::make_unique<Training>(*core_, train_cfg)),
+      bin_of_vertex_(BinOfVertex(*core_))
 {
-    // IO always lives on addresses 0 .. kN-1. A wider cube (dim > 11)
-    // leaves the remaining vertices as free hidden units: zero-fed on
-    // input, unconstrained by the loss.
+    // IO is grid indices 0 .. kN-1. A wider cube (dim > 11) leaves the
+    // rest of the grid as free hidden units: zero-fed on input,
+    // unconstrained by the loss. Where they sit on the cube is the
+    // embedding's call (see NarrowConfig.h).
     if (core_->N() < kN)
         throw std::logic_error("BaselineExtractor: cube must have N >= 2048");
 }
@@ -175,7 +193,11 @@ void BaselineExtractor::Predict(std::span<const float> spectrum,
     std::vector<float> xn(core_->N(), 0.f);
     nrm.Apply(spectrum, std::span(xn).first(kN));
     core_->Forward(xn.data());
-    nrm.Invert(std::span<const float>(core_->Output()).first(kN), baseline);
+    const auto& out = core_->Output();
+    std::vector<float> field(core_->N());
+    for (size_t v = 0; v < core_->N(); ++v)
+        field[bin_of_vertex_[v]] = out[v];
+    nrm.Invert(std::span<const float>(field).first(kN), baseline);
 }
 
 void BaselineExtractor::SaveWeights(const std::string& path_stem) const
@@ -203,10 +225,20 @@ void BaselineExtractor::SaveWeights(const std::string& path_stem) const
         const uint32_t z_max = static_cast<uint32_t>(core_->ZMax());
         const uint32_t span = static_cast<uint32_t>(core_->GatherSpan());
         const uint64_t nw = static_cast<uint64_t>(w.size());
+        const CoreConfig cfg = core_->Config();
+        const auto embed = static_cast<uint32_t>(cfg.embed);
+        const auto rank = static_cast<uint32_t>(cfg.shape.size());
         out.write(kMagic, 4);
         out.write(reinterpret_cast<const char*>(&dim), sizeof(dim));
         out.write(reinterpret_cast<const char*>(&z_max), sizeof(z_max));
         out.write(reinterpret_cast<const char*>(&span), sizeof(span));
+        out.write(reinterpret_cast<const char*>(&embed), sizeof(embed));
+        out.write(reinterpret_cast<const char*>(&rank), sizeof(rank));
+        for (size_t axis : cfg.shape)
+        {
+            const auto a = static_cast<uint64_t>(axis);
+            out.write(reinterpret_cast<const char*>(&a), sizeof(a));
+        }
         out.write(reinterpret_cast<const char*>(&nw), sizeof(nw));
         out.write(reinterpret_cast<const char*>(w.data()),
                   static_cast<std::streamsize>(nw * sizeof(float)));
@@ -236,14 +268,40 @@ void BaselineExtractor::LoadWeights(const std::string& path_stem)
     uint32_t dim = 0;
     uint32_t z_max = 0;
     uint32_t span = 0;
+    uint32_t embed = 0;
+    uint32_t rank = 0;
     uint64_t nw = 0;
     in.read(magic, 4);
+    if (in && std::string(magic, magic + 3) == "LCN" && magic[3] == '2')
+    {
+        throw std::runtime_error(
+            "LoadWeights: " + src.string() + " is format LCN2, which does not "
+            "record the embedding it was trained under; retrain");
+    }
     in.read(reinterpret_cast<char*>(&dim), sizeof(dim));
     in.read(reinterpret_cast<char*>(&z_max), sizeof(z_max));
     in.read(reinterpret_cast<char*>(&span), sizeof(span));
-    in.read(reinterpret_cast<char*>(&nw), sizeof(nw));
+    in.read(reinterpret_cast<char*>(&embed), sizeof(embed));
+    in.read(reinterpret_cast<char*>(&rank), sizeof(rank));
     if (!in || std::string(magic, magic + 4) != std::string(kMagic, kMagic + 4))
         throw std::runtime_error("LoadWeights: bad magic " + src.string());
+    if (rank > 32)
+        throw std::runtime_error("LoadWeights: bad shape rank " + src.string());
+    std::vector<size_t> shape(rank);
+    for (size_t& axis : shape)
+    {
+        uint64_t a = 0;
+        in.read(reinterpret_cast<char*>(&a), sizeof(a));
+        axis = static_cast<size_t>(a);
+    }
+    in.read(reinterpret_cast<char*>(&nw), sizeof(nw));
+    if (!in)
+        throw std::runtime_error("LoadWeights: short header " + src.string());
+    const CoreConfig cfg = core_->Config();
+    if (embed != static_cast<uint32_t>(cfg.embed) || shape != cfg.shape)
+        throw std::runtime_error(
+            "LoadWeights: embedding mismatch (file was trained under a "
+            "different embed mode or shape) " + src.string());
     if (dim != core_->Dim())
         throw std::runtime_error("LoadWeights: dim mismatch");
     if (z_max != core_->ZMax())

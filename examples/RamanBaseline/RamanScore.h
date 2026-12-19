@@ -31,6 +31,8 @@ inline double RamanPatternMse(std::span<const float> pred,
     return acc / static_cast<double>(pred.size());
 }
 
+/// RMSE in raw counts over a whole split: predict each spectrum, take its
+/// per-bin MSE against the label, average those, then square-root.
 inline double RamanRmse(BaselineExtractor& ex, const RamanSplit& split)
 {
     if (split.count == 0)

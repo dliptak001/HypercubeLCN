@@ -12,6 +12,8 @@
 ///   norm = 2 * u - 1
 ///   x    = (norm + 1) * 0.5 * range + min
 /// Labels use the matching .data min/range, never their own.
+/// A flat spectrum (range 0) normalizes to all zeros, and anything
+/// inverts back to min.
 struct RamanNorm
 {
     float min = 0.0f;

@@ -30,11 +30,13 @@ namespace hcnn {
  * Defaults are identity (no augmentation). `None()` sets `enabled = false`
  * (master off; apply is a pure copy and draws no RNG).
  *
- * Elastic cost is O(H·W·⌈3σ⌉) per displacement field (two fields); it usually
- * dominates aug time when enabled. Prefer shear-only A/B before turning elastic
- * on for MNIST (see `examples/mnist/lcn_mnist.cpp`).
+ * Elastic cost is O(H·W·r) per displacement field (two fields), where
+ * r = max(1, ⌈3·elastic_sigma⌉) is the blur radius; it usually dominates
+ * aug time when enabled. lcn_mnist leaves elastic off and uses shear.
  *
- * Keep **aug-then-embed**; do not aug on packed vertices.
+ * Keep **aug-then-embed**: augment the raw image, then run SpatialEmbedder.
+ * Augmenting the embedded field would warp across plane and padding
+ * boundaries.
  */
 struct SpatialAugConfig {
     /// Uniform rotation in degrees over [-|rot_deg_max|, +|rot_deg_max|]. 0 = off.
@@ -130,7 +132,9 @@ public:
     const SpatialAugConfig& config() const { return cfg_; }
 
     /**
-     * Augment one row-major image.
+     * Augment one row-major image. Draws, in order: rotation, scale, shift
+     * (dy then dx), shear x, shear y, then elastic fields and noise, each
+     * only when enabled. An identity config draws nothing.
      *
      * @param in      Source, length height*width. May equal out only when
      *                the config is identity or noise-only (no geometry).
