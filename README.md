@@ -154,8 +154,11 @@ lifting the baseline into the bands or cutting trenches beneath them.
 Polynomials, asymmetric least squares, and ordinary convolutional
 nets follow the empty stretches well and then fail where it matters.
 The dataset is 10,000 synthetic LiCoO₂ (lithium cobalt oxide)
-training spectra and 2,000 held-out validation spectra, scored as
-RMSE in raw counts.
+training spectra and 2,000 validation spectra, scored as RMSE in raw
+counts. The validation spectra are never trained on, but in the LCN
+runs their score also picks which epoch's weights are kept
+(restore-best), so the validation figures below are selection scores,
+not fully held-out ones.
 
 On this task the frozen-stage siblings — Etalon, WTF, and Cascade,
 each feeding the same one-layer, one-channel readout — all landed on
@@ -165,13 +168,13 @@ shared mechanism separated by six hundredths of a count.
 The LCN, with a dim-11 cube matched to the 2048-bin spectrum and
 every weight trained, scores **1.98 training / 2.03 validation**.
 
-![Held-out validation extract, spectra 351 through 354](examples/RamanBaseline/extracted_baselines.png)
+![Validation extract, spectra 351 through 354](examples/RamanBaseline/extracted_baselines.png)
 
 Grey is the raw spectrum, red the true baseline, blue the extract. At
 two counts of RMSE the residual is at the scale of the label's own
 noise, and the red trace all but disappears under the blue — through
 peak clusters, along noisy troughs, down steep flanks, on all 2,000
-held-out spectra. The full write-up, knobs, and scoring definition
+validation spectra. The full write-up, knobs, and scoring definition
 are in [`examples/RamanBaseline/`](examples/RamanBaseline/README.md).
 
 ### Narrow IO: free hidden vertices
@@ -199,10 +202,16 @@ count.
 
 ## Using it
 
-The whole library is two header files, [`Core.h`](Core.h) and
-[`Training.h`](Training.h), written in plain C++ with no dependencies
-beyond the standard library. Include them and you have the network
-and its trainer.
+### C++
+
+The whole library is two classes in four files:
+[`Core.h`](Core.h) / [`Core.cpp`](Core.cpp) and
+[`Training.h`](Training.h) / [`Training.cpp`](Training.cpp), written
+in plain C++23 with no dependencies beyond the standard library.
+Compile the two sources into your project, or add this repository
+with CMake and link the `HypercubeLCNCore` target, and you have the
+network and its trainer. [`docs/CPP_SDK.md`](docs/CPP_SDK.md) is the
+reference.
 
 The easiest way in, though, is through the worked examples in
 [`examples/`](examples/README.md). They cover downloading the
@@ -210,6 +219,26 @@ dataset, building the model, and running the training loop
 end to end. There are no command-line arguments anywhere — every
 knob is a `constexpr` at the top of the example's source file, so
 configuring a run means editing a few lines and rebuilding.
+
+### Python
+
+The same network is on PyPI, with the C++ core compiled in:
+
+```bash
+pip install hypercube-lcn
+```
+
+```python
+import hypercube_lcn as hl
+
+net = hl.LCN(dim=11, gather_span=4, lr=5e-3, lr_min_frac=0.05)
+net.fit(fields, targets, epochs=30, batch_size=48)  # (count, 2048) float32 each
+out = net.forward(fields[0])                         # (2048,)
+```
+
+[`docs/Python_SDK.md`](docs/Python_SDK.md) is the reference, and
+[`python/`](python/README.md) holds the package source and a runnable
+example.
 
 ---
 
@@ -244,4 +273,9 @@ Apache 2.0 — see [LICENSE](LICENSE).
 | IO | The vertices that carry the input and the output. |
 | free hidden units | Vertices outside the IO: fed zeros, with no target in the loss. |
 | RMSE | Root mean squared error, here in raw counts. |
+| validation spectra | The 2,000 spectra the network is never trained on. |
+| restore-best | Keeping the weights from the epoch with the lowest validation score, not the last epoch. |
+| selection score | A score on data that also chose the model (here, the restore-best epoch), so it is slightly optimistic. |
+| HypercubeLCNCore | The CMake library target: `Core.cpp` and `Training.cpp`. |
+| hypercube-lcn, hypercube_lcn | The Python package's name on PyPI, and the name it is imported under. |
 | baseline | The slow fluorescence background under a Raman spectrum's peaks. |
