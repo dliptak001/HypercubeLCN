@@ -1,8 +1,12 @@
 # HypercubeLCN Python SDK
 
-HypercubeLCN is a **locally connected network on a Boolean hypercube** — a
-deep feedforward net whose connectivity is the cube's own edges and whose
-weights are **all trained**.
+HypercubeLCN is a **locally connected network on a Boolean hypercube**:
+a deep feedforward network in which each vertex is wired only to its
+neighbors on the cube, and every weight is trained.
+
+Each layer has a **lookback**: a vertex reads its neighbors' values not
+only from the layer just before it, but from the last few layers. How
+many is the `gather_span` setting, from 2 to 6.
 
 One class, `LCN`, owns the whole product: forward, fit, custom training
 loops, weights, persistence.

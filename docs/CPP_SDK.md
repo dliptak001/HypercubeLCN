@@ -1,10 +1,14 @@
 # HypercubeLCN C++ SDK
 
-HypercubeLCN is a **locally connected network on a Boolean hypercube** — a
-deep feedforward net whose connectivity is the cube's own edges and whose
-weights are **all trained**.
+HypercubeLCN is a **locally connected network on a Boolean hypercube**:
+a deep feedforward network in which each vertex is wired only to its
+neighbors on the cube, and every weight is trained.
 
-Two classes own the whole product:
+Each layer has a **lookback**: a vertex reads its neighbors' values not
+only from the layer just before it, but from the last few layers. How
+many is the `gather_span` setting, from 2 to 6.
+
+The library is two classes:
 
 - `Core` owns the weights and runs the forward pass.
 - `Training` runs the pass backwards and steps the weights with Adam.
@@ -12,7 +16,7 @@ Two classes own the whole product:
 They live in `Core.h` and `Training.h` at the repository root, written in
 C++23 with no dependencies beyond the standard library.
 
-The same product from Python: **[Python_SDK.md](Python_SDK.md)**.  
+The Python package: **[Python_SDK.md](Python_SDK.md)**.  
 Worked programs: **[examples/README.md](../examples/README.md)**.
 
 ## Contents
@@ -80,15 +84,15 @@ The Python wheel uses the same variable.
 
 | Binary | Role |
 |--------|------|
-| `lcn_raman` | Raman baseline regression, dim-11 full-width |
+| `lcn_raman` | Raman baseline regression on a dim-11 cube |
 | `lcn_raman_extract` | Writes baseline extracts from a trained run |
-| `lcn_raman_narrow` | The dim-12 narrow-IO variant (free hidden vertices) |
-| `lcn_raman_narrow_extract` | Extracts for the narrow-IO run |
-| `lcn_mnist` | MNIST as striped one-hot regression |
+| `lcn_raman_narrow` | The same task on a dim-12 cube, with input and output on 2048 of its 4096 vertices |
+| `lcn_raman_narrow_extract` | Writes baseline extracts from that run |
+| `lcn_mnist` | MNIST digit classification |
 | `lcn_test_embedding` | Unit test for the examples' grid-placement helper; run it with `ctest` |
 
-The examples take no command-line arguments. Every knob is a `constexpr`
-near the top of a source or header file.
+The examples take no command-line arguments. Every setting is a
+`constexpr` near the top of a source or header file.
 
 Data locations and run notes: [examples/README.md](../examples/README.md).
 
@@ -118,7 +122,8 @@ int main() {
     Training train(*core, tcfg);
     const size_t N = core->N();
 
-    // Toy task: predict the mean of each vertex and its axis-0 neighbor.
+    // Toy task: each target is the mean of the input at that vertex and
+    // at its neighbor across bit 0 (v ^ 1).
     std::mt19937 rng(0);
     std::normal_distribution<float> dist(0.f, 1.f);
     const int count = 256;
@@ -193,28 +198,28 @@ config and throw `std::invalid_argument` on a value out of range.
 ```cpp
 struct CoreConfig {
     size_t dim = 8;           // hypercube dimension [4, 24]; N = 1 << dim
-    uint64_t seed = ...;      // weight-init seed (normal, Xavier-style scale)
+    uint64_t seed = ...;      // seed for the random initial weights
     size_t z_max = 0;         // depths; 0 = use dim, else must be >= 2
-    size_t gather_span = 2;   // lookback window width [2, 6]
+    size_t gather_span = 2;   // lookback: layers each depth reads [2, 6]
 };
 
 struct TrainingConfig {
     float lr = 5e-3f;           // learning rate at the start (finite, > 0)
     float lr_min_frac = 1.f;    // lowest rate = lr * lr_min_frac; [0, 1]; 1 = constant
     int lr_decay_epochs = 0;    // epochs the lr decay takes; 0 = SetEpoch's num_epochs
-    bool restore_best = false;  // snapshot weights on a new low metric
+    bool restore_best = false;  // keep the weights of the best epoch
     float beta1 = 0.9f;         // Adam first-moment decay [0, 1)
     float beta2 = 0.999f;       // Adam second-moment decay [0, 1)
-    float eps = 1e-8f;          // Adam denominator floor (finite, > 0)
+    float eps = 1e-8f;          // Adam epsilon (finite, > 0)
 };
 ```
 
-| Knob | Guidance |
-|------|----------|
-| `dim` | Sized to your data: N = 2^dim must hold one sample. The Raman runs use 11 and 12 |
-| `z_max` | Each depth moves information one bit-flip, so z depths let vertices up to z bits apart interact. The default (dim) reaches across the whole cube |
-| `gather_span` | A wider window lets more depths read the input directly, at a proportional cost in weights. The Raman runs use 4 |
-| `restore_best` | On for real runs; give `Observe` a validation metric |
+| Setting | How to choose it |
+|---------|------------------|
+| `dim` | Large enough that N = 2^dim holds one sample. The Raman runs use 11 and 12. |
+| `z_max` | Each depth passes values one step along the cube, so two vertices whose addresses differ in z bits need z depths to affect each other. The default, dim, covers every pair. |
+| `gather_span` | The lookback: each depth reads the outputs of the last `gather_span` layers, with the input counted as one. A larger value adds weights in proportion. The Raman runs use 4. |
+| `restore_best` | Turn it on for real runs, and give `Observe` a validation score. |
 
 ### Core
 
@@ -224,9 +229,9 @@ struct TrainingConfig {
 | `Forward(span)` | Runs one pass on an input field. Throws if the length is not N. |
 | `Forward(ptr)` | The same, from a pointer to N floats. The length is not checked. |
 | `Output()` | The result of the last `Forward`: N floats, valid until the next one. Zeros before the first. |
-| `Weights()` | All weights, packed depth, axis, tap, vertex (vertex fastest). |
+| `Weights()` | All weights, as one vector of `N × dim × gather_span × z_max` floats. `Core.h` documents the order. |
 | `LoadWeights(span)`, `LoadWeights(ptr, count)` | Replaces all weights. Throws unless the count is exact. |
-| `Dim()`, `N()`, `ZMax()`, `GatherSpan()`, `Seed()` | The values the network was built with. `ZMax()` is never 0. |
+| `Dim()`, `N()`, `ZMax()`, `GatherSpan()`, `Seed()` | The values the network was built with. `ZMax()` is the real depth count, never the 0 placeholder. |
 | `Config()` | The same values as a `CoreConfig`. |
 
 The output is unbounded: the last depth writes its sum without tanh. For
@@ -238,34 +243,36 @@ an output confined to (−1, 1), apply `std::tanh` to `Output()` yourself.
 |--------|--------------|
 | `Training(core, cfg)` | Binds a trainer to a `Core`, which must outlive it. Throws on a bad config. |
 | `ZeroGrad()` | Clears the accumulated gradient. Call it at the start of each batch. |
-| `Loss(span)` | Returns 0.5 × the sum of squared error against the last `Forward`. A target shorter than N masks the loss to the first vertices. |
+| `Loss(span)` | Returns 0.5 × the sum of squared error against the last `Forward`. A target shorter than N is compared with the first vertices only. |
 | `Loss(ptr)`, `Loss(ptr, count)` | The same, from a pointer to N floats or to `count` floats. |
 | `Backward()` | Adds this sample's gradient to the accumulated gradient. Once per `Loss`. |
 | `Adam()` | Takes one step with the accumulated gradient. Does not clear it. |
-| `SetEpoch(epoch, num_epochs)` | Sets the learning rate for this epoch from the cosine schedule. |
+| `SetEpoch(epoch, num_epochs)` | Sets the learning rate for this epoch. It falls along a cosine curve from `lr` to `lr × lr_min_frac`. |
 | `Lr()` | The learning rate now in effect. |
-| `Observe(metric, epoch)` | Reports an epoch's score for restore-best. Lower is better. |
+| `Observe(metric, epoch)` | Reports an epoch's score. Lower is better. Does nothing unless `restore_best` is on. |
 | `RestoreBest()` | Writes the best epoch's weights back into the `Core`. |
-| `HasBest()`, `BestEpoch()`, `BestMetric()` | Whether a snapshot exists, and its epoch and score. |
-| `Reset()` | Forgets the optimizer run. The weights are untouched. |
+| `HasBest()`, `BestEpoch()`, `BestMetric()` | Whether a best epoch has been recorded, and its epoch and score. |
+| `Reset()` | Returns the trainer to its just-constructed state. The weights are untouched. |
 | `Grad()` | The accumulated gradient, laid out like `Weights()`. |
 | `AccumulateGrad(span)` | Adds another gradient into this one. Throws unless the length matches. |
 | `Config()` | The `TrainingConfig` it was built with. |
-| `CosineLR(lr_max, lr_min, epoch, num_epochs)` | The schedule itself, as a free function. |
+| `CosineLR(lr_max, lr_min, epoch, num_epochs)` | The formula `SetEpoch` uses, as a free function. |
 
 ### Data-parallel training
 
-The gradient is a sum, so a batch can be split across threads:
+The gradient is a sum, so a batch can be split across threads. Keep one
+main `Core` + `Training` pair, and give each thread a pair of its own,
+built from the same `CoreConfig`. Then, for each batch:
 
-- Each worker is its own `Core` + `Training` pair, built from the same
-  `CoreConfig` as the master.
-- Each worker computes a private gradient over its share of the batch.
-- The master adds each worker's `Grad()` with `AccumulateGrad`, in a
-  fixed order, and takes the single `Adam` step.
-- The workers then copy the master's weights with `LoadWeights`.
+1. Each thread computes the gradient for its share of the batch, on its
+   own pair.
+2. The main `Training` adds in each thread's `Grad()` with
+   `AccumulateGrad`, in a fixed order, and takes the one `Adam` step.
+3. Each thread copies the main weights into its `Core` with
+   `LoadWeights`.
 
-One instance is not thread-safe, but separate instances on separate
-threads are independent.
+One pair must not be used from two threads at once. Separate pairs on
+separate threads are independent.
 
 The worked recipe is `examples/common/worker_pool.h`, used by the MNIST
 and Raman examples.
@@ -283,7 +290,7 @@ it.
 **Output.** N numbers, in the same order: number `v` comes from
 vertex `v`.
 
-**Target.** What you want the output to be. It can be either length:
+**Target.** What you want the output to be. It can be one of two lengths:
 
 - **N numbers.** Every output value is compared with its target value.
 - **Fewer than N numbers**, say 10. Only the first 10 output values
@@ -315,7 +322,7 @@ class 0, vertices 1, 11, 21, … to class 1, and so on.
 
 - **Target:** +1 on every vertex of the correct class, −1 on every
   other vertex.
-- **Loss:** full width, over all N vertices.
+- **Loss:** over all N vertices.
 - **Prediction:** average the output over each class's vertices. The
   class with the highest average is the answer.
 
@@ -347,15 +354,15 @@ for (size_t c = 1; c < num_classes; ++c)
 
 The full program is [lcn_mnist](../examples/mnist/lcn_mnist.cpp).
 
-**Masked targets.** A smaller alternative; no example in this repository
+**Short targets.** A smaller alternative; no example in this repository
 uses it.
 
 Use only the first `num_classes` vertices: vertex `c` is the output for
 class `c`.
 
 - **Target:** `num_classes` values, +1 at the label and −1 elsewhere.
-- **Loss:** a target that short masks the loss to those vertices. The
-  rest of the cube is free hidden units.
+- **Loss:** over those vertices only, because the target is that
+  short. The loss ignores the rest of the output.
 - **Prediction:** the index of the largest of the first `num_classes`
   outputs.
 
@@ -429,13 +436,8 @@ write each field explicitly.
 
 ## Dependencies
 
-| Layer | What |
-|-------|------|
-| Library | C++ standard library only |
-| Build | C++23 compiler, CMake ≥ 3.20 |
-| Examples | Same, plus the datasets described in [examples/README.md](../examples/README.md) |
-
-There are no third-party dependencies.
+The library needs only the C++ standard library. The examples also need
+the datasets described in [examples/README.md](../examples/README.md).
 
 ## Definitions
 
@@ -443,13 +445,10 @@ There are no third-party dependencies.
 |---------------|---------|
 | Core, Training | The network (weights and forward pass), and its trainer (backward pass and Adam). |
 | dim | Hypercube dimension. Valid range [4, 24]. |
-| N | Vertex count, N = 2ᵈⁱᵐ. Field length. |
-| vertex | A cube address, an integer 0 .. N−1. Its neighbors are the dim addresses one bit-flip away. |
-| field | Length-N float vector on the cube, indexed by vertex. |
-| depth, z_max | One gather-and-write over all vertices; z_max of them per pass. Config 0 means use dim. |
-| gather_span | Lookback window width, 2…6: how many of the most recently written fields each depth reads. |
-| axis, tap | A bit position of a vertex address, and one field in the lookback window. Each weight belongs to one (depth, axis, tap, vertex). |
-| free hidden vertices | With a target shorter than N: the vertices the loss ignores. |
-| restore-best | Keep a copy of the weights from the epoch with the lowest observed metric and write it back at the end. |
+| N | Vertex count, `N = 2^dim`. |
+| vertex | A cube address, an integer 0 .. N−1. Its neighbors are the dim addresses that differ from it in one bit. |
+| field | N floats, one per vertex. Inputs, outputs and full-length targets are fields. |
+| depth, z_max | A depth is one layer: every vertex computes a new value from its neighbors. A pass runs z_max of them. |
+| lookback, gather_span | Each depth reads its neighbors' values from the last `gather_span` layers (2 to 6), not only the one before it. The input counts as one of them. |
 | striped target | A class target on all N vertices: vertex v belongs to class v % num_classes; +1 on the correct class's vertices, −1 on the others. |
-| masked target | A class target on the first num_classes vertices only: +1 at the label, −1 elsewhere. |
+| short target | A class target on the first num_classes vertices only: +1 at the label, −1 elsewhere. |
