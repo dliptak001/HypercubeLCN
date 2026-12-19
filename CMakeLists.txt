@@ -13,6 +13,13 @@ set(HYPERCUBE_ARCH "native" CACHE STRING
     "Target architecture for -march (native, x86-64-v2, none)")
 
 add_compile_options("$<$<CONFIG:Release>:-O3;-ffast-math>")
+# Clang reads -ffast-math as a promise that no value is ever infinite or
+# NaN, and drops the code that depends on one: the infinity Training holds
+# before any best epoch, and the bit tests that reject non-finite values.
+# This keeps them working. GCC and MSVC builds are not changed.
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    add_compile_options("$<$<CONFIG:Release>:-fno-finite-math-only>")
+endif()
 if(NOT HYPERCUBE_ARCH STREQUAL "none")
     if(HYPERCUBE_ARCH STREQUAL "native")
         add_compile_options(

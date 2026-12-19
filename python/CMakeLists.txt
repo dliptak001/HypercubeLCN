@@ -17,6 +17,13 @@ if(MSVC)
     add_compile_options(/O2 /fp:fast)
 else()
     add_compile_options(-O3 -ffast-math)
+    # Clang reads -ffast-math as a promise that no value is ever infinite
+    # or NaN, and drops the code that depends on one: the infinity Training
+    # holds before any best epoch, and the bit tests that reject non-finite
+    # values. This keeps them working. GCC builds are not changed.
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        add_compile_options(-fno-finite-math-only)
+    endif()
     if(NOT HYPERCUBE_ARCH STREQUAL "none")
         if(HYPERCUBE_ARCH STREQUAL "native")
             add_compile_options(-march=native -mtune=native)
