@@ -8,8 +8,13 @@
 
 HypercubeLCN is a **Locally Connected Network** on a Boolean
 hypercube: a deep feedforward network whose connectivity is the
-cube's own edges and whose weights are trained. It is built from two
-core classes.
+cube's own edges and whose weights are trained.
+
+Each layer has a **lookback**: a vertex reads its neighbors' values
+not only from the layer just before it, but from the last few layers
+(two to six).
+
+It is built from two core classes.
 
 The **Core** class is the network. It owns the weights and runs the
 forward pass: one field in, one field out, with a stack of
