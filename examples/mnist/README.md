@@ -1,85 +1,106 @@
 # MNIST on the LCN
 
-The first classification task on the LCN. The SDK surface is a
-field-to-field regressor (length-N field in, length-N field out,
-squared-error loss), so this example does classification the
-standard way for a regressor: one-hot regression — ±1 targets, argmax
-readout — with the labels living entirely in the host-side target
-construction and readout, not in the network.
+The first classification task on the LCN.
 
-## From image to cube
+The network has no classification mode. It maps one field to another
+and is trained on squared error. So this example builds a target field
+for each label, and reads a class back out of the output field. Both
+steps are in the example's own code, not in the library.
 
-`SpatialEmbedder` in `DualPlaneResize` mode resizes the 28 × 28 digit
-to 32 × 32 and writes a 2 × 32 × 32 row-major layout: plane 0 is the
-ink, plane 1 its gradient magnitude. That is 2048 cells, exactly N, so
-there is no padding. The field is then remapped from [-1, 1] to [0, 1]
-so the background is 0, and goes to `Core::Forward` as-is: cell i of
-the layout is vertex i.
+## From image to field
 
-Augmentation runs on the raw 28 × 28 before the embed, fresh each
-epoch. The test set is embedded once, clean.
+1. **Augment** (training images only). Each epoch, the raw 28 × 28
+   digit gets a fresh small random rotation, scale, shift, shear and
+   noise.
+2. **Resize to two planes.** The digit is resized to 32 × 32 and
+   written as two planes: plane 0 is the ink, plane 1 its gradient
+   magnitude. That is 2 × 32 × 32 = 2048 values, exactly N, so nothing
+   is padded. This is the `DualPlaneResize` mode of `SpatialEmbedder`
+   in [common/SpatialEmbed.h](../common/SpatialEmbed.h).
+3. **Rescale** the values from [−1, 1] to [0, 1], so the background
+   is 0.
+4. **Forward.** The field goes to `Core::Forward` unchanged: value i of
+   the layout is vertex i.
 
-## Classification as striped regression
+Test images skip step 1 and are converted once.
 
-- **Answer on every vertex.** The 10-class one-hot pattern is
-  striped across the whole output field: vertex `v` carries the
-  target for class `v % 10` — +1 where that class is the label, -1
-  elsewhere — and the loss runs full width (`Training::Loss` over
-  all 2048 outputs). Every output vertex trains; each class ends up
-  with 204 or 205 replica readouts.
-- **Read the answer by averaged argmax.** Predicted class = the
-  argmax of the ten per-class means over each class's replicas. No
-  softmax; the fit pushes the right stripe toward +1 and the rest
-  toward -1.
+## Targets and prediction
+
+Every output vertex belongs to a class: vertex `v` belongs to class
+`v % 10`. Vertices 0, 10, 20, … belong to class 0, vertices 1, 11,
+21, … to class 1, and so on. Each class has 204 or 205 vertices.
+
+- **Target:** +1 on every vertex of the correct class, −1 on every
+  other vertex.
+- **Loss:** over all 2048 vertices.
+- **Prediction:** average the output over each class's vertices. The
+  class with the highest average is the answer.
+
+There is no softmax.
 
 ## Data
 
-Uncompressed MNIST IDX files, read in place from `C:\HypercubeAI\data\mnist`:
+Uncompressed MNIST IDX files, read from `C:\HypercubeAI\data\mnist`:
 
 ```text
 train-images-idx3-ubyte   train-labels-idx1-ubyte
 t10k-images-idx3-ubyte    t10k-labels-idx1-ubyte
 ```
 
-Train is 60000 images, test 10000.
+The training set is 60,000 images and the test set 10,000.
+
+## Running it
+
+Build and run `lcn_mnist`. Every setting is a `constexpr` near the top
+of [lcn_mnist.cpp](lcn_mnist.cpp):
+
+| Setting | What it controls |
+|---------|------------------|
+| `MakeCoreConfig()` | The network: dim, `z_max`, `gather_span`, seed |
+| `MakeTrainConfig()` | The learning rate and its decay, and `restore_best` |
+| `kEpochs`, `kBatch` | Epoch count and batch size |
+| `kThreads` | Training threads. 0 means half the logical CPUs |
+| `kAugEnabled`, `kAug…` | Augmentation on or off, and its ranges |
+| `kTrainSamples`, `kTestSamples` | How many images to load. 0 means the whole file |
+| `kTestNoiseSweep` | When true, the trained network is also scored on test images with added noise, at a range of noise levels |
+
+Each epoch prints the training loss and the test accuracy. The last
+lines give the kept epoch and the final training and test accuracy.
 
 ## Results
 
-**Status: Release run of `lcn_mnist`. The table was produced before the weight layout changed (1.2.0); the same seed now draws a different net, so a re-run gives different numbers with the same picture.**
+The table is from a run with `z_max = 10` (901,120 weights), made
+before the weight layout changed in version 1.2.0. The source now uses
+`z_max = 11` (991,232 weights), so a run today gives somewhat different
+numbers.
 
-`DualPlaneResize` embed at full occupancy, zero-centered [0, 1]
-fields, striped targets over all 2048 outputs, augmentation on.
-Network: dim 11, z_max 10, span 4, 901,120 weights, seed
-234791766227647176. Schedule: 50 epochs at
-batch 48, lr 5e-3 cosine-decayed to 5 %, restore-best on.
-`restore_best` observes the clean test error — the same metric
-reported below — so the restored epoch is selected on the test set;
-there is no separate validation split.
+The recorded run:
+
+- **Network:** dim 11, `z_max` 10, `gather_span` 4, seed
+  234791766227647176.
+- **Training:** 50 epochs, batch 48, learning rate 5e-3 falling to 5 %
+  of that, `restore_best` on.
+- **Input:** augmentation on, fields rescaled to [0, 1].
 
 | Metric | Value |
 |--------|-------|
-| Test accuracy (clean) | **99.25 %** |
+| Test accuracy | **99.25 %** |
 | Train accuracy | 99.30 % |
-| Best epoch (restored) | 43 of 50 |
+| Kept epoch | 43 of 50 |
 | Wall time | 30.3 min at 12 threads |
 
-For scale, the MNIST ladder runs roughly: logistic regression 92 %,
-a good MLP 98 %, a small CNN 99.3 %. The LCN reaches the small-CNN
-class with every weight untied — no shared kernels, so no built-in
-translation prior; augmentation supplies the invariance instead.
+For comparison, typical MNIST test accuracies are about 92 % for
+logistic regression, 98 % for a good MLP, and 99.3 % for a small CNN.
 
 ## Definitions
 
 | Symbol / term | Meaning |
 |---------------|---------|
-| LCN | Locally Connected Network: the trained hypercube, class `Core` + `Training`. |
-| dim | Hypercube dimension. This example uses 11. |
-| N | Vertex count, N = 2ᵈⁱᵐ = 2048. Field length. |
-| z_max | Depth count. This example uses 10. |
-| span, gather_span | Lookback window width. This example uses 4. |
-| vertex | A cube address, 0 … 2047. Cell i of the `SpatialEmbedder` layout is vertex i. |
-| DualPlaneResize | `SpatialEmbedder` mode: resized ink plane plus gradient-magnitude plane. |
-| striped one-hot | Vertex v targets class v mod 10; +1 on the true class, −1 elsewhere. |
-| replica | One of the 204 or 205 vertices trained toward the same class. |
-| averaged argmax | Predicted class = argmax of the ten per-class means over the replicas. |
-| restore_best | Keep the weights of the epoch with the lowest observed error, here the clean test error. |
+| LCN | Locally Connected Network: the library's `Core` and `Training` classes. |
+| dim, N | Hypercube dimension and vertex count. Here dim 11, so N = 2048. |
+| vertex | A cube address, 0 … 2047. |
+| field | N floats, one per vertex. |
+| z_max | Number of depths (layers). |
+| gather_span | The lookback: how many of the most recent layers each depth reads. |
+| DualPlaneResize | The `SpatialEmbedder` mode used here: a resized ink plane plus a gradient-magnitude plane. |
+| restore_best | Keep the weights of the epoch with the best score, here the test accuracy. |
