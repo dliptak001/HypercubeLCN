@@ -26,11 +26,12 @@ measured cleanly.
 With `dim = 11` the cube has N = 2048 vertices, one for each spectral
 bin.
 
-**Placement.** The example chooses which vertex holds which bin. Bin i
-goes to vertex `i XOR (i >> 1)`, the Gray code of i. Two neighboring
-bins then differ in one bit, so they are neighbors on the cube. The
-output is mapped back to bin order the same way. This is the `AxisGray`
-mode of the helper [common/Embedding.h](common/Embedding.h).
+**Placement.** A vertex is connected only to the vertices whose
+numbers differ from its own in one bit, so where a bin is put decides
+which other bins it is connected to. The example orders the bins by
+Gray code (bin i on vertex `i XOR (i >> 1)`), which keeps bins that are
+side by side in the spectrum connected on the cube. In the code this
+is the `AxisGray` mode of [common/Embedding.h](common/Embedding.h).
 
 **Configuration.** It is in
 [RamanBaseline/BaselineExtractor.h](RamanBaseline/BaselineExtractor.h),
