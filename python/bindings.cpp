@@ -57,7 +57,7 @@ PYBIND11_MODULE(_core, m)
             py::arg("dim"),
             py::arg("seed")        = 934791766227647176ULL,
             py::arg("z_max")       = 0ULL,
-            py::arg("gather_span") = 2ULL)
+            py::arg("gather_span") = 3ULL)
 
         .def("forward", [](Core& self, FloatArray x) {
             auto buf = x.request();

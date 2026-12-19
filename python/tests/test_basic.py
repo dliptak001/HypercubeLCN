@@ -36,6 +36,12 @@ def test_sizes():
     assert net.num_weights == 32 * 5 * 2 * 3
 
 
+def test_default_gather_span():
+    # Same default as CoreConfig in Core.h.
+    assert hl.LCN(dim=4).gather_span == 3
+    assert hl._core._Core(4).gather_span == 3
+
+
 def test_z_max_zero_resolves_to_dim():
     net = make_net(dim=4, z_max=0)
     assert net.z_max == 4

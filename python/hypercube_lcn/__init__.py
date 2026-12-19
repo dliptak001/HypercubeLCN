@@ -70,7 +70,7 @@ class LCN:
     z_max : int
         Depth count; 0 (default) = use ``dim``, else must be >= 2.
     gather_span : int
-        Lookback window width in fields, 2-6. Default: 2.
+        Lookback window width in fields, 2-6. Default: 3.
     lr : float
         Adam step size; cosine peak. Default: 5e-3.
     lr_min_frac : float
@@ -110,7 +110,7 @@ class LCN:
         *,
         seed: int = 934791766227647176,
         z_max: int = 0,
-        gather_span: int = 2,
+        gather_span: int = 3,
         lr: float = 5e-3,
         lr_min_frac: float = 1.0,
         lr_decay_epochs: int = 0,

@@ -224,7 +224,7 @@ keyword-only.
 | `dim` | `int` | required | Hypercube dimension, **[4, 24]**. Choose it large enough that N = 2^dim holds one sample. Any integer type, NumPy integers included. |
 | `seed` | `int` | `934791766227647176` | Seed for the random initial weights. |
 | `z_max` | `int` | `0` | Number of depths (layers). **0 means use dim**; otherwise at least 2. Each depth passes values one step along the cube, so two vertices whose addresses differ in z bits need z depths to affect each other. The default, dim, covers every pair. |
-| `gather_span` | `int` | `2` | The lookback, **[2, 6]**: each depth reads the outputs of the last `gather_span` layers, with the input counted as one. A larger value adds weights in proportion. The Raman runs use 4. |
+| `gather_span` | `int` | `3` | The lookback, **[2, 6]**: each depth reads the outputs of the last `gather_span` layers, with the input counted as one. A larger value adds weights in proportion. The Raman runs use 4. |
 | `lr` | `float` | `5e-3` | The learning rate at the start of training. Finite, > 0. |
 | `lr_min_frac` | `float` | `1.0` | The lowest learning rate, as a fraction of `lr`, **[0, 1]**. 1 means a constant rate. |
 | `lr_decay_epochs` | `int` | `0` | How many epochs the learning rate takes to fall to its lowest value. 0 means use `fit`'s `epochs`. |
