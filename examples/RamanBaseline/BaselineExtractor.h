@@ -32,8 +32,9 @@ constexpr int kEpochs = 100;
 constexpr int kBatch = 48;
 constexpr uint64_t kShuffleSeed = 1;
 
-// Data-parallel training workers (worker_pool.h): each owns a Core clone
-// + Training and handles a strided share of every batch. The merge of
+// Data-parallel training workers (worker_pool.h): each has a Core that
+// borrows the main Core's weights (Core::CreateBorrowing) + a Training,
+// and handles a strided share of every batch. The merge of
 // their gradients and the single Adam step are shared out the same way
 // (Training::StepPart). The same threads score a split
 // (BaselineExtractor::PredictEach). 0 = half the logical CPUs (~physical
@@ -41,12 +42,11 @@ constexpr uint64_t kShuffleSeed = 1;
 // value; a different value changes the float summation order. Scores do
 // not depend on it.
 //
-// More threads are not faster here. Every thread works through its own
-// copy of the weights and its own gradient for each sample, so the
-// threads compete for cache and memory: past 4, the forward and backward
-// passes take as long or longer. On a machine with 32 logical CPUs the
-// dim-11 run took 1 min 39 s at 4 threads and 4 min 21 s at 16, measured
-// before the merge and step were shared out.
+// More threads are not reliably faster. Every thread works through the
+// weights and its own gradient for each sample, so the threads compete
+// for cache and memory. On a machine with 32 logical CPUs the dim-11 run
+// was fastest at 6 to 8 threads (about a fifth faster than at 4) and
+// slower again at 12 and 16; the dim-12 run was slower at 8 than at 4.
 constexpr size_t kThreads = 4;
 
 // The dim-11 baseline: one 2048-bin spectrum on the whole cube.
@@ -218,7 +218,7 @@ private:
     // kept, so scoring after every epoch reuses the training threads.
     struct Worker
     {
-        std::unique_ptr<Core> core;
+        std::unique_ptr<Core> core;      // borrows core_'s weights
         std::unique_ptr<Training> train; // only during Train
         std::vector<float> grid;  // bin order, N wide; tail past kN stays zero
         std::vector<float> x;     // input, vertex order

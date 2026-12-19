@@ -46,6 +46,10 @@ struct TrainingConfig
 /// private state (Training is a friend of Core). The Core must outlive
 /// the Training (bindings should pin the Core to the Training).
 ///
+/// Bound to a Core that borrows its weights (Core::CreateBorrowing), a
+/// Training can build a gradient (@ref Loss, @ref Backward) but cannot
+/// change the weights: @ref Adam and @ref BeginStep throw.
+///
 /// One instance is not thread-safe for concurrent public calls. The one
 /// exception is @ref StepPart: different parts may run at the same time.
 class Training
@@ -94,7 +98,9 @@ public:
     ///         against the most recent Core::Forward (stale-gradient
     ///         guard: Forward(a), Loss, Forward(b), Backward would
     ///         otherwise mix b's activations with a's loss seed; a second
-    ///         Backward without a fresh Loss would re-read a dirtied seed).
+    ///         Backward without a fresh Loss would re-read a dirtied seed),
+    ///         or if the Core borrows its weights and they have changed
+    ///         since its last Forward.
     void Backward();
 
     /// @brief Zero the accumulated gradient. Call at the start of each
@@ -104,9 +110,9 @@ public:
 
     /// @brief Add a gradient accumulated elsewhere into this instance's
     /// gradient, elementwise. This is the merge step of data-parallel
-    /// training. Each thread has its own Core and Training: the Core is
-    /// built from the same CoreConfig and loaded with the main Core's
-    /// weights, and the Training builds its own gradient (ZeroGrad /
+    /// training. Each thread has its own Core and Training: the Core
+    /// borrows the main Core's weights (Core::CreateBorrowing), and the
+    /// Training builds its own gradient (ZeroGrad /
     /// Loss / Backward). The main Training then adds each thread's
     /// @ref Grad and takes the single @ref Adam step.
     /// @throws std::invalid_argument if @p g is not @ref Grad().size() long.
@@ -118,11 +124,13 @@ public:
     /// Mutates the weights, so any pending loss seed is invalidated: the
     /// next @ref Backward needs a fresh Core::Forward + @ref Loss
     /// (Core::LoadWeights and @ref RestoreBest invalidate the same way).
+    /// @throws std::invalid_argument if the Core borrows its weights.
     void Adam();
 
     /// @brief Start an Adam step that is taken in parts, so that several
     /// threads can share it. Call once, then @ref StepPart for every
     /// part. Invalidates any pending loss seed, as @ref Adam does.
+    /// @throws std::invalid_argument if the Core borrows its weights.
     void BeginStep();
 
     /// @brief One part of the step that @ref BeginStep started: for a
@@ -171,6 +179,8 @@ public:
     /// @brief Write the best-weights snapshot back into the Core. No-op
     /// when @c restore_best is false or nothing has been snapshotted. The
     /// Adam moments are not rewound.
+    /// @throws std::invalid_argument if there is a snapshot to write and
+    ///         the Core borrows its weights.
     void RestoreBest();
 
     /// True once @ref Observe has taken a snapshot.

@@ -185,17 +185,32 @@ Core::Core(const CoreConfig& cfg)
         0.f, 1.f / std::sqrt(static_cast<float>(dim_ * gather_span_)));
     for (float& w : w_)
         w = dist(rng);
+    wp_ = w_.data();
+}
+
+Core::Core(const Core& owner, Borrow)
+    : rng_seed_(owner.rng_seed_), dim_(owner.dim_), n_(owner.n_),
+      z_max_(owner.z_max_), gather_span_(owner.gather_span_)
+{
+    owner_ = owner.owner_ ? owner.owner_ : &owner;
+    // w_ never reallocates after construction, so the pointer stays good
+    wp_ = owner_->w_.data();
+    s_.assign(n_ * (z_max_ + gather_span_), 0.f);
+    o_.assign(n_, 0.f);
 }
 
 void Core::LoadWeights(std::span<const float> weights)
 {
-    if (weights.size() != w_.size())
+    if (weights.size() != Weights().size())
         throw std::invalid_argument("Core::LoadWeights size mismatch");
     LoadWeights(weights.data(), weights.size());
 }
 
 void Core::LoadWeights(const float* data, size_t count)
 {
+    if (owner_ != nullptr)
+        throw std::invalid_argument(
+            "Core::LoadWeights: this Core borrows its weights");
     if (data == nullptr)
         throw std::invalid_argument("Core::LoadWeights data is null");
     if (count != w_.size())
@@ -204,6 +219,7 @@ void Core::LoadWeights(const float* data, size_t count)
     // the state in s_ was produced by the old weights; force a fresh
     // Forward + Loss before any Backward (stale-gradient guard)
     ++forward_serial_;
+    ++weights_serial_;
 }
 
 void Core::Forward(std::span<const float> input_field)
@@ -219,8 +235,10 @@ void Core::Forward(const float* input_field)
         throw std::invalid_argument("Core::Forward input_field is null");
 
     ++forward_serial_;
+    if (owner_ != nullptr)
+        seen_weights_serial_ = owner_->weights_serial_;
     float* s = s_.data();
-    const float* w = w_.data();
+    const float* w = wp_;
     const size_t n = n_;
     const size_t dim = dim_;
     const size_t span = gather_span_;

@@ -142,12 +142,11 @@ void BaselineExtractor::Train(const RamanSplit& split, EpochTick tick)
         for (size_t start = 0; start < n_use; start += batch)
         {
             const size_t n = std::min(batch, n_use - start);
-            // Workers: sync to the master weights, then Forward/Loss/
-            // Backward over a strided share of the batch, each into its
-            // private gradient.
+            // Workers: Forward/Loss/Backward over a strided share of the
+            // batch, each into its private gradient. Their Cores read
+            // the main weights directly.
             pool.Run([&](size_t wi) {
                 Worker& wk = workers[wi];
-                wk.core->LoadWeights(core_->Weights());
                 wk.train->ZeroGrad();
                 wk.loss_sum = 0.f;
                 for (size_t b = wi; b < n; b += nw)
@@ -200,7 +199,7 @@ void BaselineExtractor::EnsureWorkers()
     for (size_t i = 0; i < pool->Size(); ++i)
     {
         Worker wk;
-        wk.core = Core::Create(core_cfg_);
+        wk.core = Core::CreateBorrowing(*core_);
         wk.grid.assign(core_->N(), 0.f);
         wk.x.assign(core_->N(), 0.f);
         wk.y.assign(core_->N(), 0.f);
@@ -225,7 +224,6 @@ void BaselineExtractor::PredictEach(
     const size_t nw = workers_.size();
     pool_->Run([&](size_t wi) {
         Worker& wk = workers_[wi];
-        wk.core->LoadWeights(core_->Weights());
         for (size_t i = wi; i < split.count; i += nw)
         {
             // The same steps as Predict, on this thread's Core.

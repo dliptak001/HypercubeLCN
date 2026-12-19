@@ -226,6 +226,7 @@ struct TrainingConfig {
 | Member | What it does |
 |--------|--------------|
 | `Core::Create(cfg)` | Builds a network and returns a `unique_ptr<Core>`. Throws on a bad config. |
+| `Core::CreateBorrowing(owner)` | Builds a network of the same shape that reads `owner`'s weights instead of holding its own. `owner` must outlive it. See [Data-parallel training](#data-parallel-training). |
 | `Forward(span)` | Runs one pass on an input field. Throws if the length is not N. |
 | `Forward(ptr)` | The same, from a pointer to N floats. The length is not checked. |
 | `Output()` | The result of the last `Forward`: N floats, valid until the next one. Zeros before the first. |
@@ -263,8 +264,10 @@ an output confined to (−1, 1), apply `std::tanh` to `Output()` yourself.
 ### Data-parallel training
 
 The gradient is a sum, so a batch can be split across threads. Keep one
-main `Core` + `Training` pair, and give each thread a pair of its own,
-built from the same `CoreConfig`. Then, for each batch:
+main `Core` + `Training` pair, and give each thread a pair of its own.
+Build each thread's `Core` with `Core::CreateBorrowing(main)`: it reads
+the main weights directly, so no thread keeps or copies a set of its
+own. Then, for each batch:
 
 1. Each thread computes the gradient for its share of the batch, on its
    own pair.
@@ -274,12 +277,21 @@ built from the same `CoreConfig`. Then, for each batch:
    and then `StepPart(grads, t, T)` from each thread `t` of `T`. Each
    call handles its own share of the weights, and the result is the
    same.
-3. Each thread copies the main weights into its `Core` with
-   `LoadWeights`.
+
+A borrowing `Core` can run `Forward`, and its `Training` can run `Loss`
+and `Backward`. Neither can change the weights: `LoadWeights`, `Adam`
+and `BeginStep` throw, and so does a `RestoreBest` that has weights to
+write. Only the main pair steps.
 
 One pair must not be used from two threads at once, except for
-`StepPart` calls with different parts. Separate pairs on separate
-threads are independent.
+`StepPart` calls with different parts. Separate pairs may run on
+separate threads at the same time, but nothing may change the weights
+while a borrowing `Core` is in `Forward` or its `Training` in
+`Backward`: finish step 1 on every thread before step 2 starts.
+
+Giving each thread a `Core` from `Core::Create` and copying the main
+weights in with `LoadWeights` after every step gives the same results.
+It is slower: the examples take 14 to 40 % less time with borrowing.
 
 The worked recipe is `examples/common/worker_pool.h`, used by the MNIST
 and Raman examples.
@@ -384,6 +396,9 @@ The library throws `std::invalid_argument` for:
   before it.
 - A null pointer passed to a pointer overload.
 - A `Backward` out of order; see [Call order](#call-order).
+- A `LoadWeights`, `Adam`, `BeginStep` or `RestoreBest` on a `Core`
+  that borrows its weights, or a `Backward` after the borrowed weights
+  have changed.
 
 A config too large for memory throws `std::bad_alloc` (or
 `std::length_error`) from allocation.
@@ -459,5 +474,6 @@ the datasets described in [examples/README.md](../examples/README.md).
 | field | N floats, one per vertex. Inputs, outputs and full-length targets are fields. |
 | depth, z_max | A depth is one layer: every vertex computes a new value from its neighbors. A pass runs z_max of them. |
 | lookback, gather_span | Each depth reads its neighbors' values from the last `gather_span` layers (2 to 6), not only the one before it. The input counts as one of them. |
+| borrowing Core | A `Core` made by `Core::CreateBorrowing`: it has its own activations but reads another `Core`'s weights. |
 | striped target | A class target on all N vertices: vertex v belongs to class v % num_classes; +1 on the correct class's vertices, −1 on the others. |
 | short target | A class target on the first num_classes vertices only: +1 at the label, −1 elsewhere. |

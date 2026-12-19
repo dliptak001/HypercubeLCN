@@ -51,7 +51,9 @@ class Training;
 /// Weights are private to each vertex: nothing is shared across vertices
 /// or depths.
 ///
-/// One instance is not thread-safe for concurrent public calls.
+/// One instance is not thread-safe for concurrent public calls. A Core
+/// made by @ref CreateBorrowing may run on another thread than the Core
+/// it borrows from, as long as nothing changes the weights meanwhile.
 class Core
 {
     friend class Training;
@@ -67,6 +69,25 @@ public:
     static std::unique_ptr<Core> Create(const CoreConfig& cfg)
     {
         return std::unique_ptr<Core>(new Core(cfg));
+    }
+
+    /// @brief A Core of @p owner's shape that reads @p owner's weights
+    /// instead of holding its own.
+    ///
+    /// It has its own activations and output, so it can run @ref Forward
+    /// (and a Training bound to it can run Loss and Backward) on another
+    /// thread, as long as nothing changes the weights at the same time.
+    /// Data-parallel training uses one per thread: no thread keeps or
+    /// copies a set of weights of its own. Its next Forward sees whatever
+    /// the owner's weights are by then.
+    ///
+    /// @p owner must outlive the returned Core. If @p owner borrows too,
+    /// both read the same weights. @ref LoadWeights on the returned Core
+    /// throws, and so do Training::Adam, Training::BeginStep and a
+    /// Training::RestoreBest that has weights to write.
+    static std::unique_ptr<Core> CreateBorrowing(const Core& owner)
+    {
+        return std::unique_ptr<Core>(new Core(owner, Borrow{}));
     }
 
     Core(const Core&) = delete;
@@ -117,19 +138,26 @@ public:
     /// Taps that read the zero slots before the input (depth z, tap k
     /// with z + k < gather_span - 1) always see zero, so their gradient
     /// is zero and they keep their initial values.
-    [[nodiscard]] const std::vector<float>& Weights() const { return w_; }
+    ///
+    /// On a Core made by @ref CreateBorrowing, these are the owner's.
+    [[nodiscard]] const std::vector<float>& Weights() const
+    {
+        return owner_ ? owner_->w_ : w_;
+    }
 
     /// @brief Replace all weights (e.g. from a file or another Core).
     /// A Training::Loss taken before this call no longer counts: the
     /// next Training::Backward needs a fresh Forward + Loss taken against
     /// the new weights. The current @ref Output is left as it was.
     /// @throws std::invalid_argument if @p weights is not exactly
-    ///         @ref Weights().size() long.
+    ///         @ref Weights().size() long, or this Core borrows its
+    ///         weights (@ref CreateBorrowing).
     void LoadWeights(std::span<const float> weights);
 
     /// @brief Pointer form of @ref LoadWeights.
-    /// @throws std::invalid_argument if @p data is null or @p count
-    ///         is not @ref Weights().size().
+    /// @throws std::invalid_argument if @p data is null, @p count
+    ///         is not @ref Weights().size(), or this Core borrows its
+    ///         weights.
     void LoadWeights(const float* data, size_t count);
 
 private:
@@ -155,10 +183,21 @@ private:
                                size_t n, size_t mask);
 
     explicit Core(const CoreConfig& cfg);
+    struct Borrow {};
+    Core(const Core& owner, Borrow);
 
     // Bumped by Forward and LoadWeights (and by Training::Adam). Training
     // records it at Loss and Backward checks it: the stale-gradient guard.
     uint64_t forward_serial_ = 0;
+    // Bumped whenever this Core's own weights change (LoadWeights, a
+    // Training step). A borrowing Core cannot see those calls, so its
+    // Forward records the owner's count and Training::Backward checks it.
+    uint64_t weights_serial_ = 0;
+    uint64_t seen_weights_serial_ = 0;  // borrowing Core only
+    // The Core whose weights this one reads; null when it holds its own.
+    const Core* owner_ = nullptr;
+    // Where Forward and Backward read the weights: w_, or the owner's.
+    const float* wp_ = nullptr;
     uint64_t rng_seed_ = 0;
     size_t dim_ = 0;
     size_t n_ = 0;                  // 2^dim_
@@ -169,6 +208,6 @@ private:
     // reads slots z .. z+span-1 and writes slot z+span. The last slot is
     // the output.
     std::vector<float> s_;
-    std::vector<float> w_;          // depth, axis, tap, vertex
+    std::vector<float> w_;          // depth, axis, tap, vertex; empty when borrowing
     std::vector<float> o_;          // copy of the last slot of s_
 };

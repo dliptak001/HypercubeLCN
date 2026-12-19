@@ -52,10 +52,10 @@ Training::Training(Core& core, const TrainingConfig& cfg)
     if (!FiniteBits(cfg.eps) || !(cfg.eps > 0.f))
         throw std::invalid_argument("Training::Training eps must be finite and > 0");
 
-    dw_.assign(core_.w_.size(), 0.f);
+    dw_.assign(core_.Weights().size(), 0.f);
     ds_.assign(core_.s_.size(), 0.f);
-    m_.assign(core_.w_.size(), 0.f);
-    v_.assign(core_.w_.size(), 0.f);
+    m_.assign(core_.Weights().size(), 0.f);
+    v_.assign(core_.Weights().size(), 0.f);
 }
 
 float Training::Loss(std::span<const float> target)
@@ -101,12 +101,19 @@ void Training::Backward()
         throw std::invalid_argument(
             "Training::Backward requires an unconsumed Loss against the "
             "most recent Core::Forward");
+    // A borrowing Core is not told when its owner's weights change, so
+    // check that they are still the ones its last Forward read.
+    if (core_.owner_ != nullptr
+        && core_.owner_->weights_serial_ != core_.seen_weights_serial_)
+        throw std::invalid_argument(
+            "Training::Backward: the borrowed weights changed since the "
+            "last Core::Forward");
 
     const size_t n = core_.n_;
     const size_t dim = core_.dim_;
     const size_t span = core_.gather_span_;
     const float* s = core_.s_.data();
-    const float* w = core_.w_.data();
+    const float* w = core_.wp_;
     float* ds = ds_.data();
     float* dw = dw_.data();
 
@@ -195,7 +202,7 @@ void Training::Observe(float metric, int epoch)
         return;
     if (!(metric < best_metric_))
         return;
-    best_w_ = core_.w_; // copy first: if it throws, metric and epoch are unchanged
+    best_w_ = core_.Weights(); // copy first: if it throws, metric and epoch are unchanged
     best_metric_ = metric;
     best_epoch_ = epoch;
 }
@@ -217,7 +224,11 @@ void Training::BeginStep()
 {
     // stepping the weights makes the activations in s_ stale relative to
     // them; force a fresh Forward + Loss before the next Backward
+    if (core_.owner_ != nullptr)
+        throw std::invalid_argument(
+            "Training: cannot step a Core that borrows its weights");
     ++core_.forward_serial_;
+    ++core_.weights_serial_;
     loss_serial_ = kNoLoss;
     ++t_;
 }
