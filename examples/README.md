@@ -99,11 +99,14 @@ all of them), so the final validation RMSE is a selection score.
 After training it saves the weights to `kRamanModelStem` (a `.w` file
 under `C:/HypercubeLCN/RamanModels/`), reloads them into a fresh
 extractor, and checks the two agree on a probe spectrum before
-trusting the file. The file magic is `LCN3`: the header records dim,
-`z_max`, `gather_span`, and the extractor's placement (mode and
-shape), and loading refuses a file saved under any other value of
-them, or with any other magic. The final line reports RMSE over the
-full train and validation splits.
+trusting the file.
+
+The file starts with a four-character tag, `LCN3`, that marks it as
+this format. After the tag come dim, `z_max`, `gather_span`, and the
+extractor's placement (mode and shape), then the weights. Loading
+refuses a file whose tag or any of those values does not match.
+
+The final line reports RMSE over the full train and validation splits.
 
 Set `kSkipTrain = true` to skip training and score an already-saved
 `.w` file instead.

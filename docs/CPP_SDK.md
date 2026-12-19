@@ -19,12 +19,10 @@ Worked programs: **[examples/README.md](../examples/README.md)**.
 
 - [Build and link](#build-and-link)
 - [Quick start](#quick-start)
-- [What a pass is](#what-a-pass-is)
 - [API reference](#api-reference)
 - [Input data layout](#input-data-layout)
 - [Error handling](#error-handling)
 - [Model persistence](#model-persistence)
-- [Limitations](#limitations)
 - [Dependencies](#dependencies)
 
 ## Build and link
@@ -154,71 +152,33 @@ int main() {
 }
 ```
 
-### The cycle
+Two rules the program follows, which nothing enforces:
 
-Every real run is that same loop with restore-best around it:
+- Call `ZeroGrad` at the start of every batch.
+- Call `SetEpoch` at the start of every epoch.
 
-```text
-fill CoreConfig + TrainingConfig
-Core::Create once, construct Training on it
-for each epoch:
-    SetEpoch                     (cosine learning rate)
-    for each batch:
-        ZeroGrad
-        per sample: Forward → Loss → Backward
-        Adam
-    Observe                      (restore_best: lower wins)
-RestoreBest
-Forward                          (inference: Output() is the prediction)
+### Keeping the best epoch
+
+The program above ends with the weights of the last epoch. To end with
+the best epoch instead, turn on `restore_best` and report a score each
+epoch:
+
+```cpp
+tcfg.restore_best = true;                  // before constructing Training
+
+// at the end of each epoch; a lower score is better
+train.Observe(validation_error, epoch);
+
+// after the last epoch
+train.RestoreBest();
 ```
 
-The order of the calls matters:
+### Using the trained network
 
-- `Loss` reads the most recent `Forward`.
-- `Backward` reads what `Forward` and `Loss` left behind.
-- A `Backward` out of order throws; see [Call order](#call-order).
-- Nothing catches a forgotten `ZeroGrad` or `SetEpoch`.
-
-The gradient is a **sum** over the batch, not a mean. Adam divides each
-step by the gradient's own running magnitude, so the batch-size factor
-largely cancels out of the step length.
-
-## What a pass is
-
-```text
-x  (length-N field, host-packed)
-    │
-    ▼
- history stack: [zeros … zeros | x]
-    │
-    ▼  for each depth (z_max of them):
- every vertex gathers its dim bit-flip neighbors × gather_span fields,
- weighs each value with its own private table, tanh (not on the last
- depth), writes the next field
-    │
-    ▼
- last field written  =  output (length N)
+```cpp
+core->Forward(std::span<const float>{x});
+const std::vector<float>& prediction = core->Output();
 ```
-
-- **N = 2ᵈⁱᵐ** vertices / field length (dim 4…24).
-- Every vertex owns a private weight table at every depth. Nothing is
-  shared.
-- **Everything trains**: the gradient reaches all
-  N × dim × gather_span × z_max weights.
-- Each depth reads the `gather_span` most recently written fields, and
-  the input counts as one of them. So only depths `0 .. gather_span-1`
-  read the input directly; later depths see it only through what earlier
-  depths computed from it.
-- Fields are in **vertex order**: entry `v` of an input, target, or
-  output is cube vertex `v`.
-- Packing your data (an image, a spectrum) into a length-N field is
-  your job. The library does not reshape data onto the cube; which
-  vertex holds which piece is your choice.
-- Targets may be **narrower than N**. Then only vertices `0 .. width-1`
-  carry loss, and the rest of the cube is free hidden units.
-- The **output is unbounded**: the last depth writes its sum without
-  tanh. For an output confined to (−1, 1), apply `std::tanh` to
-  `Output()` yourself.
 
 ## API reference
 
@@ -239,9 +199,9 @@ struct CoreConfig {
 };
 
 struct TrainingConfig {
-    float lr = 5e-3f;           // Adam step size; cosine peak (finite, > 0)
-    float lr_min_frac = 1.f;    // floor = lr * lr_min_frac; [0, 1]; 1 = constant
-    int lr_decay_epochs = 0;    // cosine horizon; 0 = SetEpoch's num_epochs; >= 0
+    float lr = 5e-3f;           // learning rate at the start (finite, > 0)
+    float lr_min_frac = 1.f;    // lowest rate = lr * lr_min_frac; [0, 1]; 1 = constant
+    int lr_decay_epochs = 0;    // epochs the lr decay takes; 0 = SetEpoch's num_epochs
     bool restore_best = false;  // snapshot weights on a new low metric
     float beta1 = 0.9f;         // Adam first-moment decay [0, 1)
     float beta2 = 0.999f;       // Adam second-moment decay [0, 1)
@@ -256,85 +216,42 @@ struct TrainingConfig {
 | `gather_span` | A wider window lets more depths read the input directly, at a proportional cost in weights. The Raman runs use 4 |
 | `restore_best` | On for real runs; give `Observe` a validation metric |
 
-**Sizing note:** the weight count is `N × dim × gather_span × z_max`,
-which grows fast with dim.
+### Core
 
-- The dim-12 Raman configuration is about 1.6 M weights.
-- At the top of the dim range, memory is the limit. A network that does
-  not fit throws `std::bad_alloc`.
+| Member | What it does |
+|--------|--------------|
+| `Core::Create(cfg)` | Builds a network and returns a `unique_ptr<Core>`. Throws on a bad config. |
+| `Forward(span)` | Runs one pass on an input field. Throws if the length is not N. |
+| `Forward(ptr)` | The same, from a pointer to N floats. The length is not checked. |
+| `Output()` | The result of the last `Forward`: N floats, valid until the next one. Zeros before the first. |
+| `Weights()` | All weights, packed depth, axis, tap, vertex (vertex fastest). |
+| `LoadWeights(span)`, `LoadWeights(ptr, count)` | Replaces all weights. Throws unless the count is exact. |
+| `Dim()`, `N()`, `ZMax()`, `GatherSpan()`, `Seed()` | The values the network was built with. `ZMax()` is never 0. |
+| `Config()` | The same values as a `CoreConfig`. |
 
-### Core — run the network
+The output is unbounded: the last depth writes its sum without tanh. For
+an output confined to (−1, 1), apply `std::tanh` to `Output()` yourself.
 
-```cpp
-auto core = Core::Create(cfg);        // unique_ptr; ctor validates
+### Training
 
-core->Forward(std::span<const float>{x});  // length-checked
-core->Forward(x_ptr);                      // pointer form: N floats, trusted
-const std::vector<float>& y = core->Output();   // length N; valid until next Forward
-
-core->Dim();  core->N();  core->ZMax();  core->GatherSpan();
-core->Seed();
-core->Config();                        // resolved CoreConfig (z_max filled in)
-
-const std::vector<float>& w = core->Weights();  // depth, axis, tap, vertex
-core->LoadWeights(std::span<const float>{w2});  // exact-length replacement
-core->LoadWeights(w_ptr, count);                // pointer form
-```
-
-- `Output()` is all zeros before the first `Forward`.
-- `Weights()` is packed depth, axis, tap, vertex, with vertex the
-  fastest index.
-- `LoadWeights` leaves the current `Output()` as it was.
-
-### Training — train it
-
-```cpp
-Training train(*core, tcfg);           // core must outlive train
-
-train.ZeroGrad();                      // start of each batch
-float e = train.Loss(std::span<const float>{target});   // after Forward;
-                                       // target.size() == N: full width,
-                                       // smaller: masked to 0..size-1
-train.Backward();                      // once per Loss; accumulates
-train.Adam();                          // one step per batch
-
-train.SetEpoch(epoch, num_epochs);     // cosine lr; once per epoch
-train.Lr();                            // rate currently in effect
-
-train.Observe(metric, epoch);          // restore_best: lower wins
-train.RestoreBest();                   // write the snapshot back
-train.HasBest();  train.BestEpoch();  train.BestMetric();
-
-train.Reset();                         // forget the optimizer run
-const std::vector<float>& g = train.Grad();   // same layout as Weights()
-train.AccumulateGrad(std::span<const float>{g2});  // add an external
-                                       // gradient (a worker's Grad()) —
-                                       // the data-parallel merge
-train.Config();
-```
-
-Details:
-
-- **`Loss` pointer forms:** for callers that already hold raw buffers.
-  `Loss(ptr)` reads N floats; `Loss(ptr, count)` is the masked form.
-- **`SetEpoch` horizon:** `lr_decay_epochs` when that is above 0,
-  otherwise `num_epochs`.
-  - A horizon of 0 or 1 keeps `lr` constant.
-  - Epochs past the horizon stay at the floor.
-- **`Observe`:**
-  - Only a strictly lower metric takes a snapshot; a tie keeps the
-    earlier epoch.
-  - Non-finite metrics are ignored.
-  - It does nothing unless `restore_best` is on.
-- **`RestoreBest`:** does nothing if `restore_best` is off or no
-  snapshot was taken. Adam state is not rewound.
-- **No snapshot yet:** `HasBest()` is false, `BestEpoch()` is -1, and
-  `BestMetric()` is +infinity.
-- **`Reset` clears:** the accumulated gradient, the Adam moments and
-  step count, the learning rate (back to `lr`), and the best snapshot.
-  The Core's weights are untouched.
-- **`CosineLR(lr_max, lr_min, epoch, num_epochs)`:** the schedule
-  itself, as a free function.
+| Member | What it does |
+|--------|--------------|
+| `Training(core, cfg)` | Binds a trainer to a `Core`, which must outlive it. Throws on a bad config. |
+| `ZeroGrad()` | Clears the accumulated gradient. Call it at the start of each batch. |
+| `Loss(span)` | Returns 0.5 × the sum of squared error against the last `Forward`. A target shorter than N masks the loss to the first vertices. |
+| `Loss(ptr)`, `Loss(ptr, count)` | The same, from a pointer to N floats or to `count` floats. |
+| `Backward()` | Adds this sample's gradient to the accumulated gradient. Once per `Loss`. |
+| `Adam()` | Takes one step with the accumulated gradient. Does not clear it. |
+| `SetEpoch(epoch, num_epochs)` | Sets the learning rate for this epoch from the cosine schedule. |
+| `Lr()` | The learning rate now in effect. |
+| `Observe(metric, epoch)` | Reports an epoch's score for restore-best. Lower is better. |
+| `RestoreBest()` | Writes the best epoch's weights back into the `Core`. |
+| `HasBest()`, `BestEpoch()`, `BestMetric()` | Whether a snapshot exists, and its epoch and score. |
+| `Reset()` | Forgets the optimizer run. The weights are untouched. |
+| `Grad()` | The accumulated gradient, laid out like `Weights()`. |
+| `AccumulateGrad(span)` | Adds another gradient into this one. Throws unless the length matches. |
+| `Config()` | The `TrainingConfig` it was built with. |
+| `CosineLR(lr_max, lr_min, epoch, num_epochs)` | The schedule itself, as a free function. |
 
 ### Data-parallel training
 
@@ -355,23 +272,33 @@ and Raman examples.
 
 ## Input data layout
 
-**Fields** are length **N**.
+**Input.** One sample is N numbers, one for each vertex. Number `v`
+goes to vertex `v`.
 
-- The span overloads check the length.
-- The pointer overloads cannot; they trust you to pass N floats.
+Getting your data (an image, a spectrum) into those N numbers is your
+job. You choose which vertex holds which piece, and that choice decides
+which values are neighbors. `examples/common/` has optional helpers for
+it.
 
-**Targets** have a width from 1 to N.
+**Output.** N numbers, in the same order: number `v` comes from
+vertex `v`.
 
-- Width equal to N is full-field regression.
-- A smaller width masks the loss to vertices `0 .. width-1`, so pack
-  your task there. The mask is always that leading range; there is no
-  mask vector.
+**Target.** What you want the output to be. It can be either length:
 
-**Host packing** (images, spectra, sensors → N) is outside the library.
-`examples/common/` holds optional recipes: spatial embedding,
-augmentation, and grid-to-vertex placement.
+- **N numbers.** Every output value is compared with its target value.
+- **Fewer than N numbers**, say 10. Only the first 10 output values
+  (vertices 0 to 9) are compared with the target. The loss ignores the
+  rest of the output. It is always the first vertices; you cannot pick
+  a different set.
 
-**Types:** every value is `float`; sizes and indices are `size_t`.
+The length of the target you pass to `Loss` is what selects between the
+two.
+
+**Length checks.** `Forward` and `Loss` each take a `std::span` or a
+raw pointer. The span forms throw on a wrong length. The pointer forms
+cannot check, so the buffer must really hold the N (or `count`) floats.
+
+**Types.** Every value is `float`. Sizes and indices are `size_t`.
 
 ### Classification
 
@@ -459,30 +386,6 @@ train.Backward();
 If the order is broken, `Backward` throws `std::invalid_argument`
 rather than compute a wrong gradient.
 
-| What you did | Why `Backward` throws |
-|--------------|-----------------------|
-| Called `Backward` with no `Loss` before it | There is no error to send back |
-| Called `Backward` twice after one `Loss` | Each `Loss` is good for one `Backward` |
-| Called `Forward` again between `Loss` and `Backward` | The loss was computed for the previous input |
-| Called `Adam` or `LoadWeights` between `Loss` and `Backward` | The weights changed, so the loss no longer matches them |
-
-### Typical mistakes
-
-| Symptom / assumption | Fix |
-|----------------------|-----|
-| Throw on `Forward` | Span length must equal `core->N()`; pack first |
-| Construct throws on dim | Valid range is [4, 24] |
-| Construct throws on z_max | 0 means "use dim"; any other value must be ≥ 2 |
-| Construct throws on a Training knob | `lr` finite > 0, `lr_min_frac` in [0, 1], `lr_decay_epochs` ≥ 0, betas in [0, 1), `eps` finite > 0 |
-| Loss looks huge | It is 0.5 × **sum** of squared error over the target width, not a mean |
-| Throw on `Backward` | The calls are out of order; see [Call order](#call-order) |
-| Loss never falls | Check the cycle order, and that `ZeroGrad` runs per batch, not per epoch |
-| Learning rate never decays | Call `SetEpoch(epoch, num_epochs)` each epoch; `lr_min_frac = 1` also means constant |
-| Second run behaves oddly | `Reset()` the Training; Adam moments and step count persist otherwise |
-| `RestoreBest` did nothing | `restore_best` must be true in the config, and `Observe` must have seen a finite metric |
-| `Observe` never snapshots | It wants **lower is better**: give it a loss or error rate, not an accuracy |
-| Weights load rejected | `LoadWeights` requires the exact current weight count: same dim, z_max, and gather_span |
-
 ## Model persistence
 
 The library does not read or write files. Saving and loading a model is
@@ -524,70 +427,6 @@ This writes the raw bytes of the struct and the floats, so the file is
 only readable by a program built the same way. A real format would
 write each field explicitly.
 
-Things to know:
-
-- **The config must match.** `dim`, `z_max` and `gather_span` set how
-  many weights there are. `LoadWeights` throws if the count is wrong.
-- **The seed does not matter on load.** It only sets the initial
-  weights, which `LoadWeights` replaces.
-- **The reloaded network gives the same output.** On the same build,
-  `Forward` reproduces the original bit for bit.
-- **Training state is not part of the model.** The Adam moments, step
-  count and best snapshot live in `Training` and cannot be saved. To
-  keep training a loaded model, construct a new `Training`; Adam starts
-  from scratch.
-
-### The Raman examples' file format
-
-The Raman examples carry a ready-made recipe: a small header plus the
-weights, with a config check on load
-([BaselineExtractor](../examples/RamanBaseline/BaselineExtractor.cpp)).
-
-- The magic is `LCN3`. Its header also records the example's bin
-  placement.
-- A file with any other magic is refused.
-
-The Python package pickles the same weights with its constructor
-arguments; see [Python_SDK.md](Python_SDK.md#model-persistence).
-
-## Limitations
-
-**Threads**
-
-- One `Core` + `Training` pair is **not thread-safe**: do not call it
-  from two threads at once.
-- Separate pairs on separate threads are independent.
-- The library itself is single-threaded. Parallelism is the caller's
-  job; see [Data-parallel training](#data-parallel-training).
-
-**Lifetime and ownership**
-
-- The Core must **outlive** the Training, which holds a reference to it.
-- Neither class can be copied or moved. `Core::Create` returns a
-  `unique_ptr`; heap-allocate the `Training` too if it must change
-  hands.
-
-**Cost per sample**
-
-- `Forward` is `z_max × N × dim × gather_span` multiply-adds, plus one
-  tanh per vertex at every depth but the last.
-- `Backward` is roughly twice the forward.
-
-**Memory**
-
-- Weights: `N × dim × gather_span × z_max` floats.
-- History stack: `(z_max + gather_span) × N` floats.
-- `Training` adds up to four weight-sized buffers (the gradient, two
-  Adam moments, and the snapshot when `restore_best` is on), plus one
-  buffer the size of the history stack.
-- Example: the dim-12 Raman run has about 1.6 M weights, so roughly
-  30 MB in all.
-
-**Not included**
-
-- There is no built-in noise, augmentation, or packing helper. Add
-  those around the loop; `examples/common/` has optional recipes.
-
 ## Dependencies
 
 | Layer | What |
@@ -602,40 +441,15 @@ There are no third-party dependencies.
 
 | Symbol / term | Meaning |
 |---------------|---------|
-| Core | The network: owns the weights and runs Forward. |
-| Training | Friend class: Backward, Adam, cosine learning rate, restore-best. |
-| CoreConfig, TrainingConfig | The two structs of constructor settings. |
-| HypercubeLCNCore | The CMake target: `Core.cpp` and `Training.cpp` as a static library. |
-| HYPERCUBE_ARCH | CMake cache variable that sets the `-march` flag. |
+| Core, Training | The network (weights and forward pass), and its trainer (backward pass and Adam). |
 | dim | Hypercube dimension. Valid range [4, 24]. |
 | N | Vertex count, N = 2ᵈⁱᵐ. Field length. |
-| vertex, v | A cube address, an integer 0 .. N−1. Its neighbors are the dim addresses one bit-flip away. |
-| field | Length-N float vector on the cube, indexed by vertex (the host packs domain data). |
-| x | An input field. |
+| vertex | A cube address, an integer 0 .. N−1. Its neighbors are the dim addresses one bit-flip away. |
+| field | Length-N float vector on the cube, indexed by vertex. |
 | depth, z_max | One gather-and-write over all vertices; z_max of them per pass. Config 0 means use dim. |
 | gather_span | Lookback window width, 2…6: how many of the most recently written fields each depth reads. |
-| history stack | The buffer of fields a pass writes: leading zeros, the input, then one field per depth. |
-| axis | One of the dim bit positions of a vertex address. |
-| tap | One field in the lookback window. |
-| weights | All trainable weights: depth, axis, tap, vertex. Length N × dim × gather_span × z_max. |
-| seed | Seed for the initial weight draw. |
-| Xavier-style | Initial weights scaled so a sum of dim × gather_span products keeps about the size of its inputs: standard deviation 1 / √(dim × gather_span). |
-| host | Your code around the library. Host packing is how it places domain data on the N vertices. |
-| width | Length of one target, 1 .. N. |
-| masked loss | A target narrower than N constrains only vertices 0..width−1. |
-| free hidden vertices | The unconstrained rest of the cube — computation without loss. |
-| SSE | Sum of squared errors between output and target over the target's width. |
-| gradient | Derivative of the loss with respect to every weight, summed over the samples since `ZeroGrad`. |
-| batch | The samples whose gradients are summed before one Adam step. |
-| epoch | One pass over the sample set. |
-| Adam | The optimizer: each step is the gradient's running mean divided by its running magnitude, times lr. |
-| lr | Learning rate: the Adam step size. |
-| cosine schedule | lr falls along a half cosine from `lr` to `lr × lr_min_frac` over the horizon. |
-| horizon | Number of epochs the cosine schedule spans: `lr_decay_epochs`, or `num_epochs` when that is 0. |
+| axis, tap | A bit position of a vertex address, and one field in the lookback window. Each weight belongs to one (depth, axis, tap, vertex). |
+| free hidden vertices | With a target shorter than N: the vertices the loss ignores. |
 | restore-best | Keep a copy of the weights from the epoch with the lowest observed metric and write it back at the end. |
-| snapshot | That copy of the weights. |
 | striped target | A class target on all N vertices: vertex v belongs to class v % num_classes; +1 on the correct class's vertices, −1 on the others. |
 | masked target | A class target on the first num_classes vertices only: +1 at the label, −1 elsewhere. |
-| num_classes, label | The number of classes, and the correct class of one sample. |
-| master, worker | In data-parallel training: the pair that owns the Adam step, and the pairs that compute per-thread gradients. |
-| LCN3 | Magic string of the Raman examples' weight-file format. |
