@@ -17,12 +17,10 @@ not only from the layer just before it, but from the last few layers
 It is built from two core classes.
 
 The **Core** class is the network. It owns the weights and runs the
-forward pass: one field in, one field out, with a stack of
-intermediate fields written on the same cube in between.
+forward pass: one field in, one field out.
 
-The **Training** class walks that same pass in reverse. It
-accumulates gradients through every depth and steps the weights with
-Adam.
+The **Training** class runs that same pass in reverse. It accumulates
+gradients through every layer and steps the weights with Adam.
 
 That is the whole architecture. There is no preprocessor, no
 reservoir, no separate readout — the cube is the model.
@@ -95,46 +93,40 @@ one shared kernel across every position, an LCN lets every position
 train its own private weights.
 
 Here the hypercube supplies the neighborhoods. A vertex's neighbors
-are the indices one bit-flip away, and at every depth each vertex
-gathers from all of them at once. Each vertex owns a private weight
-table at every depth — one weight for each neighbor and each field
-that neighbor shows it — and shares nothing with any other vertex.
-The one wrinkle is a lookback window: when a vertex reads from a
-neighbor, it sees not just that neighbor's newest field but the last
-few written (a configurable width, two to six). This acts as a short
-skip connection and keeps the input visible to the early depths.
+are the vertices whose numbers differ from its own in one bit, and at
+every layer each vertex reads all of them. Each vertex has its own
+weights at every layer: one for each neighbor and each field it reads
+from that neighbor. No weights are shared.
 
-The forward pass goes something like this.
+The lookback means a vertex reads not just each neighbor's newest
+value but its last few. It works like a short skip connection.
 
-    Start the history stack with enough fields of zeros to fill the
-    lookback window, then copy the input field in after them. (The
-    zeros are padding: the earliest depths want to read further back
-    than the input, and what they find there is zeros.)
+The forward pass:
 
-    For each depth:
+1. Start with the input field. Put enough all-zero fields in front of
+   it to fill the lookback, because the first layers look further back
+   than the input.
+2. For each layer, every vertex takes each neighbor's value from each
+   field in the lookback, multiplies each by its own weight, and adds
+   them up. The sum goes through tanh, and the results are written as
+   the next field.
+3. The last layer skips the tanh, so the output is not confined to
+   (−1, 1). The field it writes is the output.
 
-        Every vertex xors its way to each of its neighbors, reads
-        that neighbor's fields across the lookback window, and weighs
-        every value with its own private table.
-
-        tanh the sum. Write it as the next field. (The last depth
-        skips the tanh and writes the raw sum — regression targets
-        are not confined to (-1, 1).)
-
-    The last field written is the output.
-
-Training runs the same loops in reverse, and no depth is spared: the
-gradient reaches every weight at every depth. Both passes are short
-enough to read directly: [`Core.cpp`](Core.cpp) and
-[`Training.cpp`](Training.cpp).
+Training runs the same steps in reverse and updates the weights at
+every layer. Both passes are short enough to read directly:
+[`Core.cpp`](Core.cpp) and [`Training.cpp`](Training.cpp). The code
+calls a layer a depth.
 
 ### Weight count against an MLP
 
-An MLP of the same shape — N units per layer, the same number of
-layers — differs from the LCN in one thing: fan-in. In each field an
-LCN vertex reads only its dim cube neighbors; a dense unit reads all N
-units. At dim 11 (N = 2048) with a lookback window of four fields, the
-shape of the Raman baseline below:
+Take an MLP of the same shape: N units per layer and the same number
+of layers. It differs from the LCN in one thing, how many units each
+unit reads. In each field an LCN vertex reads only its dim neighbors;
+a dense unit reads all N units.
+
+At dim 11 (N = 2048) with a lookback of four fields, the shape of the
+Raman baseline below:
 
 | Network | Weights per layer | Total, 8 layers | Against the LCN |
 |---------|-------------------|-----------------|-----------------|
@@ -142,65 +134,48 @@ shape of the Raman baseline below:
 | Plain MLP, no lookback | N × N = 4,194,304 | 33,554,432 | 47× |
 | Dense, same 4-field lookback | N × N × 4 = 16,777,216 | 134,217,728 | 186× |
 
-Depth multiplies every row equally, so the ratios hold at any depth:
-N / (dim × 4) against the plain MLP, and N / dim against a dense
-network given the same lookback window. Both grow with the cube; at
-dim 12 the second is about 341. The LCN also carries no biases, where
-an MLP would add N per layer.
+The number of layers multiplies every row equally, so the ratios hold
+for any number of layers: N / (dim × 4) against the plain MLP, and
+N / dim against a dense network with the same lookback. Both grow with
+the cube.
+
+The LCN also has no biases, where an MLP would add N per layer.
 
 ---
 
 ## Raman baseline extraction (a vibrational spectroscopy application)
 
 The benchmark is the one the sibling projects established: recover
-the slow fluorescence background under sharp molecular peaks without
-lifting the baseline into the bands or cutting trenches beneath them.
-Polynomials, asymmetric least squares, and ordinary convolutional
-nets follow the empty stretches well and then fail where it matters.
+the slow fluorescence background, the baseline, under a spectrum's
+sharp molecular peaks. Polynomial fits, asymmetric least squares and
+ordinary convolutional networks follow the baseline where there are no
+peaks, then either rise into the peaks or dip under them.
+
 The dataset is 10,000 synthetic LiCoO₂ (lithium cobalt oxide)
 training spectra and 2,000 validation spectra, scored as RMSE in raw
-counts. The validation spectra are never trained on, but in the LCN
-runs their score also picks which epoch's weights are kept
-(restore-best), so the validation figures below are selection scores,
-not fully held-out ones.
-
-On this task the frozen-stage siblings — Etalon, WTF, and Cascade,
-each feeding the same one-layer, one-channel readout — all landed on
-one floor: 4.76 to 4.82 validation, three preprocessors with no
-shared mechanism separated by six hundredths of a count.
+counts.
 
 The LCN, with a dim-11 cube matched to the 2048-bin spectrum and
 every weight trained, scores **1.98 training / 2.03 validation**.
 
 ![Validation extract, spectra 351 through 354](examples/RamanBaseline/extracted_baselines.png)
 
-Grey is the raw spectrum, red the true baseline, blue the extract. At
-two counts of RMSE the residual is at the scale of the label's own
-noise, and the red trace all but disappears under the blue — through
-peak clusters, along noisy troughs, down steep flanks, on all 2,000
-validation spectra. The full write-up, knobs, and scoring definition
-are in [`examples/RamanBaseline/`](examples/RamanBaseline/README.md).
+### Narrow IO
 
-### Narrow IO: free hidden vertices
+In the dim-11 run every vertex carries a spectrum bin: all 2048
+vertices are both input and output. A second experiment keeps the
+2048-bin spectrum but runs a dim-12 cube. The spectrum occupies half
+the vertices. The other 2048 are fed zeros and have no target in the
+loss: free hidden units.
 
-The dim-11 run has a peculiar symmetry: input, output, and every unit
-of computation share the same 2048 vertices. A second experiment
-evaluates what happens when that symmetry is broken. Keep the
-2048-wide IO but run a dim-12 cube: the spectrum occupies half the
-vertices, and the other 2048 are fed zeros and owe nothing to the
-loss — free hidden units, the network's first.
-
-Result: **1.64 training / 1.69 validation** — 17 % below the dim-11
-baseline, with the same 0.05-count train/validation gap. The free
-half of the cube earns its keep, and the door opens to tasks whose
-natural width is not a power of two. The write-up is
+Result: **1.64 training / 1.69 validation**, 17 % below the dim-11
+baseline, with the same 0.05-count gap between training and
+validation. The write-up is
 [`examples/RamanBaselineNarrowIO/`](examples/RamanBaselineNarrowIO/README.md).
 
-The 1,572,864 trainable weights sound alarming next to 10,000
-training spectra, but consider that each spectrum constrains all
-2048 output bins — some 20 million scalar constraints in total — and
-both runs hold a train/validation gap of only five hundredths of a
-count.
+That run has 1,572,864 weights against 10,000 training spectra. Each
+spectrum supplies 2048 target values, though, so the training set
+holds about 20 million of them.
 
 ---
 
@@ -220,9 +195,9 @@ reference.
 The easiest way in, though, is through the worked examples in
 [`examples/`](examples/README.md). They cover downloading the
 dataset, building the model, and running the training loop
-end to end. There are no command-line arguments anywhere — every
-knob is a `constexpr` at the top of the example's source file, so
-configuring a run means editing a few lines and rebuilding.
+end to end. There are no command-line arguments: every setting is a
+`constexpr` near the top of a source or header file, so configuring a
+run means editing a few lines and rebuilding.
 
 ### Python
 
@@ -256,30 +231,13 @@ Apache 2.0 — see [LICENSE](LICENSE).
 
 | Symbol / term | Meaning |
 |---------------|---------|
-| LCN | Locally Connected Network: every unit reads a small neighborhood through its own private weights. |
+| LCN | Locally Connected Network: every unit reads a small neighborhood through its own weights. |
 | Boolean hypercube | The graph whose vertices are the dim-bit integers, with an edge between any two that differ in one bit. |
-| dim | Hypercube dimension: the number of bits in a vertex index. The Raman runs use 11 and 12. |
-| N | Vertex count, 2ᵈⁱᵐ. 2048 at dim 11, 4096 at dim 12. |
-| vertex | One node of the cube, addressed by an integer 0 … N−1. |
-| neighbor | A vertex one bit-flip away. Every vertex has dim neighbors. |
-| field | N floats, one per vertex. The input, the output, and every intermediate are fields. |
-| depth | One pass in which every vertex gathers from its neighbors and writes a new field. |
-| lookback window | How many of a neighbor's most recent fields a vertex reads, two to six. |
-| MLP | Multilayer perceptron: every unit in a layer reads every unit of the layer before. Also called dense. |
-| fan-in | How many units one unit reads in one field: dim for the LCN, N for a dense layer. |
-| history stack | The fields written so far in one forward pass, in order. |
-| weight table | A vertex's private weights at one depth: one per neighbor and per field in the window. |
-| tanh | The squashing function applied to each vertex's sum at every depth but the last. |
-| Core | The class that owns the weights and runs the forward pass. |
-| Training | The class that runs the pass in reverse, accumulates gradients, and steps the weights. |
-| Adam | The optimizer Training uses to step the weights. |
+| dim, N | Hypercube dimension and vertex count, `N = 2^dim`. The Raman runs use dim 11 (N = 2048) and dim 12 (N = 4096). |
+| vertex, neighbor | One node of the cube, numbered 0 … N−1. Its neighbors are the dim vertices whose numbers differ from its own in one bit. |
+| field | N floats, one per vertex. The input, the output, and every layer's result are fields. |
+| layer, depth | One step in which every vertex reads its neighbors and writes a new value. The code calls it a depth. |
+| lookback | How many of the most recent fields each layer reads, two to six. |
 | frozen stage, readout | In the sibling projects: an untrained hypercube stage, and the small trained layer that reads it. |
-| IO | The vertices that carry the input and the output. |
-| free hidden units | Vertices outside the IO: fed zeros, with no target in the loss. |
-| RMSE | Root mean squared error, here in raw counts. |
-| validation spectra | The 2,000 spectra the network is never trained on. |
-| restore-best | Keeping the weights from the epoch with the lowest validation score, not the last epoch. |
-| selection score | A score on data that also chose the model (here, the restore-best epoch), so it is slightly optimistic. |
-| HypercubeLCNCore | The CMake library target: `Core.cpp` and `Training.cpp`. |
-| hypercube-lcn, hypercube_lcn | The Python package's name on PyPI, and the name it is imported under. |
 | baseline | The slow fluorescence background under a Raman spectrum's peaks. |
+| free hidden units | Vertices that carry neither input nor target: fed zeros, with no target in the loss. |

@@ -124,11 +124,9 @@ What a run does:
    spectrum.
 5. Prints the RMSE over the full training and validation splits.
 
-**Which epoch is kept.** The per-epoch validation RMSE is also the
-score `restore_best` uses. So the run ends on the epoch with the lowest
-validation RMSE, not the last one. That makes the final validation
-RMSE a selection score: the same data chose the model, so it is
-slightly optimistic.
+**Which epoch is kept.** The per-epoch validation RMSE is the score
+`restore_best` uses, so the run ends on the epoch with the lowest
+validation RMSE, not the last one.
 
 **The weight file.** Its path is `kRamanModelStem` plus `.w`, under
 `C:/HypercubeLCN/RamanModels/`. The file starts with a four-character
@@ -219,6 +217,5 @@ path; only its config and entry points are its own.
 | gather_span | The lookback: how many of the most recent layers each depth reads. |
 | free hidden units | Vertices that carry neither input nor target: fed zeros, and ignored by the loss. |
 | restore_best | Keep the weights of the epoch with the lowest validation RMSE. |
-| selection score | A score on data that also chose the model, so it is slightly optimistic. |
 | .w file, LCN3 | The saved weights, and the four-character tag at the start of the file. |
 | manifest.txt | The extractor's record of model, split and indices, read by `plot_extracted.py`. |

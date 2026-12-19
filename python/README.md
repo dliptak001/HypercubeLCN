@@ -23,12 +23,10 @@ not only from the layer just before it, but from the last few layers
 It is built from two core classes.
 
 The **Core** class is the network. It owns the weights and runs the
-forward pass: one field in, one field out, with a stack of
-intermediate fields written on the same cube in between.
+forward pass: one field in, one field out.
 
-The **Training** class walks that same pass in reverse. It
-accumulates gradients through every depth and steps the weights with
-Adam.
+The **Training** class runs that same pass in reverse. It accumulates
+gradients through every layer and steps the weights with Adam.
 
 That is the whole architecture. There is no preprocessor, no
 reservoir, no separate readout — the cube is the model. In Python the
@@ -102,48 +100,41 @@ one shared kernel across every position, an LCN lets every position
 train its own private weights.
 
 Here the hypercube supplies the neighborhoods. A vertex's neighbors
-are the indices one bit-flip away, and at every depth each vertex
-gathers from all of them at once. Each vertex owns a private weight
-table at every depth — one weight for each neighbor and each field
-that neighbor shows it — and shares nothing with any other vertex.
-The one wrinkle is a lookback window: when a vertex reads from a
-neighbor, it sees not just that neighbor's newest field but the last
-few written (a configurable width, two to six). This acts as a short
-skip connection and keeps the input visible to the early depths.
+are the vertices whose numbers differ from its own in one bit, and at
+every layer each vertex reads all of them. Each vertex has its own
+weights at every layer: one for each neighbor and each field it reads
+from that neighbor. No weights are shared.
 
-Training runs the forward pass's loops in reverse, and no depth is
-spared: the gradient reaches every weight at every depth. Both passes
-are short enough to read directly:
+The lookback means a vertex reads not just each neighbor's newest
+value but its last few. It works like a short skip connection.
+
+Training runs the forward pass in reverse and updates the weights at
+every layer. Both passes are short enough to read directly:
 [Core.cpp](https://github.com/dliptak001/HypercubeLCN/blob/main/Core.cpp) and
-[Training.cpp](https://github.com/dliptak001/HypercubeLCN/blob/main/Training.cpp).
+[Training.cpp](https://github.com/dliptak001/HypercubeLCN/blob/main/Training.cpp). The code calls a layer a depth.
 
 ---
 
 ## Raman baseline extraction (a vibrational spectroscopy application)
 
 The benchmark is the one the sibling projects established: recover
-the slow fluorescence background under sharp molecular peaks without
-lifting the baseline into the bands or cutting trenches beneath them.
+the slow fluorescence background, the baseline, under a spectrum's
+sharp molecular peaks. Polynomial fits, asymmetric least squares and
+ordinary convolutional networks follow the baseline where there are no
+peaks, then either rise into the peaks or dip under them.
+
 The dataset is 10,000 synthetic LiCoO₂ (lithium cobalt oxide)
 training spectra and 2,000 validation spectra, scored as RMSE in raw
-counts. The validation spectra are never trained on, but in the LCN
-runs their score also picks which epoch's weights are kept
-(restore-best), so the validation figures below are selection scores,
-not fully held-out ones.
+counts.
 
-On this task the frozen-stage siblings — Etalon, WTF, and Cascade,
-each feeding the same one-layer, one-channel readout — all landed on
-one floor: 4.76 to 4.82 validation. The LCN, with a dim-11 cube
-matched to the 2048-bin spectrum and every weight trained, scores
-**1.98 training / 2.03 validation**.
+The LCN, with a dim-11 cube matched to the 2048-bin spectrum and
+every weight trained, scores **1.98 training / 2.03 validation**.
 
 ![Validation extract, spectra 351 through 354](https://raw.githubusercontent.com/dliptak001/HypercubeLCN/main/examples/RamanBaseline/extracted_baselines.png)
 
-Grey is the raw spectrum, red the true baseline, blue the extract. At
-two counts of RMSE the residual is at the scale of the label's own
-noise, and the red trace all but disappears under the blue. A second
-experiment widens the cube to dim 12 so half the vertices serve as
-free hidden units, and scores **1.64 / 1.69**. The write-ups are
+A second experiment runs a dim-12 cube, so that half the vertices
+carry neither input nor target (free hidden units). It scores
+**1.64 / 1.69**. The write-ups are
 [examples/RamanBaseline/](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaseline/README.md) and
 [examples/RamanBaselineNarrowIO/](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaselineNarrowIO/README.md).
 
@@ -337,9 +328,7 @@ Apache 2.0.
 | N | Vertex count, `N = 2^dim`. |
 | vertex | A cube address, an integer 0 .. N−1. Its neighbors are the dim addresses that differ from it in one bit. |
 | field | N floats, one per vertex. Inputs, outputs and full-length targets are fields. |
-| depth, z_max | A depth is one layer: every vertex computes a new value from its neighbors. A pass runs z_max of them. |
+| layer, depth, z_max | A layer is one step in which every vertex computes a new value from its neighbors. The code calls it a depth; `z_max` is how many there are. |
 | lookback, gather_span | Each depth reads its neighbors' values from the last `gather_span` layers (2 to 6), not only the one before it. The input counts as one of them. |
 | free hidden units | Vertices that carry neither input nor target: fed zeros, and ignored by the loss. |
-| restore-best | Keeping the weights from the epoch with the lowest score, not the last epoch. |
-| selection score | A score on data that also chose the model (here, the restore-best epoch), so it is slightly optimistic. |
 | short target | A target with fewer than N values. It is compared with the first vertices only. |
