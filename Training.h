@@ -167,7 +167,9 @@ private:
     TrainingConfig cfg_;
     float lr_;                    // current rate, set by SetEpoch
     std::vector<float> dw_;       // gradient w.r.t. w_, summed over the batch
-    std::vector<float> ds_;       // gradient w.r.t. each history slot; same shape as Core::s_
+    // Gradient w.r.t. each history slot; same shape as Core::s_. Only the
+    // slots a depth wrote are filled: the input and padding slots stay zero.
+    std::vector<float> ds_;
     std::vector<float> m_;        // Adam first moment, one per weight
     std::vector<float> v_;        // Adam second moment, one per weight
     std::vector<float> best_w_;   // best-weights snapshot; empty if none

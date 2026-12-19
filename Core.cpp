@@ -87,10 +87,13 @@ void Core::Forward(const float* input_field)
     {
         float* out = s + (z + span) * n;
         std::fill(out, out + n, 0.f);
+        // Slots below span-1 are the zero padding, so the taps that read
+        // them add nothing: start at the first tap that reads real data.
+        const size_t k0 = (z + 1 < span) ? span - 1 - z : 0;
         for (size_t axis = 0; axis < dim; ++axis)
         {
             const size_t mask = size_t{1} << axis;
-            for (size_t k = 0; k < span; ++k)
+            for (size_t k = k0; k < span; ++k)
             {
                 const float* src = s + (z + k) * n;
                 const float* wv = w + TapOffset(z, axis, k);

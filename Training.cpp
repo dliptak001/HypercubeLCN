@@ -122,17 +122,27 @@ void Training::Backward()
                 inc[v] *= (1.f - y[v] * y[v]);
         }
 
+        // Tap k read slot z+k. Slots below span-1 are the zero padding:
+        // the taps that read them have a zero dw, so skip them, as
+        // Forward does.
+        const size_t k0 = (z + 1 < span) ? span - 1 - z : 0;
         for (size_t axis = 0; axis < dim; ++axis)
         {
             const size_t mask = size_t{1} << axis;
-            for (size_t k = 0; k < span; ++k)
+            for (size_t k = k0; k < span; ++k)
             {
                 const float* src = s + (z + k) * n;
-                const float* wv = w + core_.TapOffset(z, axis, k);
                 float* dwv = dw + core_.TapOffset(z, axis, k);
+                // Slot span-1 is the input. No depth wrote it, so nothing
+                // reads its ds: only the weight gradient is needed.
+                if (z + k < span)
+                {
+                    for (size_t v = 0; v < n; ++v)
+                        dwv[v] += inc[v] * src[v ^ mask];
+                    continue;
+                }
+                const float* wv = w + core_.TapOffset(z, axis, k);
                 float* dsrc = ds + (z + k) * n;
-                // tap k read slot z+k; prefix taps see zeros, so their dw
-                // stays zero and their ds spills into slots nothing reads
                 for (size_t v = 0; v < n; ++v)
                 {
                     const float in = inc[v];
