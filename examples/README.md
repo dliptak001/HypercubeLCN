@@ -52,7 +52,7 @@ vertices. The other 2048 are free hidden units: their input is zero,
 and the loss ignores their output.
 
 It scores 1.600 validation RMSE against the baseline's 1.887, and
-trains in 3 min 17 s against 1 min 12 s.
+trains in 3 min 2 s against 1 min 4 s.
 
 The write-up and results are in
 [RamanBaselineNarrowIO/README.md](RamanBaselineNarrowIO/README.md).

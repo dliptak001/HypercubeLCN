@@ -59,7 +59,7 @@ of [lcn_mnist.cpp](lcn_mnist.cpp):
 | `MakeCoreConfig()` | The network: dim, `z_max`, `gather_span`, seed |
 | `MakeTrainConfig()` | The learning rate and its decay, and `restore_best` |
 | `kEpochs`, `kBatch` | Epoch count and batch size |
-| `kThreads` | Training threads, 4 by default. 0 means half the logical CPUs. More were slower: a run on 8 threads took 13 % longer than on 4 |
+| `kThreads` | Training threads, 4 by default. 0 means half the logical CPUs. More were slower: a run on 8 threads took 13 % longer than on 4. On Windows, on a processor with fast and slow cores, each thread is pinned to a fast core of its own |
 | `kAugEnabled`, `kAug…` | Augmentation on or off, and its ranges |
 | `kTrainSamples`, `kTestSamples` | How many images to load. 0 means the whole file |
 | `kTestNoiseSweep` | When true, the trained network is also scored on test images with added noise, at a range of noise levels |

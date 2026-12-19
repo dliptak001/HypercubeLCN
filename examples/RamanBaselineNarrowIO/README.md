@@ -10,7 +10,7 @@ cube. The question is whether those extra vertices train, and whether
 they help.
 
 They do: validation RMSE falls from 1.887 to 1.600, a 15 % improvement.
-Training takes 3 min 17 s.
+Training takes 3 min 2 s.
 
 ## How the example works
 
@@ -43,8 +43,8 @@ spectra. Scores are RMSE in raw counts.
 
 | Cube | Vertices carrying the spectrum | Training | Validation | Training time |
 |------|--------------------------------|---------:|-----------:|--------------:|
-| dim 11, N = 2048 | all 2048 | 1.839 | 1.887 | 1 min 12 s |
-| **dim 12, N = 4096** | **2048 of 4096** | **1.557** | **1.600** | **3 min 17 s** |
+| dim 11, N = 2048 | all 2048 | 1.839 | 1.887 | 1 min 4 s |
+| **dim 12, N = 4096** | **2048 of 4096** | **1.557** | **1.600** | **3 min 2 s** |
 
 The times are for all 100 epochs on
 four threads of a laptop processor (Intel Core i9-13900HX),
