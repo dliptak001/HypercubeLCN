@@ -33,17 +33,13 @@ programs and their settings are described in
 
 ## Results
 
-The table is from a run made before two changes: the weight layout
-changed in version 1.2.0, and the Gray-code placement was added (that
-run put bin i on vertex i). A run today gives different numbers.
-
 The dataset is LCOHard: 10,000 training spectra and 2,000 validation
 spectra. Scores are RMSE in raw counts.
 
 | Split | RMSE |
 |-------|-----:|
-| Training | 1.978 |
-| Validation | 2.028 |
+| Training | 1.839 |
+| Validation | 1.887 |
 
 Validation sits only 0.05 counts above training, with 720,896 weights
 trained on 10,000 spectra. Each spectrum supplies 2048 target values,
@@ -62,7 +58,7 @@ channel. Their scores are from the
 | HypercubeEtalon | readout only | 4.705 | 4.767 |
 | HypercubeCascade | readout only | 4.779 | 4.819 |
 | HypercubeWTF | readout only | 4.714 | 4.756 |
-| **HypercubeLCN** | **everything** | **1.978** | **2.028** |
+| **HypercubeLCN** | **everything** | **1.839** | **1.887** |
 
 The three fixed-preprocessor projects are within 0.06 counts of one
 another, near 4.8. Training every weight brings the score to well
@@ -72,9 +68,10 @@ It costs more to train: this run backpropagated through eight layers
 for 100 epochs, where the siblings fit one small readout.
 
 A dim-12 cube does better still. It has 4096 vertices: the spectrum
-uses 2048 of them, and the other 2048 get no input and no target. It
-reaches **1.688** validation. That experiment is
-[RamanBaselineNarrowIO](../RamanBaselineNarrowIO/README.md).
+uses 2048 of them, and the other 2048 get no input and no target. In
+a run made before the Gray-code placement was added, it reached
+**1.688** validation against 2.028 for the dim-11 cube. That
+experiment is [RamanBaselineNarrowIO](../RamanBaselineNarrowIO/README.md).
 
 ## The extracts
 
@@ -90,7 +87,7 @@ All of these are set in [BaselineExtractor.h](BaselineExtractor.h):
 | Setting | Value |
 |---------|-------|
 | Cube | dim 11, N = 2048 |
-| Placement | Gray code (`AxisGray`). The recorded run predates it and put bin i on vertex i. |
+| Placement | Gray code (`AxisGray`) |
 | Network | 8 layers (`z_max`), `gather_span` 4, seed 934791766227647176 |
 | Weights | 720,896 (N × dim × gather_span × z_max) |
 | Training | 100 epochs, batch 48, Adam (β1 0.9, β2 0.999, ε 1e-8) |

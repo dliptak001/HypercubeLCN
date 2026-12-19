@@ -156,7 +156,7 @@ training spectra and 2,000 validation spectra, scored as RMSE in raw
 counts.
 
 The LCN, with a dim-11 cube matched to the 2048-bin spectrum and
-every weight trained, scores **1.98 training / 2.03 validation**.
+every weight trained, scores **1.84 training / 1.89 validation**.
 
 ![Validation extract, spectra 351 through 354](examples/RamanBaseline/extracted_baselines.png)
 
@@ -168,9 +168,9 @@ vertices are both input and output. A second experiment keeps the
 the vertices. The other 2048 are fed zeros and have no target in the
 loss: free hidden units.
 
-Result: **1.64 training / 1.69 validation**, 17 % below the dim-11
-baseline, with the same 0.05-count gap between training and
-validation. The write-up is
+Result, from a run made before the Gray-code placement was added:
+**1.64 training / 1.69 validation**, 17 % below the 2.03 that the
+dim-11 cube scored in the same round of runs. The write-up is
 [`examples/RamanBaselineNarrowIO/`](examples/RamanBaselineNarrowIO/README.md).
 
 That run has 1,572,864 weights against 10,000 training spectra. Each
