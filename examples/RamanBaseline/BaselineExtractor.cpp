@@ -119,30 +119,19 @@ void BaselineExtractor::Train(const RamanSplit& split, EpochTick tick)
     std::mt19937_64 rng(kShuffleSeed);
 
     // Data-parallel workers: a private Core + Training each (the worker
-    // Adam moments are never stepped), plus per-thread IO buffers.
-    struct Worker
-    {
-        std::unique_ptr<Core> core;
-        std::unique_ptr<Training> train;
-        std::vector<float> grid; // bin order, N wide; tail past kN stays zero
-        std::vector<float> x;    // input, vertex order
-        std::vector<float> y;    // label, vertex order
-        float loss_sum = 0.f;
-    };
-    lcn_ex::WorkerPool pool(kThreads);
-    std::vector<Worker> workers;
-    workers.reserve(pool.Size());
-    for (size_t i = 0; i < pool.Size(); ++i)
-    {
-        Worker wk;
-        wk.core = Core::Create(core_cfg_);
+    // Adam moments are never stepped), plus per-thread IO buffers. The
+    // Trainings are new for every Train call and released at its end.
+    EnsureWorkers();
+    lcn_ex::WorkerPool& pool = *pool_;
+    std::vector<Worker>& workers = workers_;
+    for (Worker& wk : workers)
         wk.train = std::make_unique<Training>(*wk.core, train_cfg_);
-        wk.grid.assign(core_->N(), 0.f);
-        wk.x.assign(core_->N(), 0.f);
-        wk.y.assign(core_->N(), 0.f);
-        workers.push_back(std::move(wk));
-    }
     const size_t nw = workers.size();
+    // The worker gradients, in worker order, for the merge.
+    std::vector<std::span<const float>> grads;
+    grads.reserve(nw);
+    for (const Worker& wk : workers)
+        grads.emplace_back(wk.train->Grad());
 
     for (int epoch = 0; epoch < kEpochs; ++epoch)
     {
@@ -178,16 +167,15 @@ void BaselineExtractor::Train(const RamanSplit& split, EpochTick tick)
                     wk.train->Backward();
                 }
             });
-            // Master: merge in fixed worker order (deterministic for a
-            // given kThreads) and take the one Adam step.
-            train_->ZeroGrad();
+            // Merge and step, also on the pool: each worker takes a
+            // share of the weights, adds up the worker gradients for it
+            // in fixed worker order (deterministic for a given kThreads)
+            // and takes the Adam step.
+            train_->BeginStep();
+            pool.Run([&](size_t wi) { train_->StepPart(grads, wi, nw); });
             float batch_loss = 0.f;
             for (const Worker& wk : workers)
-            {
-                train_->AccumulateGrad(wk.train->Grad());
                 batch_loss += wk.loss_sum;
-            }
-            train_->Adam();
             loss_sum += batch_loss;
             nseen += n;
         }
@@ -198,6 +186,59 @@ void BaselineExtractor::Train(const RamanSplit& split, EpochTick tick)
         train_->Observe(metric, epoch);
     }
     train_->RestoreBest();
+    for (Worker& wk : workers)
+        wk.train.reset();
+}
+
+void BaselineExtractor::EnsureWorkers()
+{
+    if (pool_)
+        return;
+    auto pool = std::make_unique<lcn_ex::WorkerPool>(kThreads);
+    std::vector<Worker> workers;
+    workers.reserve(pool->Size());
+    for (size_t i = 0; i < pool->Size(); ++i)
+    {
+        Worker wk;
+        wk.core = Core::Create(core_cfg_);
+        wk.grid.assign(core_->N(), 0.f);
+        wk.x.assign(core_->N(), 0.f);
+        wk.y.assign(core_->N(), 0.f);
+        wk.back.assign(core_->N(), 0.f);
+        wk.pred.assign(kN, 0.f);
+        workers.push_back(std::move(wk));
+    }
+    workers_ = std::move(workers);
+    pool_ = std::move(pool);
+}
+
+void BaselineExtractor::PredictEach(
+    const RamanSplit& split,
+    const std::function<void(size_t, std::span<const float>)>& sink)
+{
+    if (split.spectra.size() != split.count * kN)
+    {
+        throw std::invalid_argument(
+            "BaselineExtractor::PredictEach: count does not match buffer size");
+    }
+    EnsureWorkers();
+    const size_t nw = workers_.size();
+    pool_->Run([&](size_t wi) {
+        Worker& wk = workers_[wi];
+        wk.core->LoadWeights(core_->Weights());
+        for (size_t i = wi; i < split.count; i += nw)
+        {
+            // The same steps as Predict, on this thread's Core.
+            const auto spectrum = split.Spectrum(i);
+            const auto nrm = RamanNorm::FromSpectrum(spectrum);
+            nrm.Apply(spectrum, std::span(wk.grid).first(kN));
+            embedding_.Transform(wk.grid, wk.x);
+            wk.core->Forward(wk.x.data());
+            embedding_.InverseTransform(wk.core->Output(), wk.back);
+            nrm.Invert(std::span<const float>(wk.back).first(kN), wk.pred);
+            sink(i, wk.pred);
+        }
+    });
 }
 
 void BaselineExtractor::Predict(std::span<const float> spectrum,

@@ -209,11 +209,60 @@ void Training::RestoreBest()
 
 void Training::Adam()
 {
+    BeginStep();
+    AdamRange(0, dw_.size());
+}
+
+void Training::BeginStep()
+{
     // stepping the weights makes the activations in s_ stale relative to
     // them; force a fresh Forward + Loss before the next Backward
     ++core_.forward_serial_;
     loss_serial_ = kNoLoss;
     ++t_;
+}
+
+void Training::StepPart(std::span<const std::span<const float>> grads,
+                        size_t part, size_t parts)
+{
+    if (part >= parts)
+        throw std::invalid_argument("Training::StepPart part must be below parts");
+    if (t_ == 0)
+        throw std::invalid_argument("Training::StepPart needs BeginStep first");
+    for (const std::span<const float> g : grads)
+    {
+        if (g.size() != dw_.size())
+            throw std::invalid_argument(
+                "Training::StepPart gradient must be Grad().size() long");
+    }
+
+    // Work through the share in blocks small enough to stay in the
+    // core's cache across the passes below. A share is a whole number of
+    // blocks, so two parts never touch the same block.
+    constexpr size_t kBlock = 4096;
+    const size_t n = dw_.size();
+    const size_t blocks = (n + kBlock - 1) / kBlock;
+    const size_t first = part * blocks / parts;
+    const size_t last = (part + 1) * blocks / parts;
+    float* dw = dw_.data();
+    for (size_t blk = first; blk < last; ++blk)
+    {
+        const size_t lo = blk * kBlock;
+        const size_t hi = std::min(n, lo + kBlock);
+        for (size_t i = lo; i < hi; ++i)
+            dw[i] = 0.f;
+        for (const std::span<const float> g : grads)
+        {
+            const float* src = g.data();
+            for (size_t i = lo; i < hi; ++i)
+                dw[i] += src[i];
+        }
+        AdamRange(lo, hi);
+    }
+}
+
+void Training::AdamRange(size_t lo, size_t hi)
+{
     const float lr = lr_;
     const float b1 = cfg_.beta1;
     const float b2 = cfg_.beta2;
@@ -222,8 +271,7 @@ void Training::Adam()
     const float bc2 = 1.f - std::pow(b2, static_cast<float>(t_));
 
     float* w = core_.w_.data();
-    const size_t n = dw_.size();
-    for (size_t i = 0; i < n; ++i)
+    for (size_t i = lo; i < hi; ++i)
     {
         const float g = dw_[i];
         m_[i] = b1 * m_[i] + (1.f - b1) * g;

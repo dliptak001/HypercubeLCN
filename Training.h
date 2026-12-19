@@ -46,7 +46,8 @@ struct TrainingConfig
 /// private state (Training is a friend of Core). The Core must outlive
 /// the Training (bindings should pin the Core to the Training).
 ///
-/// One instance is not thread-safe for concurrent public calls.
+/// One instance is not thread-safe for concurrent public calls. The one
+/// exception is @ref StepPart: different parts may run at the same time.
 class Training
 {
 public:
@@ -119,6 +120,30 @@ public:
     /// (Core::LoadWeights and @ref RestoreBest invalidate the same way).
     void Adam();
 
+    /// @brief Start an Adam step that is taken in parts, so that several
+    /// threads can share it. Call once, then @ref StepPart for every
+    /// part. Invalidates any pending loss seed, as @ref Adam does.
+    void BeginStep();
+
+    /// @brief One part of the step that @ref BeginStep started: for a
+    /// share of the weights, set the gradient to the sum of @p grads and
+    /// take the Adam step. Replaces @ref ZeroGrad, an @ref AccumulateGrad
+    /// for each gradient and @ref Adam, with the same result.
+    ///
+    /// The weights are split into @p parts shares and this call handles
+    /// share @p part. Call it once for every part 0 .. parts-1. The
+    /// shares do not overlap, so different parts may run on different
+    /// threads at the same time. Gradients are added in the order
+    /// given, so the result does not depend on @p parts.
+    ///
+    /// Afterwards @ref Grad holds the summed gradient, as it does after
+    /// @ref AccumulateGrad.
+    /// @throws std::invalid_argument if @p part is not below @p parts, a
+    ///         gradient is not @ref Grad().size() long, or @ref BeginStep
+    ///         has never been called.
+    void StepPart(std::span<const std::span<const float>> grads,
+                  size_t part, size_t parts);
+
     /// @brief Set the learning rate for @p epoch from @ref CosineLR,
     /// running from @c lr down to @c lr * lr_min_frac. Call once at the
     /// start of each epoch.
@@ -163,6 +188,9 @@ public:
     [[nodiscard]] const TrainingConfig& Config() const { return cfg_; }
 
 private:
+    /// The Adam update for weights lo .. hi-1, at step count t_.
+    void AdamRange(size_t lo, size_t hi);
+
     Core& core_;
     TrainingConfig cfg_;
     float lr_;                    // current rate, set by SetEpoch

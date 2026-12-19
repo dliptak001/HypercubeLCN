@@ -6,9 +6,11 @@
 #include "Core.h"
 #include "Embedding.h"
 #include "Training.h"
+#include "worker_pool.h"
 
 #include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -31,15 +33,20 @@ constexpr int kBatch = 48;
 constexpr uint64_t kShuffleSeed = 1;
 
 // Data-parallel training workers (worker_pool.h): each owns a Core clone
-// + Training and handles a strided share of every batch; the master
-// merges gradients and takes the single Adam step. 0 = half the logical
-// CPUs (~physical cores on SMT machines). Results are deterministic for a
-// fixed value; a different value changes the float summation order.
+// + Training and handles a strided share of every batch. The merge of
+// their gradients and the single Adam step are shared out the same way
+// (Training::StepPart). The same threads score a split
+// (BaselineExtractor::PredictEach). 0 = half the logical CPUs (~physical
+// cores on SMT machines). Training results are deterministic for a fixed
+// value; a different value changes the float summation order. Scores do
+// not depend on it.
 //
-// More threads are not faster here. Each batch costs every thread a copy
-// of the weights and a cleared gradient, and the gradients are then added
-// up one at a time. On a machine with 32 logical CPUs the dim-11 run took
-// 1 min 39 s at 4 threads and 4 min 21 s at 16.
+// More threads are not faster here. Every thread works through its own
+// copy of the weights and its own gradient for each sample, so the
+// threads compete for cache and memory: past 4, the forward and backward
+// passes take as long or longer. On a machine with 32 logical CPUs the
+// dim-11 run took 1 min 39 s at 4 threads and 4 min 21 s at 16, measured
+// before the merge and step were shared out.
 constexpr size_t kThreads = 4;
 
 // The dim-11 baseline: one 2048-bin spectrum on the whole cube.
@@ -113,6 +120,8 @@ inline TrainingConfig MakeTrainConfig()
 /// input and the label onto the vertices (@ref GridConfig) before
 /// Core::Forward and Training::Loss, and permutes the output back to bin
 /// order in @ref Predict.
+struct RamanSplit;
+
 class BaselineExtractor
 {
 public:
@@ -165,6 +174,19 @@ public:
     /// @throws std::invalid_argument if either span is not kN long.
     void Predict(std::span<const float> spectrum, std::span<float> baseline);
 
+    /// @brief Predict every spectrum of @p split on the worker threads
+    /// (kThreads) and hand each result to @p sink(i, baseline), where
+    /// the baseline is kN raw counts in bin order, valid only during
+    /// the call. Each prediction equals what @ref Predict returns.
+    ///
+    /// @p sink runs on the worker threads, once per spectrum, several
+    /// at the same time and in no fixed order: it must only touch
+    /// per-spectrum storage (for example entry i of a result vector).
+    /// @throws std::invalid_argument on an inconsistent split; whatever
+    ///         @p sink throws.
+    void PredictEach(const RamanSplit& split,
+                     const std::function<void(size_t, std::span<const float>)>& sink);
+
     [[nodiscard]] bool HasBest() const { return train_->HasBest(); }
     [[nodiscard]] int BestEpoch() const { return train_->BestEpoch(); }
     [[nodiscard]] float BestMetric() const { return train_->BestMetric(); }
@@ -191,4 +213,21 @@ private:
     // Bin order <-> vertex order. Transform before Forward and Loss,
     // InverseTransform on the output.
     lcn_ex::Embedding embedding_;
+
+    // One per thread, for Train and PredictEach. Built on first use and
+    // kept, so scoring after every epoch reuses the training threads.
+    struct Worker
+    {
+        std::unique_ptr<Core> core;
+        std::unique_ptr<Training> train; // only during Train
+        std::vector<float> grid;  // bin order, N wide; tail past kN stays zero
+        std::vector<float> x;     // input, vertex order
+        std::vector<float> y;     // label, vertex order
+        std::vector<float> back;  // output put back in bin order, N wide
+        std::vector<float> pred;  // prediction in raw counts, kN wide
+        float loss_sum = 0.f;
+    };
+    void EnsureWorkers();
+    std::vector<Worker> workers_;
+    std::unique_ptr<lcn_ex::WorkerPool> pool_;
 };

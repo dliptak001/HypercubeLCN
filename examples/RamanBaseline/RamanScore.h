@@ -33,17 +33,25 @@ inline double RamanPatternMse(std::span<const float> pred,
 
 /// RMSE in raw counts over a whole split: predict each spectrum, take its
 /// per-bin MSE against the label, average those, then square-root.
+///
+/// The spectra are predicted on the extractor's worker threads. The
+/// per-spectrum values are then added up in spectrum order, so the
+/// result does not depend on the thread count.
 inline double RamanRmse(BaselineExtractor& ex, const RamanSplit& split)
 {
     if (split.count == 0)
         throw std::invalid_argument("RamanRmse: empty split");
+    if (split.baselines.size() != split.count * kN)
+        throw std::invalid_argument("RamanRmse: count does not match buffer size");
 
-    std::vector<float> pred(kN);
-    double sum_mse = 0.0;
-    for (size_t i = 0; i < split.count; ++i)
-    {
-        ex.Predict(split.Spectrum(i), pred);
-        sum_mse += RamanPatternMse(pred, split.Baseline(i));
-    }
+    std::vector<double> mse(split.count);
+    ex.PredictEach(split, [&](size_t i, std::span<const float> pred) {
+        mse[i] = RamanPatternMse(pred, split.Baseline(i));
+    });
+    // volatile keeps the additions in this order: -ffast-math would
+    // otherwise be free to regroup them.
+    volatile double sum_mse = 0.0;
+    for (const double m : mse)
+        sum_mse = sum_mse + m;
     return std::sqrt(sum_mse / static_cast<double>(split.count));
 }

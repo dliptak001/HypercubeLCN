@@ -255,6 +255,8 @@ an output confined to (−1, 1), apply `std::tanh` to `Output()` yourself.
 | `Reset()` | Returns the trainer to its just-constructed state. The weights are untouched. |
 | `Grad()` | The accumulated gradient, laid out like `Weights()`. |
 | `AccumulateGrad(span)` | Adds another gradient into this one. Throws unless the length matches. |
+| `BeginStep()` | Starts an Adam step that is taken in parts. Call it once, then `StepPart` for every part. |
+| `StepPart(grads, part, parts)` | For one share of the weights: sets the gradient to the sum of `grads` and takes the Adam step. Different parts may run on different threads at once. |
 | `Config()` | The `TrainingConfig` it was built with. |
 | `CosineLR(lr_max, lr_min, epoch, num_epochs)` | The formula `SetEpoch` uses, as a free function. |
 
@@ -268,11 +270,16 @@ built from the same `CoreConfig`. Then, for each batch:
    own pair.
 2. The main `Training` adds in each thread's `Grad()` with
    `AccumulateGrad`, in a fixed order, and takes the one `Adam` step.
+   To share this step across the threads too, call `BeginStep()` once
+   and then `StepPart(grads, t, T)` from each thread `t` of `T`. Each
+   call handles its own share of the weights, and the result is the
+   same.
 3. Each thread copies the main weights into its `Core` with
    `LoadWeights`.
 
-One pair must not be used from two threads at once. Separate pairs on
-separate threads are independent.
+One pair must not be used from two threads at once, except for
+`StepPart` calls with different parts. Separate pairs on separate
+threads are independent.
 
 The worked recipe is `examples/common/worker_pool.h`, used by the MNIST
 and Raman examples.
@@ -371,8 +378,10 @@ class `c`.
 The library throws `std::invalid_argument` for:
 
 - A config value out of range, from either constructor.
-- A wrong length passed to `Forward`, `Loss`, `LoadWeights`, or
-  `AccumulateGrad`.
+- A wrong length passed to `Forward`, `Loss`, `LoadWeights`,
+  `AccumulateGrad`, or `StepPart`.
+- A `StepPart` whose part is not below `parts`, or with no `BeginStep`
+  before it.
 - A null pointer passed to a pointer overload.
 - A `Backward` out of order; see [Call order](#call-order).
 
