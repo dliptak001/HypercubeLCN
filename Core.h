@@ -141,6 +141,19 @@ private:
         return ((z * dim_ + axis) * gather_span_ + k) * n_;
     }
 
+    /// dst[v] += a[v] * b[v ^ mask] for every vertex v: one tap of one
+    /// axis in Forward, and that tap's weight gradient in Backward.
+    /// @p dst must not overlap @p a or @p b. @p mask is one bit below
+    /// @p n, and @p n is a power of two, at least 16.
+    static void AddAxis(float* dst, const float* a, const float* b,
+                        size_t n, size_t mask);
+
+    /// dst[v] += a[v ^ mask] * b[v ^ mask] for every vertex v: one tap's
+    /// share of the gradient of the field it read, in Backward. Same
+    /// rules as @ref AddAxis.
+    static void AddAxisSwapped(float* dst, const float* a, const float* b,
+                               size_t n, size_t mask);
+
     explicit Core(const CoreConfig& cfg);
 
     // Bumped by Forward and LoadWeights (and by Training::Adam). Training

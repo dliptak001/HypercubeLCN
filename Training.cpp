@@ -133,22 +133,16 @@ void Training::Backward()
             {
                 const float* src = s + (z + k) * n;
                 float* dwv = dw + core_.TapOffset(z, axis, k);
+                // dwv[v] += inc[v] * src[v ^ mask]
+                Core::AddAxis(dwv, inc, src, n, mask);
                 // Slot span-1 is the input. No depth wrote it, so nothing
                 // reads its ds: only the weight gradient is needed.
                 if (z + k < span)
-                {
-                    for (size_t v = 0; v < n; ++v)
-                        dwv[v] += inc[v] * src[v ^ mask];
                     continue;
-                }
                 const float* wv = w + core_.TapOffset(z, axis, k);
                 float* dsrc = ds + (z + k) * n;
-                for (size_t v = 0; v < n; ++v)
-                {
-                    const float in = inc[v];
-                    dwv[v] += in * src[v ^ mask];
-                    dsrc[v ^ mask] += in * wv[v];
-                }
+                // dsrc[v ^ mask] += inc[v] * wv[v], indexed by destination
+                Core::AddAxisSwapped(dsrc, inc, wv, n, mask);
             }
         }
     }

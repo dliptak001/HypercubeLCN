@@ -14,6 +14,109 @@ static_assert(sizeof(size_t) >= 8,
               "HypercubeLCN requires a 64-bit build: the weight-count "
               "arithmetic (N * dim * span * z_max) overflows 32-bit size_t");
 
+// The loops below do the work of
+//     for v: dst[v] += a[v] * b[v ^ mask]
+// in a shape the compiler can vectorize; it cannot vectorize the
+// v ^ mask index as written. Each dst[v] still gets the same single
+// term, so results do not change.
+namespace {
+
+// a * b + c. Where x86 has a fused multiply-add, ask for it by name.
+// Left to itself the compiler fuses some of these loops and not others,
+// and results then change in the last bit.
+inline float MulAdd(float a, float b, float c)
+{
+#if defined(__FMA__)
+    return std::fma(a, b, c);
+#else
+    return a * b + c;
+#endif
+}
+
+// mask 1, 2 or 4 (M): eight vertices at a time, with the swap inside
+// each group of eight fixed at compile time.
+template <size_t M>
+inline void AxisSmall(float* __restrict dst, const float* __restrict a,
+                      const float* __restrict b, size_t n)
+{
+    for (size_t v = 0; v < n; v += 8)
+        for (size_t j = 0; j < 8; ++j)
+            dst[v + j] = MulAdd(a[v + j], b[v + (j ^ M)], dst[v + j]);
+}
+
+template <size_t M>
+inline void AxisSmallSwapped(float* __restrict dst, const float* __restrict a,
+                             const float* __restrict b, size_t n)
+{
+    for (size_t v = 0; v < n; v += 8)
+        for (size_t j = 0; j < 8; ++j)
+            dst[v + j] = MulAdd(a[v + (j ^ M)], b[v + (j ^ M)], dst[v + j]);
+}
+
+// mask >= 8: flipping the bit swaps the two halves of each block of
+// 2 * mask vertices, so each half is one straight run.
+inline void AxisRuns(float* __restrict dst, const float* __restrict a,
+                     const float* __restrict b, size_t n, size_t mask)
+{
+    for (size_t base = 0; base < n; base += 2 * mask)
+    {
+        float* __restrict d_lo = dst + base;
+        float* __restrict d_hi = d_lo + mask;
+        const float* __restrict a_lo = a + base;
+        const float* __restrict a_hi = a_lo + mask;
+        const float* __restrict b_lo = b + base;
+        const float* __restrict b_hi = b_lo + mask;
+        for (size_t i = 0; i < mask; ++i)
+            d_lo[i] += a_lo[i] * b_hi[i];
+        for (size_t i = 0; i < mask; ++i)
+            d_hi[i] += a_hi[i] * b_lo[i];
+    }
+}
+
+inline void AxisRunsSwapped(float* __restrict dst, const float* __restrict a,
+                            const float* __restrict b, size_t n, size_t mask)
+{
+    for (size_t base = 0; base < n; base += 2 * mask)
+    {
+        float* __restrict d_lo = dst + base;
+        float* __restrict d_hi = d_lo + mask;
+        const float* __restrict a_lo = a + base;
+        const float* __restrict a_hi = a_lo + mask;
+        const float* __restrict b_lo = b + base;
+        const float* __restrict b_hi = b_lo + mask;
+        for (size_t i = 0; i < mask; ++i)
+            d_hi[i] += a_lo[i] * b_lo[i];
+        for (size_t i = 0; i < mask; ++i)
+            d_lo[i] += a_hi[i] * b_hi[i];
+    }
+}
+
+} // namespace
+
+void Core::AddAxis(float* dst, const float* a, const float* b,
+                   size_t n, size_t mask)
+{
+    switch (mask)
+    {
+    case 1: AxisSmall<1>(dst, a, b, n); break;
+    case 2: AxisSmall<2>(dst, a, b, n); break;
+    case 4: AxisSmall<4>(dst, a, b, n); break;
+    default: AxisRuns(dst, a, b, n, mask); break;
+    }
+}
+
+void Core::AddAxisSwapped(float* dst, const float* a, const float* b,
+                          size_t n, size_t mask)
+{
+    switch (mask)
+    {
+    case 1: AxisSmallSwapped<1>(dst, a, b, n); break;
+    case 2: AxisSmallSwapped<2>(dst, a, b, n); break;
+    case 4: AxisSmallSwapped<4>(dst, a, b, n); break;
+    default: AxisRunsSwapped(dst, a, b, n, mask); break;
+    }
+}
+
 Core::Core(const CoreConfig& cfg)
     : rng_seed_(cfg.seed), dim_(cfg.dim),
       z_max_(cfg.z_max == 0 ? cfg.dim : cfg.z_max),
@@ -82,7 +185,6 @@ void Core::Forward(const float* input_field)
     std::copy(input_field, input_field + n, s + (span - 1) * n);
 
     // depth z reads slots z .. z+span-1, writes slot z+span.
-    // v is innermost: consecutive vertices are contiguous.
     for (size_t z = 0; z < z_max_; ++z)
     {
         float* out = s + (z + span) * n;
@@ -97,8 +199,8 @@ void Core::Forward(const float* input_field)
             {
                 const float* src = s + (z + k) * n;
                 const float* wv = w + TapOffset(z, axis, k);
-                for (size_t v = 0; v < n; ++v)
-                    out[v] += wv[v] * src[v ^ mask];
+                // out[v] += wv[v] * src[v ^ mask]
+                AddAxis(out, wv, src, n, mask);
             }
         }
         // every depth but the last applies tanh; the last writes the raw sum
