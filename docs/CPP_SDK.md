@@ -200,7 +200,7 @@ struct CoreConfig {
     size_t dim = 8;           // hypercube dimension [4, 24]; N = 1 << dim
     uint64_t seed = ...;      // seed for the random initial weights
     size_t z_max = 0;         // depths; 0 = use dim, else must be >= 2
-    size_t gather_span = 2;   // lookback: layers each depth reads [2, 6]
+    size_t gather_span = 3;   // lookback: layers each depth reads [2, 6]
 };
 
 struct TrainingConfig {

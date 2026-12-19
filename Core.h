@@ -24,7 +24,7 @@ struct CoreConfig
     size_t z_max = 0;
     /// Lookback window: each depth reads the gather_span most recently
     /// written fields (the input counts as one). Must be in [2, 6].
-    size_t gather_span = 2;
+    size_t gather_span = 3;
 };
 
 class Training;
