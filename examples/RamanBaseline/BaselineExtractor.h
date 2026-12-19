@@ -35,7 +35,12 @@ constexpr uint64_t kShuffleSeed = 1;
 // merges gradients and takes the single Adam step. 0 = half the logical
 // CPUs (~physical cores on SMT machines). Results are deterministic for a
 // fixed value; a different value changes the float summation order.
-constexpr size_t kThreads = 0;
+//
+// More threads are not faster here. Each batch costs every thread a copy
+// of the weights and a cleared gradient, and the gradients are then added
+// up one at a time. On a machine with 32 logical CPUs the dim-11 run took
+// 1 min 39 s at 4 threads and 4 min 21 s at 16.
+constexpr size_t kThreads = 4;
 
 // The dim-11 baseline: one 2048-bin spectrum on the whole cube.
 inline CoreConfig MakeCoreConfig()

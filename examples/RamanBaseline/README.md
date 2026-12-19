@@ -92,7 +92,7 @@ All of these are set in [BaselineExtractor.h](BaselineExtractor.h):
 | Training | 100 epochs, batch 48, Adam (β1 0.9, β2 0.999, ε 1e-8) |
 | Learning rate | 0.005, falling along a cosine curve to 5 % of that over the full run |
 | Kept epoch | `restore_best` on |
-| Threads | `kThreads = 0`, which means half the logical CPUs |
+| Threads | `kThreads = 4`. Each batch has a fixed cost per thread, so more were slower: 16 threads took 4 min 21 s against 1 min 39 s for 4. `0` means half the logical CPUs |
 
 ## Dataset
 
