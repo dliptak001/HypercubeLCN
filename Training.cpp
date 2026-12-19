@@ -94,7 +94,7 @@ float Training::Loss(const float* target, size_t target_count)
 void Training::Backward()
 {
     // Stale-gradient guard: the loss seed and the activations in s_ must
-    // come from the same Forward, or the gradient is silent garbage.
+    // come from the same Forward, or the gradient is wrong with no error.
     // kNoLoss also rejects a second Backward without a fresh Loss (the
     // pass below dirties ds_, so the seed is single-use).
     if (loss_serial_ != core_.forward_serial_)
@@ -174,13 +174,13 @@ void Training::Reset()
 
 void Training::SetEpoch(int epoch, int num_epochs)
 {
-    const int horizon = (cfg_.lr_decay_epochs > 0) ? cfg_.lr_decay_epochs : num_epochs;
-    if (horizon <= 0)
+    const int decay_epochs = (cfg_.lr_decay_epochs > 0) ? cfg_.lr_decay_epochs : num_epochs;
+    if (decay_epochs <= 0)
     {
         lr_ = cfg_.lr;
         return;
     }
-    lr_ = CosineLR(cfg_.lr, cfg_.lr * cfg_.lr_min_frac, epoch, horizon);
+    lr_ = CosineLR(cfg_.lr, cfg_.lr * cfg_.lr_min_frac, epoch, decay_epochs);
 }
 
 void Training::Observe(float metric, int epoch)
@@ -191,7 +191,7 @@ void Training::Observe(float metric, int epoch)
         return;
     if (!(metric < best_metric_))
         return;
-    best_w_ = core_.w_; // copy first: if it throws, metric/epoch stay honest
+    best_w_ = core_.w_; // copy first: if it throws, metric and epoch are unchanged
     best_metric_ = metric;
     best_epoch_ = epoch;
 }

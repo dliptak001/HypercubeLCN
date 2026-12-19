@@ -8,19 +8,20 @@
 #include <span>
 #include <vector>
 
-/// @brief Knobs for @ref Core. All fixed at construction.
+/// @brief Settings for @ref Core. All fixed at construction.
 struct CoreConfig
 {
     /// Hypercube dimension; N = 2^dim vertices. Must be in [4, 24].
     size_t dim = 8;
     /// Seed for the initial weight draw: each weight is normal with mean 0
-    /// and standard deviation 1 / sqrt(dim * gather_span), the fan-in of
-    /// one vertex at one depth.
+    /// and standard deviation 1 / sqrt(dim * gather_span). dim * gather_span
+    /// is how many values one vertex reads at one depth.
     uint64_t seed = 934791766227647176;
     /// Number of depths (layers). 0 = use dim, else must be >= 2. Each
-    /// depth moves information one cube edge, so z_max = 2 is the first
-    /// depth at which a vertex can see its own input (out and back), and
-    /// z_max = dim reaches the antipodal vertex.
+    /// depth moves information one cube edge. So 2 depths are the fewest
+    /// at which a vertex's output depends on its own input (out and
+    /// back), and dim depths are the fewest at which it depends on the
+    /// input of the opposite vertex.
     size_t z_max = 0;
     /// Lookback window: each depth reads the gather_span most recently
     /// written fields (the input counts as one). Must be in [2, 6].
@@ -34,13 +35,14 @@ class Training;
 /// Owns the weights and runs the forward pass: one length-N field in,
 /// one length-N field out, both indexed by vertex address. Each of the
 /// z_max depths writes a new length-N field. At depth z, vertex v sums,
-/// over every axis and every tap k in the lookback window, its own
-/// weight times the value its cube neighbor v XOR (1 << axis) held k
-/// fields back. A vertex never reads its own value directly. Every depth
-/// but the last applies tanh. The last depth writes the raw sum, and its
-/// field is the output: unbounded, which is what the squared-error loss
-/// in @ref Training wants. For an output confined to (-1, 1), apply tanh
-/// to @ref Output yourself.
+/// over every axis and every field in the lookback window, its own
+/// weight times the value its cube neighbor v XOR (1 << axis) has in
+/// that field. The fields in the window are numbered by tap: tap 0 is
+/// the oldest, tap gather_span - 1 the one written last. A vertex never
+/// reads its own value directly. Every depth but the last applies tanh.
+/// The last depth writes the raw sum, and its field is the output, so
+/// the output is not confined to (-1, 1). For a confined output, apply
+/// tanh to @ref Output yourself.
 ///
 /// Which vertex holds which piece of the caller's data is the caller's
 /// choice: entry v of the input is vertex v, and the cube's edges are
@@ -75,9 +77,9 @@ public:
     /// @brief Run the forward pass on one length-N input field.
     ///
     /// Entry v of the field is the input to vertex v. The result is
-    /// available from @ref Output until the next Forward. Also
-    /// invalidates any pending Training loss seed: a Training::Loss must
-    /// follow before the next Training::Backward.
+    /// available from @ref Output until the next Forward. A
+    /// Training::Loss taken before this call no longer counts: a new
+    /// Training::Loss must follow before the next Training::Backward.
     /// @throws std::invalid_argument if @p input_field is not length N.
     void Forward(std::span<const float> input_field);
 
@@ -117,10 +119,10 @@ public:
     /// is zero and they keep their initial values.
     [[nodiscard]] const std::vector<float>& Weights() const { return w_; }
 
-    /// @brief Replace all weights (e.g. from a snapshot or a file).
-    /// Invalidates any pending Training loss seed: the next
-    /// Training::Backward needs a fresh Forward + Loss taken against the
-    /// new weights. The current @ref Output is left as it was.
+    /// @brief Replace all weights (e.g. from a file or another Core).
+    /// A Training::Loss taken before this call no longer counts: the
+    /// next Training::Backward needs a fresh Forward + Loss taken against
+    /// the new weights. The current @ref Output is left as it was.
     /// @throws std::invalid_argument if @p weights is not exactly
     ///         @ref Weights().size() long.
     void LoadWeights(std::span<const float> weights);

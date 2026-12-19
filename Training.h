@@ -9,13 +9,13 @@
 
 class Core;
 
-/// @brief Knobs for @ref Training. All fixed at construction.
+/// @brief Settings for @ref Training. All fixed at construction.
 struct TrainingConfig
 {
-    float lr = 5e-3f;           ///< Adam step size; cosine peak. Finite, > 0.
+    float lr = 5e-3f;           ///< Adam step size; where the cosine schedule starts. Finite, > 0.
     float lr_min_frac = 1.f;    ///< Floor = lr * lr_min_frac. In [0, 1]; 1 = constant.
-    int lr_decay_epochs = 0;    ///< Cosine horizon. 0 = SetEpoch's num_epochs. >= 0.
-    bool restore_best = false;  ///< Snapshot weights on a new low score; restore at end.
+    int lr_decay_epochs = 0;    ///< Epochs to reach the floor. 0 = SetEpoch's num_epochs. >= 0.
+    bool restore_best = false;  ///< Observe keeps the best weights; RestoreBest writes them back.
     float beta1 = 0.9f;         ///< Adam first-moment decay. In [0, 1).
     float beta2 = 0.999f;       ///< Adam second-moment decay. In [0, 1).
     float eps = 1e-8f;          ///< Floor under the Adam denominator. Finite, > 0.
@@ -34,7 +34,7 @@ struct TrainingConfig
 /// The per-batch cycle is: @ref ZeroGrad, then for each sample
 /// Core::Forward → @ref Loss → @ref Backward, then @ref Adam. Loss reads
 /// the output of the most recent Forward on the bound Core; Backward reads
-/// the activations that Forward left and the seed that Loss wrote.
+/// the activations that Forward left and the output errors that Loss wrote.
 /// @ref Backward sums into the gradient (no averaging over the batch).
 /// Adam divides each step by the gradient's own running magnitude, so the
 /// batch-size factor largely cancels out of the step length.
@@ -61,8 +61,9 @@ public:
     Training(Training&&) = delete;
     Training& operator=(Training&&) = delete;
 
-    /// @brief Squared-error loss (0.5 * SSE) against the most recent
-    /// Forward, and the gradient seed for @ref Backward.
+    /// @brief Squared-error loss of the most recent Forward's output:
+    /// half the sum of squared errors. Also records the output errors,
+    /// which @ref Backward starts from (the loss seed).
     ///
     /// Entry v of @p target is the target for vertex v. A target shorter
     /// than N covers vertices 0 .. target.size()-1 only; the remaining
@@ -100,12 +101,13 @@ public:
     /// seed untouched.
     void ZeroGrad();
 
-    /// @brief Add an externally accumulated gradient into this instance's
-    /// gradient, elementwise. The data-parallel merge: worker Trainings
-    /// build private gradients (ZeroGrad / Loss / Backward on Cores built
-    /// from the same CoreConfig and loaded with the master's weights), then
-    /// one master accumulates each worker's @ref Grad and takes the single
-    /// @ref Adam step.
+    /// @brief Add a gradient accumulated elsewhere into this instance's
+    /// gradient, elementwise. This is the merge step of data-parallel
+    /// training. Each thread has its own Core and Training: the Core is
+    /// built from the same CoreConfig and loaded with the main Core's
+    /// weights, and the Training builds its own gradient (ZeroGrad /
+    /// Loss / Backward). The main Training then adds each thread's
+    /// @ref Grad and takes the single @ref Adam step.
     /// @throws std::invalid_argument if @p g is not @ref Grad().size() long.
     void AccumulateGrad(std::span<const float> g);
 
@@ -121,18 +123,18 @@ public:
     /// running from @c lr down to @c lr * lr_min_frac. Call once at the
     /// start of each epoch.
     ///
-    /// The horizon is @c lr_decay_epochs when > 0, else @p num_epochs;
-    /// epochs past it stay at the floor. A horizon <= 0 sets the rate to
-    /// @c lr, and a horizon of 1 also stays at @c lr.
+    /// The decay length is @c lr_decay_epochs when > 0, else
+    /// @p num_epochs; epochs past it stay at the floor. A length of 0 or
+    /// less, or of 1, leaves the rate at @c lr.
     void SetEpoch(int epoch, int num_epochs = 0);
 
     /// The learning rate the next @ref Adam step uses.
     [[nodiscard]] float Lr() const { return lr_; }
 
-    /// @brief Forget everything learned about the run: the accumulated
-    /// gradient, the Adam moments and step count, the learning rate (back
-    /// to @c lr), and the best-weights snapshot. The Core's weights are
-    /// left as they are.
+    /// @brief Clear the training state: the accumulated gradient, the
+    /// Adam moments and step count, the learning rate (back to @c lr),
+    /// and the best-weights snapshot. The Core's weights are left as
+    /// they are.
     void Reset();
 
     /// @brief Report this epoch's score (lower is better). On a strict new

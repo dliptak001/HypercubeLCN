@@ -129,15 +129,16 @@ PYBIND11_MODULE(_core, m)
                 static_cast<const float*>(buf.ptr),
                 static_cast<size_t>(buf.size)});
         }, py::arg("target"),
-           "0.5 * SSE against the most recent forward(), and the gradient "
-           "seed for backward(). len(target) == N is full-width; shorter is "
-           "masked to vertices 0..len-1 (free hidden vertices).")
+           "Half the sum of squared errors of the most recent forward(); "
+           "also records the output errors backward() starts from. "
+           "len(target) == N is full-width; a shorter target covers "
+           "vertices 0..len-1 only (the rest are free hidden vertices).")
 
         .def("backward", [](Training& self) {
             py::gil_scoped_release release;
             self.Backward();
         }, "Backprop the most recent loss(), accumulating into the gradient. "
-           "Consumes the loss seed: each loss() feeds exactly one backward().")
+           "Consumes the loss: each loss() feeds exactly one backward().")
 
         .def("zero_grad", &Training::ZeroGrad,
              "Clear the accumulated gradient. Call at the start of each batch.")
@@ -150,9 +151,9 @@ PYBIND11_MODULE(_core, m)
 
         .def("set_epoch", &Training::SetEpoch,
              py::arg("epoch"), py::arg("num_epochs") = 0,
-             "Set lr for this epoch from the cosine schedule. Horizon is "
-             "lr_decay_epochs when > 0, else num_epochs. Call once at the "
-             "start of the epoch.")
+             "Set lr for this epoch from the cosine schedule. The decay "
+             "length is lr_decay_epochs when > 0, else num_epochs. Call "
+             "once at the start of the epoch.")
 
         .def("observe", [](Training& self, float metric, int epoch) {
             // A new best copies the full weight vector — release the GIL
@@ -169,8 +170,9 @@ PYBIND11_MODULE(_core, m)
              "rewound.")
 
         .def("reset", &Training::Reset,
-             "Forget the gradient, Adam moments, step count, lr, and the "
-             "best snapshot. Core weights are untouched.")
+             "Clear the gradient, Adam moments, step count and the best "
+             "snapshot, and set lr back to its start. Core weights are "
+             "untouched.")
 
         .def("grad", [](const Training& self) {
             return vector_to_array(self.Grad());
@@ -183,9 +185,9 @@ PYBIND11_MODULE(_core, m)
                 static_cast<const float*>(buf.ptr),
                 static_cast<size_t>(buf.size)});
         }, py::arg("grad"),
-           "Add an externally accumulated gradient (e.g. a worker's grad()) "
-           "into this instance's gradient, elementwise. The data-parallel "
-           "merge; length must equal len(grad()).")
+           "Add a gradient accumulated elsewhere (e.g. another thread's "
+           "grad()) into this instance's gradient, elementwise. The merge "
+           "step of data-parallel training; length must equal len(grad()).")
 
         .def_property_readonly("lr", &Training::Lr)
         .def_property_readonly("has_best", &Training::HasBest)

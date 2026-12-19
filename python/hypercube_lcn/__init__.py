@@ -19,9 +19,8 @@ Quick start::
 Fields are in vertex order: entry v of an input, target, or output is
 cube vertex v, and the vertices one bit-flip from v are its neighbors.
 
-The output is the last depth's raw sum, so it is unbounded: what
-squared-error training wants. For an output confined to (-1, 1), apply
-``np.tanh`` to it yourself.
+The output is the last depth's raw sum, so it is not confined to
+(-1, 1). For a confined output, apply ``np.tanh`` to it yourself.
 """
 
 from __future__ import annotations
@@ -52,9 +51,10 @@ class LCN:
 
     N = 2^dim is the field length: input, every intermediate field, and
     output all live on the same N vertices. Each sample is a full length-N
-    field (you pack domain data on the host; pad unused vertices). Targets
-    may be narrower than N — then only vertices ``0 .. width-1`` carry loss
-    and the rest of the cube is free hidden units.
+    field (which vertex holds which piece of your data is up to you; pad
+    unused vertices). Targets may be narrower than N — then only vertices
+    ``0 .. width-1`` carry loss and the rest of the cube is free hidden
+    units.
 
     Typical lifecycle: construct, :meth:`fit`, :meth:`forward`, or drive a
     custom loop with :meth:`zero_grad` / :meth:`loss` / :meth:`backward` /
@@ -72,12 +72,14 @@ class LCN:
     gather_span : int
         Lookback window width in fields, 2-6. Default: 3.
     lr : float
-        Adam step size; cosine peak. Default: 5e-3.
+        Adam step size, and where the cosine schedule starts.
+        Default: 5e-3.
     lr_min_frac : float
         Cosine floor as a fraction of ``lr``, in [0, 1]; 1 = constant lr.
     lr_decay_epochs : int
-        Cosine horizon in epochs; 0 = the ``num_epochs`` passed to
-        :meth:`set_epoch` (``fit`` passes its ``epochs``).
+        Epochs for the rate to fall from ``lr`` to the floor; 0 = the
+        ``num_epochs`` passed to :meth:`set_epoch` (``fit`` passes its
+        ``epochs``).
     restore_best : bool
         Snapshot the weights on each new low metric passed to
         :meth:`observe` and restore the best with :meth:`restore_best`.
@@ -88,7 +90,7 @@ class LCN:
     Notes
     -----
     This class is **not thread-safe** for concurrent calls from multiple
-    host threads.
+    threads.
 
     The per-batch training cycle (what :meth:`fit` runs for you) is::
 
@@ -200,18 +202,20 @@ class LCN:
             Shape ``(count, N)`` float32 input fields, count >= 1.
         targets : ndarray
             Shape ``(count, width)`` with width <= N. width == N is
-            full-field regression; a smaller width masks the loss to
-            vertices ``0 .. width-1`` (free hidden vertices).
+            full-field regression; with a smaller width the loss covers
+            vertices ``0 .. width-1`` only, and the rest are free hidden
+            vertices.
         epochs : int
             Number of passes over the set.
         batch_size : int
             Samples per Adam step. A short tail that cannot fill a batch
-            is dropped each epoch (every step sees ``batch_size`` samples).
+            is dropped each epoch, so every step sees ``batch_size``
+            samples. A set smaller than one batch is used whole.
         shuffle_seed : int
             Seed for the per-epoch shuffle.
         verbose : bool
             Print one ``epoch=E/EPOCHS train_loss=L`` line per epoch, where
-            L is the mean over samples of 0.5 x SSE.
+            L is the mean over samples of :meth:`loss`.
 
         Returns
         -------
@@ -272,11 +276,12 @@ class LCN:
         self._train.zero_grad()
 
     def loss(self, target: np.ndarray) -> float:
-        """0.5 x SSE against the most recent :meth:`forward`, seeding the
-        gradient for :meth:`backward`.
+        """Squared-error loss of the most recent :meth:`forward`: half the
+        sum of squared errors. Also records the output errors, which
+        :meth:`backward` starts from.
 
-        ``len(target) == N`` is full-width; shorter masks the loss to
-        vertices ``0 .. len-1``.
+        ``len(target) == N`` is full-width; a shorter target covers
+        vertices ``0 .. len-1`` only.
         """
         return float(self._train.loss(_to_float32(np.ravel(target))))
 
@@ -296,16 +301,16 @@ class LCN:
         self._train.adam()
 
     def accumulate_grad(self, g: np.ndarray) -> None:
-        """Add an externally accumulated gradient into this network's
+        """Add a gradient accumulated elsewhere into this network's
         gradient, elementwise.
 
-        The data-parallel merge: worker networks (built with this
-        network's constructor knobs and loaded with its weights) build
-        private gradients with
-        :meth:`zero_grad` / :meth:`loss` / :meth:`backward`, then one
-        master accumulates each worker's :attr:`grad` and takes the
-        single :meth:`adam` step. Same layout and length as
-        :attr:`weights`.
+        This is the merge step of data-parallel training. Each thread
+        has its own network, built with this network's constructor
+        arguments and loaded with its weights, and builds its own
+        gradient with :meth:`zero_grad` / :meth:`loss` /
+        :meth:`backward`. This network then adds each thread's
+        :attr:`grad` and takes the single :meth:`adam` step. ``g`` has
+        the same layout and length as :attr:`weights`.
         """
         g = _to_float32(np.ravel(g))
         if g.size != self.num_weights:
@@ -317,8 +322,8 @@ class LCN:
 
     def set_epoch(self, epoch: int, num_epochs: int = 0) -> None:
         """Set :attr:`lr` for this epoch from the cosine schedule, which
-        runs from ``lr`` down to ``lr * lr_min_frac``. The horizon is
-        ``lr_decay_epochs`` when > 0, else ``num_epochs``; a horizon of
+        runs from ``lr`` down to ``lr * lr_min_frac``. The decay length
+        is ``lr_decay_epochs`` when > 0, else ``num_epochs``; a length of
         0 or 1 keeps ``lr``. Call once at the start of each epoch."""
         self._train.set_epoch(epoch, num_epochs)
 
@@ -335,7 +340,7 @@ class LCN:
         self._train.restore_best()
 
     def reset(self) -> None:
-        """Forget the optimizer run: the accumulated gradient, Adam moments
+        """Clear the training state: the accumulated gradient, Adam moments
         and step count, the learning rate (back to ``lr``), and the best
         snapshot. Weights are untouched."""
         self._train.reset()
@@ -346,6 +351,8 @@ class LCN:
     def weights(self) -> np.ndarray:
         """Copy of all trainable weights: depth, axis, tap, vertex.
         Length N * dim * gather_span * z_max. Vertex is the fastest index.
+        Tap 0 is the oldest field in the lookback, tap gather_span - 1
+        the newest.
 
         Settable with an array of exactly that length. Setting invalidates
         any loss not yet consumed by :meth:`backward`."""
