@@ -147,7 +147,7 @@ for epoch in range(epochs):
         net.zero_grad()
         for i in range(start, start + batch_size):
             net.forward(fields[i])
-            net.loss(targets[i])          # seeds the gradient
+            net.loss(targets[i])          # the error for this sample
             net.backward()                # accumulates (sums) it
         net.adam()                        # one step per batch
     net.observe(val_metric, epoch)        # restore_best: lower wins
@@ -164,8 +164,9 @@ The order of the calls matters:
 
 - `loss` reads the most recent `forward`.
 - `backward` reads what `forward` and `loss` left behind.
-- A `backward` without a fresh `loss` raises `ValueError`. Nothing checks
-  the rest for you.
+- A `backward` out of order raises `ValueError`; see
+  [Call order](#call-order).
+- Nothing catches a forgotten `zero_grad` or `set_epoch`.
 
 The gradient is a **sum** over the batch, not a mean. Adam divides each
 step by the gradient's own running magnitude, so the batch-size factor
@@ -297,7 +298,7 @@ which grows fast with dim.
 | `forward(x)` | One forward pass; returns the length-N float32 output field (a copy). |
 | `fit(fields, targets, *, epochs, batch_size=32, shuffle_seed=1, verbose=False)` | The standard cycle: shuffle, batch, cosine schedule, restore-best. Returns `self`. |
 | `zero_grad()` | Clear the accumulated gradient (start of each batch). |
-| `loss(target)` | Returns 0.5 × SSE against the most recent `forward`; seeds the gradient. |
+| `loss(target)` | Returns 0.5 × SSE against the most recent `forward`. Call it before `backward`. |
 | `backward()` | Backprop the most recent `loss`; **accumulates (sums)** into the gradient. Once per sample. |
 | `adam()` | One Adam step on the accumulated gradient, at the current `lr`. Does not clear the gradient. |
 | `accumulate_grad(g)` | Add an external gradient (a worker's `grad`) into this network's gradient — the data-parallel merge. Exact length required. |
@@ -355,16 +356,59 @@ Details:
 - A smaller width masks the loss to vertices `0 .. width-1`, so pack
   your task there.
 
-**Classification** is not a separate mode. Encode the class as a one-hot
-±1 target, in one of two ways:
-
-- **Masked:** put the pattern on the first `num_classes` vertices, mask
-  the loss to them, and take the argmax of those outputs.
-- **Striped:** repeat the pattern across all N outputs (vertex `v`
-  targets class `v % num_classes`) and take the argmax of the per-class
-  means. The C++ MNIST demo is the worked recipe.
-
 **Host packing** (images, spectra, sensors → N) is outside this package.
+
+### Classification
+
+The network has no classification mode. It maps one field to another
+and is trained on squared error. To classify, you decide two things:
+what the target field looks like for each class, and how to read a
+class back out of the output field.
+
+**Striped targets.** This is what the MNIST example does.
+
+Give every output vertex a class: vertex `v` belongs to class
+`v % num_classes`. With 10 classes, vertices 0, 10, 20, … belong to
+class 0, vertices 1, 11, 21, … to class 1, and so on.
+
+- **Target:** +1 on every vertex of the correct class, −1 on every
+  other vertex.
+- **Loss:** full width, over all N vertices.
+- **Prediction:** average the output over each class's vertices. The
+  class with the highest average is the answer.
+
+The target for a sample labeled 3, with 10 classes:
+
+```text
+vertex   0   1   2   3   4   5   6   7   8   9  10  11  12  13  ...
+target  -1  -1  -1  +1  -1  -1  -1  -1  -1  -1  -1  -1  -1  +1  ...
+```
+
+```python
+vertex_class = np.arange(net.N) % num_classes
+
+# build the target
+target = np.where(vertex_class == label, 1.0, -1.0).astype(np.float32)
+
+# read the prediction
+out = net.forward(x)
+means = [out[vertex_class == c].mean() for c in range(num_classes)]
+predicted = int(np.argmax(means))
+```
+
+The C++ MNIST example is the full program.
+
+**Masked targets.** A smaller alternative; no example in this repository
+uses it.
+
+Use only the first `num_classes` vertices: vertex `c` is the output for
+class `c`.
+
+- **Target:** `num_classes` values, +1 at the label and −1 elsewhere.
+- **Loss:** a target that short masks the loss to those vertices. The
+  rest of the cube is free hidden units.
+- **Prediction:** the index of the largest of the first `num_classes`
+  outputs.
 
 ## Data types
 
@@ -400,47 +444,84 @@ Typical mistakes:
 - `gather_span` outside [2, 6], or `z_max = 1` (0 means "use dim"; otherwise ≥ 2)
 - `beta1` / `beta2` at 1.0, or a non-positive `lr` / `eps`
 - Loading a weight array whose length does not match `num_weights`
-- `backward()` without a fresh `loss()` against the most recent
-  `forward()`. The stale-gradient guard raises `ValueError`:
-  - Each `loss()` seeds exactly one `backward()`.
-  - Another `forward()`, an `adam()`, or setting `weights` invalidates a
-    pending seed.
+- Calling `backward()` out of order; see [Call order](#call-order)
 - Forgetting `zero_grad` between batches — the gradient keeps summing
 - Feeding `observe` an accuracy (it wants lower-is-better)
 
+### Call order
+
+For each sample, make these three calls in this order, with nothing
+between them:
+
+```python
+net.forward(x)
+net.loss(target)
+net.backward()
+```
+
+If the order is broken, `backward` raises `ValueError` rather than
+compute a wrong gradient.
+
+| What you did | Why `backward` raises |
+|--------------|-----------------------|
+| Called `backward` with no `loss` before it | There is no error to send back |
+| Called `backward` twice after one `loss` | Each `loss` is good for one `backward` |
+| Called `forward` again between `loss` and `backward` | The loss was computed for the previous input |
+| Called `adam` or set `weights` between `loss` and `backward` | The weights changed, so the loss no longer matches them |
+
 ## Model persistence
-
-| Mechanism | What is stored | Optimizer state? |
-|-----------|----------------|------------------|
-| `save` / `pickle` | Every constructor argument + all weights | **No** (Adam moments, step count, best snapshot are not saved) |
-
-The pickle version is 2, as of 1.2.0 (weight layout depth, axis, tap,
-vertex). What loads:
-
-| Saved by | Loads? |
-|----------|--------|
-| 1.1.0 (version 1; layout depth, vertex, axis, tap) | No. Retrain. |
-| 1.2.0 | Yes, unchanged. |
-| 1.2.0 with `tanh_last=True` | No. That option was removed in 1.3.0, and its weights compute a different function here. |
-| A newer library (version above 2) | No. The error says to upgrade. |
 
 ```python
 net.save("model.pkl")
-net2 = hl.LCN.load("model.pkl")   # same ctor knobs + weights; fresh optimizer
+net2 = hl.LCN.load("model.pkl")
 ```
 
-A pickle holds everything needed to rebuild the network: the constructor
-knobs and the weight array, which is loaded verbatim.
+`save` writes a pickle file holding two things:
 
-- On the same build of the package, `forward` on the loaded instance
-  reproduces the original bit for bit.
-- To continue training a loaded model, call `fit`. Adam starts cold,
-  because its state is not saved.
+- every constructor argument
+- all the weights
 
-The raw weight array is also yours through `net.weights` (settable), so any
-external format — `np.save`, HDF5, a database — works without pickle.
+`load` rebuilds the network from the constructor arguments and puts the
+weights back.
 
-**Security:** `load` uses `pickle.load`. Never load untrusted files.
+Things to know:
+
+- **The reloaded network gives the same output.** On the same build of
+  the package, `forward` reproduces the original bit for bit.
+- **Training state is not saved.** The Adam moments, step count and
+  best snapshot are left out. You can call `fit` on a loaded model, but
+  Adam starts from scratch.
+- **`pickle.dumps` works too.** `save` and `load` are thin wrappers
+  around the standard pickle support.
+- **Security:** `load` uses `pickle.load`. Never load a file you do not
+  trust.
+
+### Without pickle
+
+The weights are an ordinary array, so you can store them any way you
+like (`np.save`, HDF5, a database):
+
+```python
+np.save("weights.npy", net.weights)
+
+net2 = hl.LCN(dim=net.dim, z_max=net.z_max, gather_span=net.gather_span)
+net2.weights = np.load("weights.npy")
+```
+
+The new network must have the same `dim`, `z_max` and `gather_span`,
+or the weight count will not match and the assignment raises
+`ValueError`.
+
+### Files from older versions
+
+Each saved model records a pickle version; it is currently 2.
+
+| Saved by | Loads? |
+|----------|--------|
+| 1.1.0 (pickle version 1) | No. The weight layout changed; retrain. |
+| 1.2.0 | Yes. |
+| 1.2.0 with `tanh_last=True` | No. That option no longer exists, and the weights would compute a different function. |
+| A newer release of this package | No. The error says to upgrade. |
 
 ## Limitations
 
@@ -498,8 +579,9 @@ The C++ core is compiled into the extension itself.
 | cosine schedule | lr falls along a half cosine from `lr` to `lr × lr_min_frac` over the horizon. |
 | horizon | Number of epochs the cosine schedule spans: `lr_decay_epochs`, or `num_epochs` when that is 0. |
 | restore-best | Keep a copy of the weights from the epoch with the lowest observed metric and write it back at the end. |
-| stale-gradient guard | The check that makes `backward` raise unless a `loss` was taken against the most recent `forward`. |
-| one-hot ±1 | A class target: +1 at the labeled class's vertices, −1 at the others. |
+| striped target | A class target on all N vertices: vertex v belongs to class v % num_classes; +1 on the correct class's vertices, −1 on the others. |
+| masked target | A class target on the first num_classes vertices only: +1 at the label, −1 elsewhere. |
+| num_classes, label | The number of classes, and the correct class of one sample. |
 | T | Number of worker threads in the data-parallel recipe. |
 | master, worker | In that recipe: the network that owns the Adam step, and the clones that compute per-thread gradients. |
 | GIL | Python's global interpreter lock, which the extension releases during its heavy calls. |

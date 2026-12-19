@@ -222,8 +222,8 @@ loaded = hl.LCN.load("model.pkl")
 
 ### Step by step (same loop, more control)
 
-`fit` is nothing but this loop — drive it yourself to interleave your own
-metrics, schedules, or early stopping:
+`fit` runs this cycle, with a reshuffle every epoch. Drive it yourself to
+interleave your own metrics, schedules, or early stopping:
 
 ```python
 for epoch in range(epochs):
@@ -232,15 +232,16 @@ for epoch in range(epochs):
         net.zero_grad()
         for i in range(start, start + batch_size):
             net.forward(fields[i])
-            net.loss(targets[i])          # seeds the gradient
+            net.loss(targets[i])          # the error for this sample
             net.backward()                # accumulates (sums) it
         net.adam()                        # one step per batch
     net.observe(epoch_metric, epoch)      # restore_best bookkeeping
 net.restore_best()
 ```
 
-The gradient is a **sum** over the batch, so the effective step scales with
-batch size — the same convention as the C++ examples.
+The gradient is a **sum** over the batch, not a mean. Adam divides each
+step by the gradient's own running magnitude, so the batch-size factor
+largely cancels out of the step length.
 
 ---
 
@@ -259,7 +260,7 @@ batch size — the same convention as the C++ examples.
 - **Weights and gradient as NumPy** — `net.weights` (settable) and
   `net.grad`, layout depth, axis, tap, vertex
 - **Save / load** — `save` / `load` (pickle: config + weights; optimizer
-  state is not stored; v1 pickles from 1.1.0 are rejected)
+  state is not stored)
 - **NumPy float32** — arrays converted for you; prefer contiguous float32
 
 ---

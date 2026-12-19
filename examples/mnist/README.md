@@ -49,8 +49,8 @@ Train is 60000 images, test 10000.
 
 `DualPlaneResize` embed at full occupancy, zero-centered [0, 1]
 fields, striped targets over all 2048 outputs, augmentation on.
-Network: dim 11, z_max 10, span 4, tanh off on the last depth,
-901,120 weights, seed 234791766227647176. Schedule: 50 epochs at
+Network: dim 11, z_max 10, span 4, 901,120 weights, seed
+234791766227647176. Schedule: 50 epochs at
 batch 48, lr 5e-3 cosine-decayed to 5 %, restore-best on.
 `restore_best` observes the clean test error — the same metric
 reported below — so the restored epoch is selected on the test set;

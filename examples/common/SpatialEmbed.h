@@ -2,9 +2,8 @@
 // Copyright 2026 David Charles Liptak
 //
 // Ported from HypercubeCNN's HCNNSpatialEmbed.h/.cpp for the LCN
-// examples; the HCNN name prefix is dropped. Only the HCNNInputBatch
-// pack helpers were removed — the LCN packs into plain float buffers.
-// Not part of the Core library.
+// examples. Packs into plain float buffers. Not part of the Core
+// library.
 
 #pragma once
 
@@ -49,7 +48,6 @@ enum class SpatialEmbedMode {
     /**
      * Write row-major HxW into out[0 .. H*W). Fill out[H*W .. N) with pad_value.
      * Requires H*W <= N. No resize. plane_side is ignored.
-     * (Formerly RowMajorPad.)
      */
     PadLow,
 

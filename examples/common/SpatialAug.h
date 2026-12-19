@@ -2,8 +2,7 @@
 // Copyright 2026 David Charles Liptak
 //
 // Ported from HypercubeCNN's HCNNSpatialAug.h/.cpp for the LCN
-// examples; the HCNN name prefix is dropped. Not part of the Core
-// library.
+// examples. Not part of the Core library.
 
 #pragma once
 
