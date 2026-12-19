@@ -187,6 +187,13 @@ public:
     void PredictEach(const RamanSplit& split,
                      const std::function<void(size_t, std::span<const float>)>& sink);
 
+    /// Number of worker threads that @ref Train and @ref PredictEach
+    /// use. Starts them if they are not running yet.
+    [[nodiscard]] size_t Threads();
+    /// How many of those threads are pinned to a fast core of their own
+    /// (see worker_pool.h): all of them or none.
+    [[nodiscard]] size_t PinnedThreads();
+
     [[nodiscard]] bool HasBest() const { return train_->HasBest(); }
     [[nodiscard]] int BestEpoch() const { return train_->BestEpoch(); }
     [[nodiscard]] float BestMetric() const { return train_->BestMetric(); }

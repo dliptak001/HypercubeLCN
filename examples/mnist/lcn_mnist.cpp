@@ -614,8 +614,9 @@ int main()
 
         lcn_ex::PrintCoreConfig(*core);
         lcn_ex::PrintTrainingConfig(train_cfg, kEpochs, kBatch);
-        std::printf("lcn_mnist: threads=%zu (kThreads=%zu)\n",
-                    workers.pool.Size(), kThreads);
+        std::printf("lcn_mnist: threads=%zu (kThreads=%zu) "
+                    "pinned_to_fast_cores=%zu\n",
+                    workers.pool.Size(), kThreads, workers.pool.Pinned());
         std::fflush(stdout);
 
         const auto t0 = std::chrono::steady_clock::now();

@@ -100,6 +100,8 @@ int main()
                     kN, kNarrowN, kN - 1, kNarrowN - kN);
         lcn_ex::PrintCoreConfig(ex.core());
         PrintGridConfig(ex.grid_config());
+        std::printf("threads=%zu pinned_to_fast_cores=%zu\n",
+                    ex.Threads(), ex.PinnedThreads());
         lcn_ex::PrintTrainingConfig(train_cfg, kEpochs, kBatch);
         std::fflush(stdout);
 

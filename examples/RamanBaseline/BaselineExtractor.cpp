@@ -211,6 +211,18 @@ void BaselineExtractor::EnsureWorkers()
     pool_ = std::move(pool);
 }
 
+size_t BaselineExtractor::Threads()
+{
+    EnsureWorkers();
+    return pool_->Size();
+}
+
+size_t BaselineExtractor::PinnedThreads()
+{
+    EnsureWorkers();
+    return pool_->Pinned();
+}
+
 void BaselineExtractor::PredictEach(
     const RamanSplit& split,
     const std::function<void(size_t, std::span<const float>)>& sink)
