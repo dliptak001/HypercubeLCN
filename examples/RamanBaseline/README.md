@@ -41,6 +41,10 @@ spectra. Scores are RMSE in raw counts.
 | Training | 1.839 |
 | Validation | 1.887 |
 
+Training takes **1 min 39 s**. That is all 100 epochs on
+four threads of a laptop processor (Intel Core i9-13900HX),
+and it includes scoring the validation set after every epoch.
+
 Validation sits only 0.05 counts above training, with 720,896 weights
 trained on 10,000 spectra. Each spectrum supplies 2048 target values,
 so the training set holds about 20 million of them.
@@ -65,11 +69,12 @@ another, near 4.8. Training every weight brings the score to well
 under half of that.
 
 It costs more to train: this run backpropagated through eight layers
-for 100 epochs, where the siblings fit one small readout.
+for 100 epochs, where the siblings fit one small readout. Even so, it
+finishes in under two minutes.
 
 A dim-12 cube does better still. It has 4096 vertices: the spectrum
 uses 2048 of them, and the other 2048 get no input and no target. It
-reaches **1.600** validation. That experiment is
+reaches **1.600** validation in 5 min 32 s. That experiment is
 [RamanBaselineNarrowIO](../RamanBaselineNarrowIO/README.md).
 
 ## The extracts
