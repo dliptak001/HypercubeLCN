@@ -9,7 +9,7 @@ neither. "Narrow IO" means the input and output use only part of the
 cube. The question is whether those extra vertices train, and whether
 they help.
 
-They do: validation RMSE falls from 2.028 to 1.688, a 17 % improvement.
+They do: validation RMSE falls from 1.887 to 1.600, a 15 % improvement.
 
 ## How the example works
 
@@ -37,20 +37,16 @@ described in [examples/README.md](../README.md).
 
 ## Results
 
-The table is from runs made before two changes: the weight layout
-changed in version 1.2.0, and the Gray-code placement was added (those
-runs put bin i on vertex i). A run today gives different numbers.
-
 The dataset is LCOHard: 10,000 training spectra and 2,000 validation
 spectra. Scores are RMSE in raw counts.
 
 | Cube | Vertices carrying the spectrum | Training | Validation |
 |------|--------------------------------|---------:|-----------:|
-| dim 11, N = 2048 | all 2048 | 1.978 | 2.028 |
-| **dim 12, N = 4096** | **2048 of 4096** | **1.636** | **1.688** |
+| dim 11, N = 2048 | all 2048 | 1.839 | 1.887 |
+| **dim 12, N = 4096** | **2048 of 4096** | **1.557** | **1.600** |
 
-Validation sits 0.05 counts above training, the same gap as the
-baseline's, with 1,572,864 weights trained on about 20 million target
+Validation sits 0.04 counts above training, close to the baseline's
+0.05, with 1,572,864 weights trained on about 20 million target
 values.
 
 ## The extracts
@@ -75,7 +71,7 @@ the baseline's settings and changes the cube and the layout:
 |---------|-------|
 | Cube | dim 12, N = 4096 |
 | Layout | A 2 × 2048 grid (`shape = {2, 2048}`): row 0 is the spectrum, row 1 is zeros |
-| Placement | Gray code (`AxisGray`): row 0 lands on vertices 0 to 2047, row 1 on 2048 to 4095. The recorded run predates it and put bin i on vertex i. |
+| Placement | Gray code (`AxisGray`): row 0 lands on vertices 0 to 2047, row 1 on 2048 to 4095 |
 | Network | 8 layers (`z_max`), `gather_span` 4, the baseline's seed |
 | Weights | 1,572,864 (N × dim × gather_span × z_max) |
 | Training | As the baseline: 100 epochs, batch 48, learning rate 0.005 falling to 5 % of that, `restore_best` on |

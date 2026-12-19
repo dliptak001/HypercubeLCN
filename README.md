@@ -168,9 +168,9 @@ vertices are both input and output. A second experiment keeps the
 the vertices. The other 2048 are fed zeros and have no target in the
 loss: free hidden units.
 
-Result, from a run made before the Gray-code placement was added:
-**1.64 training / 1.69 validation**, 17 % below the 2.03 that the
-dim-11 cube scored in the same round of runs. The write-up is
+Result: **1.56 training / 1.60 validation**, 15 % below the dim-11
+baseline, with a similar gap between training and validation. The
+write-up is
 [`examples/RamanBaselineNarrowIO/`](examples/RamanBaselineNarrowIO/README.md).
 
 That run has 1,572,864 weights against 10,000 training spectra. Each

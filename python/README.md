@@ -133,9 +133,8 @@ every weight trained, scores **1.84 training / 1.89 validation**.
 ![Validation extract, spectra 351 through 354](https://raw.githubusercontent.com/dliptak001/HypercubeLCN/main/examples/RamanBaseline/extracted_baselines.png)
 
 A second experiment runs a dim-12 cube, so that half the vertices
-carry neither input nor target (free hidden units). In a run made
-before the Gray-code placement was added, it scored **1.64 / 1.69**
-against 2.03 validation for the dim-11 cube. The write-ups are
+carry neither input nor target (free hidden units). It scores
+**1.56 / 1.60**. The write-ups are
 [examples/RamanBaseline/](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaseline/README.md) and
 [examples/RamanBaselineNarrowIO/](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaselineNarrowIO/README.md).
 

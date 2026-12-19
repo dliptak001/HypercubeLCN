@@ -68,10 +68,9 @@ It costs more to train: this run backpropagated through eight layers
 for 100 epochs, where the siblings fit one small readout.
 
 A dim-12 cube does better still. It has 4096 vertices: the spectrum
-uses 2048 of them, and the other 2048 get no input and no target. In
-a run made before the Gray-code placement was added, it reached
-**1.688** validation against 2.028 for the dim-11 cube. That
-experiment is [RamanBaselineNarrowIO](../RamanBaselineNarrowIO/README.md).
+uses 2048 of them, and the other 2048 get no input and no target. It
+reaches **1.600** validation. That experiment is
+[RamanBaselineNarrowIO](../RamanBaselineNarrowIO/README.md).
 
 ## The extracts
 

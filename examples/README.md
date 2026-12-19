@@ -51,8 +51,7 @@ The same task on a dim-12 cube. The spectrum uses 2048 of the 4096
 vertices. The other 2048 are free hidden units: their input is zero,
 and the loss ignores their output.
 
-In runs made before the Gray-code placement was added, it scored
-1.688 validation RMSE against the baseline's 2.028.
+It scores 1.600 validation RMSE against the baseline's 1.887.
 
 The write-up and results are in
 [RamanBaselineNarrowIO/README.md](RamanBaselineNarrowIO/README.md).
