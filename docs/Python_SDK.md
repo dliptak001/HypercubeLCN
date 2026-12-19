@@ -2,18 +2,13 @@
 
 HypercubeLCN is a **locally connected network on a Boolean hypercube** — a
 deep feedforward net whose connectivity is the cube's own edges and whose
-weights are **all trained**. One class — `LCN` — owns the whole product:
-forward, fit, custom training loops, weights, persistence.
+weights are **all trained**.
 
-This is a **map API**, not a stream API: each sample is one full length-N
-field, one forward pass, one output field. There is no per-tick input
-sequence (that is
-[HypercubeESN](https://github.com/dliptak001/HypercubeESN)).
+One class, `LCN`, owns the whole product: forward, fit, custom training
+loops, weights, persistence.
 
 C++ core and contracts: **[CPP_SDK.md](CPP_SDK.md)**.  
-PyPI-facing package story: **[python/README.md](../python/README.md)**.  
-Package version: single source `python/hypercube_lcn/_version.py`
-(`hypercube_lcn.__version__` and wheel metadata both read it).
+PyPI-facing package story: **[python/README.md](../python/README.md)**.
 
 ## Contents
 
@@ -38,19 +33,34 @@ Pre-built **wheels** — no compiler required:
 pip install hypercube-lcn
 ```
 
-Import as `import hypercube_lcn as hl` (PyPI name `hypercube-lcn`).
-Wheels cover Python 3.10–3.14 on common Windows (x64), Linux (x86_64,
-aarch64), and macOS (x86_64, arm64) builds. NumPy is the only runtime
-dependency.
+Then import it:
+
+```python
+import hypercube_lcn as hl
+```
+
+The PyPI name is `hypercube-lcn`; the import name is `hypercube_lcn`.
+
+Wheels cover Python 3.10–3.14 on:
+
+- Windows (x64)
+- Linux (x86_64, aarch64)
+- macOS (x86_64, arm64)
+
+NumPy is the only runtime dependency.
 
 ### From source (full repository)
 
 Compile only from a **full clone** of HypercubeLCN. The extension compiles
-the C++ core (`Core.cpp`, `Training.cpp`) that sits **outside** the `python/`
-package directory; a `python/`-only tree is not enough.
+the C++ core (`Core.cpp`, `Training.cpp`), which sits **outside** the
+`python/` directory, so a `python/`-only tree is not enough.
 
-Requirements: Python 3.10+, C++23 compiler (GCC 13+, Clang 17+, MSVC 2022+),
-CMake 3.20+, scikit-build-core, pybind11, NumPy.
+Requirements:
+
+- Python 3.10+
+- A C++23 compiler: GCC 13+, Clang 17+, or MSVC 2022+
+- CMake 3.20+
+- scikit-build-core, pybind11, NumPy
 
 ```bash
 git clone https://github.com/dliptak001/HypercubeLCN.git
@@ -79,18 +89,27 @@ pip install ".[test]"
 pytest tests/ -v --import-mode=importlib
 ```
 
-Or from the repository root: `pytest python/tests/ -v --import-mode=importlib`.
-Importlib mode avoids the source tree shadowing the installed `_core`
-extension. Use the `pytest` entry point, not `python -m pytest` — the latter
-puts the current directory on `sys.path`, and from `python/` the source
-package (which has no compiled `_core`) then shadows the installed one.
+Or from the repository root:
+
+```bash
+pytest python/tests/ -v --import-mode=importlib
+```
+
+Two things keep the tests on the installed package instead of the source
+tree, which has no compiled `_core`:
+
+- `--import-mode=importlib` stops the source tree from shadowing the
+  installed package.
+- Run `pytest`, not `python -m pytest`. The latter puts the current
+  directory on `sys.path`, so from `python/` the source package wins.
 
 ### Examples
 
-The [Quick start](#quick-start) below is enough after `pip install`. Longer
-demos live in the **git tree** under
-[`python/examples/`](../python/examples/README.md) — they are **not** part of
-the wheel. From a clone, repository root:
+The [Quick start](#quick-start) below is enough after `pip install`.
+
+Longer demos live in the repository under
+[`python/examples/`](../python/examples/README.md). They are **not** part
+of the wheel. From the root of a clone:
 
 ```bash
 pip install hypercube-lcn   # or: pip install ./python
@@ -118,8 +137,8 @@ prediction = net.forward(fields[0])   # (N,) float32
 
 ### Explicit (full control)
 
-`fit` is nothing but this loop — drive it yourself to interleave your own
-metrics, schedules, or early stopping:
+`fit` runs this cycle. Drive it yourself to interleave your own metrics,
+schedules, or early stopping:
 
 ```python
 for epoch in range(epochs):
@@ -135,18 +154,34 @@ for epoch in range(epochs):
 net.restore_best()
 ```
 
-The order matters and nothing enforces it for you: `loss` reads the most
-recent `forward`, `backward` reads what `forward` and `loss` left behind, and
-the gradient is a **sum** over the batch — the effective step scales with
-batch size.
+`fit` differs from this sketch in three ways:
+
+- It reshuffles the samples every epoch.
+- It drops a tail that cannot fill a batch.
+- The metric it observes is the epoch's mean training loss.
+
+The order of the calls matters:
+
+- `loss` reads the most recent `forward`.
+- `backward` reads what `forward` and `loss` left behind.
+- A `backward` without a fresh `loss` raises `ValueError`. Nothing checks
+  the rest for you.
+
+The gradient is a **sum** over the batch, not a mean. Adam divides each
+step by the gradient's own running magnitude, so the batch-size factor
+largely cancels out of the step length.
 
 ### Data-parallel (threads)
 
-The gradient is a sum, so a batch splits across plain `threading.Thread`
-workers: the extension releases the GIL during `forward` / `loss` /
-`backward`, so separate instances on separate threads get real
-parallelism. Each worker is a clone (same constructor knobs); one master
-merges with `accumulate_grad` and takes the single `adam` step:
+The gradient is a sum, so a batch can be split across threads:
+
+- The extension releases the GIL during `forward` / `loss` / `backward`,
+  so separate instances on separate `threading.Thread` workers run in
+  parallel.
+- Each worker is a clone of the master, built with the same constructor
+  knobs.
+- The master merges the workers' gradients with `accumulate_grad` and
+  takes the single `adam` step.
 
 ```python
 workers = [hl.LCN(dim=net.dim, z_max=net.z_max,
@@ -169,10 +204,12 @@ for start in range(0, count, batch_size):
     net.adam()
 ```
 
-Adam moments, `observe`, and `restore_best` stay on the master. Results
-are deterministic for a fixed `T` but differ from a serial run in float
-summation order. (The C++ MNIST and Raman examples run this same
-pattern natively.)
+Adam moments, `observe`, and `restore_best` stay on the master.
+
+Results are deterministic for a fixed `T`. They differ slightly from a
+serial run, because the floats are summed in a different order.
+
+The C++ MNIST and Raman examples run this same pattern natively.
 
 ## What a pass is
 
@@ -184,30 +221,35 @@ x  (length-N field, host-packed)
     │
     ▼  for each depth (z_max of them):
  every vertex gathers its dim bit-flip neighbors × gather_span fields,
- weighs each value with its own private table, tanh, writes the next field
+ weighs each value with its own private table, tanh (not on the last
+ depth), writes the next field
     │
     ▼
  last field written  =  output (length N)
 ```
 
 - **N = 2ᵈⁱᵐ** vertices / field length (dim 4…24).
-- Every vertex owns a private weight table at every depth — nothing is
-  shared, and **everything trains**: the gradient reaches all
+- Every vertex owns a private weight table at every depth. Nothing is
+  shared.
+- **Everything trains**: the gradient reaches all
   N × dim × gather_span × z_max weights.
 - Fields are in **vertex order**: entry `v` of an input, target, or
-  output is cube vertex `v`. Host packing (images → N, spectra → N, …)
-  is the host's job — this package does not reshape domain data onto
-  the cube, and which vertex holds which piece of your data is your
-  choice.
-- Targets may be **narrower than N**: then only vertices `0 .. width-1`
-  carry loss and the rest of the cube is free hidden units.
+  output is cube vertex `v`.
+- Packing your data (an image, a spectrum) into a length-N field is
+  your job. The package does not reshape data onto the cube; which
+  vertex holds which piece is your choice.
+- Targets may be **narrower than N**. Then only vertices `0 .. width-1`
+  carry loss, and the rest of the cube is free hidden units.
+- The **output is unbounded**: the last depth writes its sum without
+  tanh. For an output confined to (−1, 1), apply `np.tanh` to it
+  yourself.
 
 ## API reference
 
 ### Constructor `LCN(dim, **kwargs)`
 
 All knobs are fixed at construction (same contract as the C++ `CoreConfig` +
-`TrainingConfig` pair).
+`TrainingConfig` pair). Everything after `dim` is keyword-only.
 
 ```python
 import hypercube_lcn as hl
@@ -229,9 +271,9 @@ net = hl.LCN(
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `dim` | `int` | required | Hypercube dimension **[4, 24]**. N = 2^dim. |
+| `dim` | `int` | required | Hypercube dimension **[4, 24]**. N = 2^dim. Any integer type, NumPy integers included. |
 | `seed` | `int` | `934791766227647176` | Weight-init seed (normal draw, Xavier-style scale). |
-| `z_max` | `int` | `0` | Depth count; **0 = use dim**, else must be ≥ 2. Depth buys reach: z depths let vertices z bits apart interact. |
+| `z_max` | `int` | `0` | Depth count; **0 = use dim**, else must be ≥ 2. Each depth moves information one bit-flip, so z depths let vertices up to z bits apart interact. |
 | `gather_span` | `int` | `2` | Lookback window width, **[2, 6]**. The Raman runs use 4. |
 | `lr` | `float` | `5e-3` | Adam step size and cosine peak. Finite, > 0. |
 | `lr_min_frac` | `float` | `1.0` | Cosine floor = `lr * lr_min_frac`; **[0, 1]**; 1 = constant lr. |
@@ -241,26 +283,51 @@ net = hl.LCN(
 | `beta2` | `float` | `0.999` | Adam second-moment decay, **[0, 1)**. |
 | `eps` | `float` | `1e-8` | Adam denominator floor. Finite, > 0. |
 
-**Sizing note:** the weight count is `N × dim × gather_span × z_max` — it
-grows fast with dim. The dim-12 Raman configuration is about 1.6 M weights;
-at the top of the dim range allocation itself is the limit.
+**Sizing note:** the weight count is `N × dim × gather_span × z_max`,
+which grows fast with dim.
+
+- The dim-12 Raman configuration is about 1.6 M weights.
+- At the top of the dim range, memory is the limit. A network that does
+  not fit raises `MemoryError`.
 
 ### Methods
 
 | Method | Role |
 |--------|------|
 | `forward(x)` | One forward pass; returns the length-N float32 output field (a copy). |
-| `fit(fields, targets, *, epochs, batch_size=32, shuffle_seed=1, verbose=False)` | Shuffle, batch, cosine schedule, restore-best — the standard cycle. Returns `self`. Calling again continues from the current weights. |
+| `fit(fields, targets, *, epochs, batch_size=32, shuffle_seed=1, verbose=False)` | The standard cycle: shuffle, batch, cosine schedule, restore-best. Returns `self`. |
 | `zero_grad()` | Clear the accumulated gradient (start of each batch). |
-| `loss(target)` | 0.5 × SSE against the most recent `forward`; seeds the gradient. `len(target) == N` is full width; shorter is masked to vertices 0..len-1. |
+| `loss(target)` | Returns 0.5 × SSE against the most recent `forward`; seeds the gradient. |
 | `backward()` | Backprop the most recent `loss`; **accumulates (sums)** into the gradient. Once per sample. |
-| `adam()` | One Adam step on the accumulated gradient. |
+| `adam()` | One Adam step on the accumulated gradient, at the current `lr`. Does not clear the gradient. |
 | `accumulate_grad(g)` | Add an external gradient (a worker's `grad`) into this network's gradient — the data-parallel merge. Exact length required. |
-| `set_epoch(epoch, num_epochs=0)` | Apply the cosine schedule for this epoch. |
-| `observe(metric, epoch)` | restore-best bookkeeping; **lower wins, strictly**. |
+| `set_epoch(epoch, num_epochs=0)` | Set `lr` for this epoch from the cosine schedule. |
+| `observe(metric, epoch)` | Report an epoch's metric for restore-best; **lower wins**. |
 | `restore_best()` | Write the best-metric snapshot back into the network. |
-| `reset()` | Forget the optimizer run: Adam moments, step count, lr, best snapshot. Weights untouched. |
+| `reset()` | Forget the optimizer run. Weights untouched. |
 | `save(path)` / `LCN.load(path)` | Pickle constructor config + weights. |
+
+Details:
+
+- **`fit`, called again:** continues from the current weights and Adam
+  state, with the schedule and the shuffle restarted. Call `reset()`
+  first for a fresh optimizer.
+- **`loss` target length:** `len(target) == N` is full width. A shorter
+  target masks the loss to vertices `0 .. len-1`.
+- **`set_epoch` horizon:** `lr_decay_epochs` when that is above 0,
+  otherwise `num_epochs`.
+  - A horizon of 0 or 1 keeps `lr` constant.
+  - Epochs past the horizon stay at the floor.
+- **`observe`:**
+  - Only a strictly lower metric takes a snapshot; a tie keeps the
+    earlier epoch.
+  - Non-finite metrics are ignored.
+  - It does nothing unless `restore_best` is on.
+- **`restore_best`:** does nothing if `restore_best` is off or no
+  snapshot was taken. Adam state is not rewound.
+- **`reset` clears:** the accumulated gradient, the Adam moments and
+  step count, `lr` (back to the constructor's value), and the best
+  snapshot.
 
 ### Properties
 
@@ -270,24 +337,34 @@ at the top of the dim range allocation itself is the limit.
 | `z_max` | Resolved depth count (constructor 0 already replaced by dim) |
 | `gather_span`, `seed` | Config mirrors |
 | `num_weights` | N × dim × gather_span × z_max |
-| `weights` | All weights as a float32 array (depth, axis, tap, vertex). **Settable** — exact length required |
-| `grad` | The accumulated gradient, same layout as `weights` |
+| `weights` | A copy of all weights as a float32 array (depth, axis, tap, vertex; vertex is the fastest index). **Settable** — exact length required |
+| `grad` | A copy of the accumulated gradient, same layout as `weights` |
 | `lr` | Learning rate currently in effect (after `set_epoch`) |
-| `has_best`, `best_epoch`, `best_metric` | restore-best state |
+| `has_best`, `best_epoch`, `best_metric` | restore-best state. With no snapshot: `False`, `-1`, `inf` |
 
 ## Input data layout
 
-- **Fields** must be length **N** per sample. `fit` takes shape `(count, N)`;
-  single-sample methods accept any array that ravel-flattens to N.
-- **Targets** are shape `(count, width)` with **width ≤ N**. Width == N is
-  full-field regression; smaller widths mask the loss to vertices
-  `0 .. width-1` — pack your task there.
-- **Classification** is not a separate mode: encode classes as a one-hot
-  ±1 field. Either mask the loss to the first `num_classes` vertices and
-  argmax those outputs, or stripe the pattern across all N outputs
-  (vertex `v` targets class `v % num_classes`) and argmax the per-class
-  means (the C++ MNIST demo is the worked recipe for the striped form).
-- **Host packing** (images, spectra, sensors → N) is outside this package.
+**Fields** are length **N** per sample.
+
+- `fit` takes shape `(count, N)` with at least one sample.
+- Single-sample methods accept any array that flattens to N values.
+
+**Targets** are shape `(count, width)` with **1 ≤ width ≤ N**.
+
+- Width equal to N is full-field regression.
+- A smaller width masks the loss to vertices `0 .. width-1`, so pack
+  your task there.
+
+**Classification** is not a separate mode. Encode the class as a one-hot
+±1 target, in one of two ways:
+
+- **Masked:** put the pattern on the first `num_classes` vertices, mask
+  the loss to them, and take the argmax of those outputs.
+- **Striped:** repeat the pattern across all N outputs (vertex `v`
+  targets class `v % num_classes`) and take the argmax of the per-class
+  means. The C++ MNIST demo is the worked recipe.
+
+**Host packing** (images, spectra, sensors → N) is outside this package.
 
 ## Data types
 
@@ -298,11 +375,23 @@ at the top of the dim range allocation itself is the limit.
 
 ## Error handling
 
-Python-side checks raise `ValueError` with a short message (bad `dim`, field
-or target shape, weight length, `epochs`/`batch_size` < 1). Native
-`std::invalid_argument` — the C++ constructors validate every config range,
-and `forward`/`loss` validate lengths — maps to `ValueError`; other C++
-failures surface as `RuntimeError` via pybind11.
+Almost every bad input raises `ValueError` with a short message. It comes
+from two places:
+
+- **Python-side checks:** a bad `dim`, a wrong field or target shape in
+  `fit`, an empty sample set, a wrong weight or gradient length, or
+  `epochs` / `batch_size` below 1.
+- **The C++ core:** its constructors validate every config range, and
+  `forward` / `loss` validate lengths. Its `std::invalid_argument` arrives
+  as `ValueError`.
+
+Other exception types:
+
+- **`TypeError`:** an argument of the wrong type, such as a float or a
+  negative number for `z_max` or `gather_span`, or a positional argument
+  after `dim`. `LCN.load` also raises it for a pickle that is not an
+  `LCN`.
+- **`MemoryError`:** the network does not fit in memory.
 
 Typical mistakes:
 
@@ -311,9 +400,11 @@ Typical mistakes:
 - `gather_span` outside [2, 6], or `z_max = 1` (0 means "use dim"; otherwise ≥ 2)
 - `beta1` / `beta2` at 1.0, or a non-positive `lr` / `eps`
 - Loading a weight array whose length does not match `num_weights`
-- `backward()` without a fresh `loss()` against the most recent `forward()` —
-  the stale-gradient guard raises `ValueError`. Each `loss()` seeds one
-  `backward()`, and `adam()` or a weights load invalidates a pending seed
+- `backward()` without a fresh `loss()` against the most recent
+  `forward()`. The stale-gradient guard raises `ValueError`:
+  - Each `loss()` seeds exactly one `backward()`.
+  - Another `forward()`, an `adam()`, or setting `weights` invalidates a
+    pending seed.
 - Forgetting `zero_grad` between batches — the gradient keeps summing
 - Feeding `observe` an accuracy (it wants lower-is-better)
 
@@ -321,24 +412,30 @@ Typical mistakes:
 
 | Mechanism | What is stored | Optimizer state? |
 |-----------|----------------|------------------|
-| `save` / `pickle` | Constructor config + all weights | **No** (Adam moments, step count, best snapshot are not saved) |
+| `save` / `pickle` | Every constructor argument + all weights | **No** (Adam moments, step count, best snapshot are not saved) |
 
-Pickle version is 2 as of 1.2.0 (weight layout depth, axis, tap, vertex).
-Version 1 pickles from 1.1.0 (depth, vertex, axis, tap) are rejected — retrain.
-Pickles from 1.2.0 load unchanged, except one saved with `tanh_last=True`,
-which is rejected: that option was removed in 1.3.0 and its weights compute a
-different function here.
-Newer libraries reject unknown future versions with an upgrade message.
+The pickle version is 2, as of 1.2.0 (weight layout depth, axis, tap,
+vertex). What loads:
+
+| Saved by | Loads? |
+|----------|--------|
+| 1.1.0 (version 1; layout depth, vertex, axis, tap) | No. Retrain. |
+| 1.2.0 | Yes, unchanged. |
+| 1.2.0 with `tanh_last=True` | No. That option was removed in 1.3.0, and its weights compute a different function here. |
+| A newer library (version above 2) | No. The error says to upgrade. |
 
 ```python
 net.save("model.pkl")
 net2 = hl.LCN.load("model.pkl")   # same ctor knobs + weights; fresh optimizer
 ```
 
-A pickle captures the whole product: the network reconstructs from the
-constructor knobs and the weight array is loaded verbatim. `forward` on the
-loaded instance reproduces the original bit for bit. To continue training a
-loaded model, just call `fit` — but know that Adam starts cold.
+A pickle holds everything needed to rebuild the network: the constructor
+knobs and the weight array, which is loaded verbatim.
+
+- On the same build of the package, `forward` on the loaded instance
+  reproduces the original bit for bit.
+- To continue training a loaded model, call `fit`. Adam starts cold,
+  because its state is not saved.
 
 The raw weight array is also yours through `net.weights` (settable), so any
 external format — `np.save`, HDF5, a database — works without pickle.
@@ -347,14 +444,14 @@ external format — `np.save`, HDF5, a database — works without pickle.
 
 ## Limitations
 
-- One `LCN` instance is **not thread-safe** for concurrent calls from
-  multiple host threads. Separate instances on separate threads are fine —
-  the extension releases the GIL during `forward` / `loss` / `backward` /
-  `adam`, so multi-instance threading gets real parallelism (see the
-  data-parallel recipe above; `accumulate_grad` is the merge).
-- `fit` computes no held-out metric and observes the **train** loss for
-  restore-best. For validation-driven restore-best, drive the explicit loop
-  and feed `observe` your own metric.
+- One `LCN` instance is **not thread-safe**: do not call it from two
+  threads at once.
+- Separate instances on separate threads are fine, and run in parallel.
+  The extension releases the GIL during `forward` / `loss` / `backward`
+  / `adam`. See the data-parallel recipe above.
+- `fit` computes no held-out metric; its restore-best follows the
+  **training** loss. To select on validation data, drive the explicit
+  loop and give `observe` your own metric.
 - `fit` drops a short tail each epoch so every Adam step sees exactly
   `batch_size` samples (unless the whole set is smaller than one batch).
 - There is no built-in noise, augmentation, or packing helper — hosts add
@@ -382,6 +479,28 @@ The C++ core is compiled into the extension itself.
 | field | Length-N float32 vector on the cube, indexed by vertex (the host packs domain data). |
 | depth, z_max | One gather-and-write over all vertices; z_max of them per pass. Constructor 0 means use dim. |
 | gather_span | Lookback window width, 2…6. |
+| axis | One of the dim bit positions of a vertex address. |
+| tap | One field in the lookback window. |
 | weights | All trainable weights: depth, axis, tap, vertex. Length N × dim × gather_span × z_max. |
+| x | An input field. |
+| v | A vertex address. |
+| host | Your code around the package. Host packing is how it places domain data on the N vertices. |
+| count | Number of samples passed to `fit`. |
+| width | Length of one target, 1 .. N. |
 | masked loss | A target narrower than N constrains only vertices 0..width−1. |
 | free hidden vertices | The unconstrained rest of the cube — computation without loss. |
+| SSE | Sum of squared errors between output and target over the target's width. |
+| gradient, grad | Derivative of the loss with respect to every weight, summed over the samples since `zero_grad`. |
+| batch, batch_size | The samples whose gradients are summed before one Adam step, and how many. |
+| epoch | One pass over the sample set. |
+| Adam | The optimizer: each step is the gradient's running mean divided by its running magnitude, times lr. |
+| lr | Learning rate: the Adam step size. |
+| cosine schedule | lr falls along a half cosine from `lr` to `lr × lr_min_frac` over the horizon. |
+| horizon | Number of epochs the cosine schedule spans: `lr_decay_epochs`, or `num_epochs` when that is 0. |
+| restore-best | Keep a copy of the weights from the epoch with the lowest observed metric and write it back at the end. |
+| stale-gradient guard | The check that makes `backward` raise unless a `loss` was taken against the most recent `forward`. |
+| one-hot ±1 | A class target: +1 at the labeled class's vertices, −1 at the others. |
+| T | Number of worker threads in the data-parallel recipe. |
+| master, worker | In that recipe: the network that owns the Adam step, and the clones that compute per-thread gradients. |
+| GIL | Python's global interpreter lock, which the extension releases during its heavy calls. |
+| pickle version | The integer stored in a saved model that identifies its layout; currently 2. |

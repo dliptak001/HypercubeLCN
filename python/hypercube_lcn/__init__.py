@@ -26,6 +26,7 @@ squared-error training wants. For an output confined to (-1, 1), apply
 
 from __future__ import annotations
 
+import operator
 import pathlib
 import pickle
 
@@ -118,10 +119,17 @@ class LCN:
         beta2: float = 0.999,
         eps: float = 1e-8,
     ):
-        if not isinstance(dim, int) or not (_DIM_MIN <= dim <= _DIM_MAX):
+        # Any integer type (a NumPy integer included), but not a float or
+        # a bool; stored as a plain int so the pickled config stays plain.
+        try:
+            dim_int = None if isinstance(dim, bool) else operator.index(dim)
+        except TypeError:
+            dim_int = None
+        if dim_int is None or not (_DIM_MIN <= dim_int <= _DIM_MAX):
             raise ValueError(
                 f"dim must be an integer in [{_DIM_MIN}, {_DIM_MAX}], got {dim!r}"
             )
+        dim = dim_int
         self._ctor = {
             "dim": dim,
             "seed": seed,
@@ -189,7 +197,7 @@ class LCN:
         Parameters
         ----------
         fields : ndarray
-            Shape ``(count, N)`` float32 input fields.
+            Shape ``(count, N)`` float32 input fields, count >= 1.
         targets : ndarray
             Shape ``(count, width)`` with width <= N. width == N is
             full-field regression; a smaller width masks the loss to
@@ -226,6 +234,8 @@ class LCN:
             raise ValueError(
                 f"target width must be in [1, {n}], got {targets.shape[1]}"
             )
+        if fields.shape[0] == 0:
+            raise ValueError("fit needs at least one sample, got 0")
         if epochs < 1:
             raise ValueError(f"epochs must be >= 1, got {epochs}")
         if batch_size < 1:

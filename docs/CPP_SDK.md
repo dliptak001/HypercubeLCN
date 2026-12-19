@@ -7,11 +7,6 @@ the forward pass, `Training` runs it backwards and steps the weights with
 Adam. Both live in two headers at the repository root, written in plain
 C++23 with no dependencies beyond the standard library.
 
-This is a **map API**, not a stream API: each sample is one full length-N
-field, one forward pass, one output field. There is no per-tick input
-sequence (that is
-[HypercubeESN](https://github.com/dliptak001/HypercubeESN)).
-
 The same product from Python: **[Python_SDK.md](Python_SDK.md)**.  
 Worked programs: **[examples/README.md](../examples/README.md)**.
 

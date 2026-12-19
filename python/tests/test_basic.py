@@ -4,6 +4,8 @@ Small cubes (dim 4-5) keep every test fast; the goal is contract
 coverage, not benchmark scores.
 """
 
+import pickle
+
 import numpy as np
 import pytest
 
@@ -44,6 +46,16 @@ def test_dim_bounds():
         hl.LCN(dim=3)
     with pytest.raises(ValueError):
         hl.LCN(dim=25)
+
+
+def test_dim_accepts_any_integer_type():
+    # A NumPy integer is an integer; a float or a bool is not.
+    net = hl.LCN(dim=np.int64(4))
+    assert net.dim == 4 and net.N == 16
+    assert type(pickle.loads(pickle.dumps(net))._ctor["dim"]) is int
+    for bad in (4.0, np.float32(4), True, "4", None):
+        with pytest.raises(ValueError):
+            hl.LCN(dim=bad)
 
 
 def test_bad_config_throws():
@@ -136,6 +148,22 @@ def test_fit_reduces_loss():
         net.forward(fields[i])
         last += net.loss(targets[i])
     assert last < first * 0.5
+
+
+def test_fit_rejects_empty_sample_set():
+    net = make_net(dim=4)
+    with pytest.raises(ValueError, match="at least one sample"):
+        net.fit(np.zeros((0, net.N), dtype=np.float32),
+                np.zeros((0, net.N), dtype=np.float32), epochs=1)
+
+
+def test_fit_smaller_than_one_batch_trains():
+    # Fewer samples than batch_size is one short batch, not an error.
+    net = make_net(dim=4)
+    before = net.weights
+    net.fit(np.ones((5, net.N), dtype=np.float32),
+            np.zeros((5, 4), dtype=np.float32), epochs=1, batch_size=32)
+    assert not np.array_equal(net.weights, before)
 
 
 def test_masked_loss_width():
