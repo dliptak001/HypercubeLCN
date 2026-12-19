@@ -119,10 +119,9 @@ The forward pass goes something like this.
     The last field written is the output.
 
 Training runs the same loops in reverse, and no depth is spared: the
-gradient reaches every weight at every depth. For the full story,
-[`docs/forward.md`](docs/forward.md) and
-[`docs/training.md`](docs/training.md) walk through the code loop by
-loop, with dim-4 examples small enough to check by hand.
+gradient reaches every weight at every depth. Both passes are short
+enough to read directly: [`Core.cpp`](Core.cpp) and
+[`Training.cpp`](Training.cpp).
 
 ### Weight count against an MLP
 

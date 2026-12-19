@@ -73,7 +73,7 @@
 static constexpr size_t kDim = 11;
 static constexpr size_t kN = size_t{1} << kDim;
 static constexpr int kClasses = 10;
-static constexpr int kEpochs = 50;
+static constexpr int kEpochs = 75;
 static constexpr int kBatch = 48;
 static constexpr uint64_t kShuffleSeed = 1;
 

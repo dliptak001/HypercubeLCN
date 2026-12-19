@@ -1,7 +1,5 @@
 # Hypercube LCN
 
-**Status: Python package 1.3.x. Weights are packed depth, axis, tap, vertex.**
-
 [![Build wheels](https://github.com/dliptak001/HypercubeLCN/actions/workflows/wheels.yml/badge.svg)](https://github.com/dliptak001/HypercubeLCN/actions/workflows/wheels.yml)
 [![PyPI](https://img.shields.io/pypi/v/hypercube-lcn)](https://pypi.org/project/hypercube-lcn/)
 [![Python](https://img.shields.io/pypi/pyversions/hypercube-lcn)](https://pypi.org/project/hypercube-lcn/)
@@ -109,11 +107,10 @@ few written (a configurable width, two to six). This acts as a short
 skip connection and keeps the input visible to the early depths.
 
 Training runs the forward pass's loops in reverse, and no depth is
-spared: the gradient reaches every weight at every depth. For the full story,
-[docs/forward.md](https://github.com/dliptak001/HypercubeLCN/blob/main/docs/forward.md) and
-[docs/training.md](https://github.com/dliptak001/HypercubeLCN/blob/main/docs/training.md)
-walk through the code loop by loop, with dim-4 examples small enough
-to check by hand.
+spared: the gradient reaches every weight at every depth. Both passes
+are short enough to read directly:
+[Core.cpp](https://github.com/dliptak001/HypercubeLCN/blob/main/Core.cpp) and
+[Training.cpp](https://github.com/dliptak001/HypercubeLCN/blob/main/Training.cpp).
 
 ---
 
@@ -296,8 +293,6 @@ These use easy made-up fields so the API is obvious — not scores to publish.
 | **[docs/Python_SDK.md](https://github.com/dliptak001/HypercubeLCN/blob/main/docs/Python_SDK.md)** | Canonical Python API — every method, layout, pickle, limits |
 | [docs/CPP_SDK.md](https://github.com/dliptak001/HypercubeLCN/blob/main/docs/CPP_SDK.md) | Native library guide (same product, C++) |
 | [Project README](https://github.com/dliptak001/HypercubeLCN#readme) | Product story and C++ demos from the repo root |
-| [docs/forward.md](https://github.com/dliptak001/HypercubeLCN/blob/main/docs/forward.md) | The forward pass, loop by loop, with hand-checkable examples |
-| [docs/training.md](https://github.com/dliptak001/HypercubeLCN/blob/main/docs/training.md) | Backprop and Adam through the same loops |
 | [examples/README.md](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/README.md) | The C++ example programs and datasets |
 
 ---

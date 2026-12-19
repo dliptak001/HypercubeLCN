@@ -1,7 +1,5 @@
 # HypercubeLCN Python SDK
 
-**Status: package 1.3.x. Weights are packed depth, axis, tap, vertex.**
-
 HypercubeLCN is a **locally connected network on a Boolean hypercube** — a
 deep feedforward net whose connectivity is the cube's own edges and whose
 weights are **all trained**. One class — `LCN` — owns the whole product:
@@ -13,7 +11,6 @@ sequence (that is
 [HypercubeESN](https://github.com/dliptak001/HypercubeESN)).
 
 C++ core and contracts: **[CPP_SDK.md](CPP_SDK.md)**.  
-The passes, loop by loop: **[forward.md](forward.md)** / **[training.md](training.md)**.  
 PyPI-facing package story: **[python/README.md](../python/README.md)**.  
 Package version: single source `python/hypercube_lcn/_version.py`
 (`hypercube_lcn.__version__` and wheel metadata both read it).

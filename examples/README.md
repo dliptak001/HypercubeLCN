@@ -1,8 +1,7 @@
 # HypercubeLCN examples
 
-Worked applications of the `Core` / `Training` library
-([docs/forward.md](../docs/forward.md),
-[docs/training.md](../docs/training.md)). Five build targets from
+Worked applications of the `Core` / `Training` library. Five build
+targets from
 three examples — the dim-11 Raman baseline, its dim-12 narrow-IO
 variant, and MNIST classification:
 
@@ -176,7 +175,7 @@ path; only its config and entry points are its own.
 
 | Symbol / term | Meaning |
 |---------------|---------|
-| Core, Training | The library's network and its trainer ([docs/forward.md](../docs/forward.md), [docs/training.md](../docs/training.md)). |
+| Core, Training | The library's network and its trainer. |
 | dim, N | Hypercube dimension and vertex count, N = 2ᵈⁱᵐ. |
 | bin | One of a spectrum's 2048 positions, in wavenumber order. |
 | vertex | A cube address, 0 … N−1. |

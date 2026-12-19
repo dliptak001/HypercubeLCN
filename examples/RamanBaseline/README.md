@@ -25,10 +25,7 @@ output back to bin order. Eight
 depths rewrite that field in place, each vertex mixing a span-4
 window of its neighbors' recent history through its own private
 weight table, and the last depth writes its sum raw — a baseline in
-counts is not confined to (-1, 1). The forward pass is
-[docs/forward.md](../../docs/forward.md); the backward pass that
-gives the 720 896 weights their values is
-[docs/training.md](../../docs/training.md).
+counts is not confined to (-1, 1).
 
 Train with `lcn_raman`, write selected spectra with
 `lcn_raman_extract`, plot with `plot_extracted.py`.
@@ -186,9 +183,9 @@ diameter of 11: the run buys eight neighbor-hops of reach, enough for
 information to cross most of the spectral line, without paying for
 the last three. And span 4 with eight depths means about 19 % of the
 weight table is dead — taps that land in the history stack's zero
-prefix and stay frozen at their random initial values
-([forward.md](../../docs/forward.md) works out why that costs nothing
-but memory).
+prefix and stay frozen at their random initial values. They always
+multiply zero, so their gradient is zero and they cost nothing but
+memory.
 
 ---
 

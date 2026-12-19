@@ -36,5 +36,14 @@ python python/examples/synthetic_regression.py
 | Full Python API | [`docs/Python_SDK.md`](../../docs/Python_SDK.md) |
 | C++ product guide | [`docs/CPP_SDK.md`](../../docs/CPP_SDK.md) |
 | Package readme | [`README.md`](../README.md) |
-| The forward pass, loop by loop | [`docs/forward.md`](../../docs/forward.md) |
-| Backprop through the same loops | [`docs/training.md`](../../docs/training.md) |
+
+## Definitions
+
+| Symbol / term | Meaning |
+|---------------|---------|
+| hypercube-lcn | The Python package's name on PyPI; imported as `hypercube_lcn`. |
+| N | Field length, 2ᵈⁱᵐ: one value per cube vertex. |
+| field | A length-N float32 array, the network's input or output. |
+| fit | The package's one-call training loop. |
+| MSE | Mean squared error. |
+| held-out | Data the network was not trained on. |
