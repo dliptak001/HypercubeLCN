@@ -76,8 +76,8 @@
 static constexpr size_t kDim = 11;
 static constexpr size_t kN = size_t{1} << kDim;
 static constexpr int kClasses = 10;
-static constexpr int kEpochs = 50;
-static constexpr int kBatch = 48;
+static constexpr int kEpochs = 60;
+static constexpr int kBatch = 96;
 static constexpr uint64_t kShuffleSeed = 1;
 
 // Data-parallel workers: each has a Core that borrows the master's

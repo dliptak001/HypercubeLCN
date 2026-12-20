@@ -29,7 +29,7 @@ struct RamanSplit;
 constexpr size_t kDim = 11;
 constexpr size_t kN = size_t{1} << kDim;
 constexpr int kEpochs = 100;
-constexpr int kBatch = 48;
+constexpr int kBatch = 24;
 constexpr uint64_t kShuffleSeed = 1;
 
 // Data-parallel training workers (worker_pool.h): each has a Core that
