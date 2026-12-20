@@ -25,6 +25,11 @@ gradients through every layer and steps the weights with Adam.
 That is the whole architecture. There is no preprocessor, no
 reservoir, no separate readout — the cube is the model.
 
+The wiring is not new: it is the bit-flip pattern of Butterfly and
+Kaleidoscope matrices.
+[Prior work](#prior-work-butterfly-kaleidoscope-and-monarch-matrices)
+says what the LCN shares with them and where it differs.
+
 This is the opposite bet from the sibling projects. HypercubeEtalon,
 HypercubeWTF, and HypercubeCascade all put a *frozen random*
 hypercube stage in front of a small trained readout, and the point of
@@ -101,6 +106,63 @@ The LCN also has no biases, where an MLP would add N per layer.
 
 ---
 
+## Prior work: Butterfly, Kaleidoscope and Monarch matrices
+
+The wiring in this network is not new. Connecting position `v` to
+`v XOR (1 << a)` is the pattern of the fast Fourier transform, and a
+well-known family of trainable structured matrices is built on it:
+
+- **Butterfly matrices**: [Dao et al., ICML 2019](https://arxiv.org/abs/1903.05895)
+- **Kaleidoscope matrices**: [Dao et al., ICLR 2020](https://arxiv.org/abs/2012.14966)
+- **Monarch matrices**: [Dao et al., ICML 2022](https://arxiv.org/abs/2204.00595)
+
+Anyone who knows that work will see the LCN as a relative of it, and
+it is one. This section says what the two share, where they part, and
+what this repository has not yet shown.
+
+**What they share.** Both work on N = 2^dim positions. Both connect
+positions whose numbers differ in one bit. Both give every position
+its own weights.
+
+**Where they part.** A Butterfly matrix is one large matrix written as
+a product of dim sparse ones, called stages. It is a cheap stand-in
+for a dense weight matrix inside some other network. The LCN is the
+network itself.
+
+| | Butterfly matrix | LCN |
+|---|------------------|-----|
+| What it is | One linear map, for use as a layer's weight matrix | A whole network |
+| What one stage reads | Each position reads itself and one partner, across one bit | Each vertex reads all dim neighbors, across every bit, and not itself |
+| Between stages | Nothing. The stages multiply into a single matrix | tanh after every layer but the last |
+| Earlier stages | Not read | Read, through the lookback |
+| Routes between two positions | Exactly one | Many. Two vertices h bits apart have h! shortest routes |
+| Weights | About 2 × N × dim for the whole matrix | N × dim × lookback for each layer |
+
+Kaleidoscope matrices are products of Butterfly matrices and their
+transposes. Monarch matrices are products of two block-diagonal
+matrices. Both are still single linear maps.
+
+**What it costs.** The LCN is the more expensive of the two. A
+Butterfly matrix at N = 2048 has about 45,000 weights. The Raman
+dim-11 network has 720,896, which is 16 times as many. The LCN is not
+a cheaper way to do a Butterfly matrix's job. It is also CPU code,
+where Monarch matrices were designed to run well on GPUs.
+
+**What we claim.** Not the wiring. The claim is the network built on
+it. A network that uses Butterfly matrices applies its nonlinearity
+once per matrix, after all dim stages. The LCN applies one after every
+stage, mixes every bit at every stage, and lets each stage read the
+ones before it. Those are three changes to the object, not a new name
+for it.
+
+**What is not shown here.** This repository has no comparison against
+a Butterfly or Monarch network of the same weight count. The results
+below show what the LCN does. They do not show that it does better
+than those methods. A comparison at matched weight count is the
+experiment that would settle it.
+
+---
+
 ## Raman baseline extraction (a vibrational spectroscopy application)
 
 The benchmark is the one the sibling projects established: recover
@@ -142,9 +204,10 @@ four threads. The write-up is
 
 ### C++
 
-The whole library is two classes in four files:
-[`Core.h`](Core.h) / [`Core.cpp`](Core.cpp) and
-[`Training.h`](Training.h) / [`Training.cpp`](Training.cpp), written
+The whole library is two classes in five files:
+[`Core.h`](Core.h) / [`Core.cpp`](Core.cpp),
+[`Training.h`](Training.h) / [`Training.cpp`](Training.cpp), and
+[`Rng.h`](Rng.h), a small header that `Core.cpp` includes. It is written
 in plain C++23 with no dependencies beyond the standard library.
 Compile the two sources into your project, or add this repository
 with CMake and link the `HypercubeLCNCore` target, and you have the
@@ -197,6 +260,7 @@ Apache 2.0 — see [LICENSE](LICENSE).
 | field | N floats, one per vertex. The input, the output, and every layer's result are fields. |
 | layer, depth | One step in which every vertex reads its neighbors and writes a new value. The code calls it a depth. |
 | lookback | How many of the most recent fields each layer reads, two to six. |
+| Butterfly matrix, stage | Prior work related to this network: one large matrix written as a product of dim sparse matrices, the stages. Each stage mixes pairs of positions that differ in one bit. |
 | frozen stage, readout | In the sibling projects: an untrained hypercube stage, and the small trained layer that reads it. |
 | baseline | The slow fluorescence background under a Raman spectrum's peaks. |
 | free hidden units | Vertices that carry neither input nor target: fed zeros, with no target in the loss. |

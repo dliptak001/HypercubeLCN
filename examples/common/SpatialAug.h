@@ -25,7 +25,7 @@ namespace hcnn {
  *      integer shift about the image center (one sample, not chained warps).
  *   2) Optional **mild elastic** (Simard-style): smooth random displacement
  *      field, then bilinear sample. Applied after affine when both run.
- *   3) Optional Gaussian **noise** after geometry; values are clipped to
+ *   3) Optional **noise**, close to normal, after geometry; values are clipped to
  *      [value_min, value_max] when noise runs (geometry-only paths do not clip).
  *
  * Defaults are identity (no augmentation). `None()` sets `enabled = false`

@@ -60,8 +60,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      # The source package is the python/ tree plus a copy of Core and
-      # Training in core/ (sdist.force-include in python/pyproject.toml).
+      # The source package is the python/ tree plus a copy of Core,
+      # Training and Rng.h in core/ (sdist.force-include in
+      # python/pyproject.toml).
       # pip compiles it on a system that has no matching wheel.
       - run: pipx run build --sdist python
 

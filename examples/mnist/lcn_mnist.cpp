@@ -37,8 +37,9 @@
 /// DualPlaneResize + aug + zero-centered fields + striped readout:
 ///   z_max 10: 99.31 % test / 99.45 % train, best epoch 59, 4.4 min @ 4 threads
 ///
-/// Optional test-only AWGN (additive white Gaussian noise) on the input
-/// field, after the [0, 1] remap; training stays clean. Demo knobs
+/// Optional test-only added noise on the input field, after the [0, 1]
+/// remap; training stays clean. The noise is close to normal (RngNormal).
+/// Demo knobs
 /// kTestNoiseSweep / Start / End / Step. Off = clean test. On = train once,
 /// then score sigma = start, start+step, ... while <= end and print a table.
 ///
@@ -475,7 +476,8 @@ static std::vector<float> MakeTestNoiseGrid()
     return grid;
 }
 
-/// In-place i.i.d. Gaussian on an input field (no clamp). No-op if sigma <= 0.
+/// In-place noise on an input field, an independent RngNormal draw times
+/// sigma for each value (no clamp). No-op if sigma <= 0.
 /// Seeded by sample index, so every sigma sees the same noise pattern,
 /// scaled.
 static void AddTestFieldNoise(std::span<float> field, size_t sample_index,

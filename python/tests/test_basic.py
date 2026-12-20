@@ -1,6 +1,6 @@
 """Basic tests for the hypercube_lcn package.
 
-Small cubes (dim 4-5) keep every test fast; the goal is contract
+Small cubes (dim 4-6) keep every test fast; the goal is contract
 coverage, not benchmark scores.
 """
 

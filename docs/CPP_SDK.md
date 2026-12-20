@@ -38,7 +38,8 @@ Requirements:
 
 The library target is **`HypercubeLCNCore`**: `Core.cpp` and
 `Training.cpp` as a static library, with the repository root as its
-public include directory.
+public include directory. `Core.cpp` also includes `Rng.h`, which sits
+beside it; copy that header too if you compile the sources yourself.
 
 ### From your own project
 
@@ -99,7 +100,7 @@ Data locations and run notes: [examples/README.md](../examples/README.md).
 ## Quick start
 
 A complete toy regression. It compiles as shown. Built with GCC in
-Release, the printed loss falls from about 6.5 to about 0.07; the exact
+Release, the printed loss falls from about 6.6 to about 0.07; the exact
 figures depend on the compiler and its standard library.
 
 ```cpp
@@ -219,6 +220,7 @@ struct TrainingConfig {
 | `dim` | Large enough that N = 2^dim holds one sample. The Raman runs use 11 and 12. |
 | `z_max` | Each depth passes values one step along the cube, so two vertices whose addresses differ in z bits need z depths to affect each other. The default, dim, covers every pair. |
 | `gather_span` | The lookback: each depth reads the outputs of the last `gather_span` layers, with the input counted as one. A larger value adds weights in proportion. The Raman runs use 4. |
+| `seed` | Any value. A seed gives the same starting weights on every compiler and platform. |
 | `restore_best` | Turn it on for real runs, and give `Observe` a validation score. |
 
 ### Core
