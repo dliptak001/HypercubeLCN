@@ -14,8 +14,10 @@
 #include <stdexcept>
 #include <string>
 
-#include "../Core.h"
-#include "../Training.h"
+// Found through the include path CMakeLists.txt sets: the repository root
+// in a clone, core/ in the source package.
+#include "Core.h"
+#include "Training.h"
 
 namespace py = pybind11;
 

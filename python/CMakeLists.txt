@@ -35,7 +35,22 @@ else()
 endif()
 
 # ── Core sources compiled directly into the module (PIC required) ──
-set(CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/..")
+# In a clone of the repository they sit at its root, one level up. In the
+# source package from PyPI they sit in core/, where pyproject.toml
+# (sdist.force-include) puts a copy. The repository is tried first.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../Core.cpp"
+   AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../Training.cpp")
+    set(CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/..")
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/core/Core.cpp")
+    set(CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/core")
+else()
+    message(FATAL_ERROR
+        "Core.cpp and Training.cpp were not found, in ../ or in core/. "
+        "Build from a clone of https://github.com/dliptak001/HypercubeLCN "
+        "(pip install ./python), or from the hypercube-lcn source package "
+        "on PyPI.")
+endif()
+message(STATUS "hypercube_lcn core sources: ${CORE_DIR}")
 set(CORE_SOURCES
     ${CORE_DIR}/Core.cpp
     ${CORE_DIR}/Training.cpp

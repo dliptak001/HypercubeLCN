@@ -32,7 +32,8 @@ endif()
 
 # SDK surface: Core and Training, nothing else. The Python wheel
 # compiles these two sources itself (PIC); keep python/CMakeLists.txt
-# CORE_SOURCES in step with this list.
+# CORE_SOURCES in step with this list, and the sdist.force-include list
+# in python/pyproject.toml, which puts them in the Python source package.
 add_library(HypercubeLCNCore STATIC
         Core.cpp
         Training.cpp)

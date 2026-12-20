@@ -1,5 +1,5 @@
 [build-system]
-requires = ["scikit-build-core>=0.10", "pybind11>=3.0"]
+requires = ["scikit-build-core>=1.0", "pybind11>=3.0"]
 build-backend = "scikit_build_core.build"
 
 [project]
@@ -37,6 +37,17 @@ test = ["pytest>=7.0"]
 [tool.scikit-build]
 cmake.build-type = "Release"
 wheel.packages = ["hypercube_lcn"]
+
+# The network's C++ sources sit at the repository root, outside python/.
+# These lines put a copy of them in the source package, under core/, so
+# that it builds without the rest of the repository. CMakeLists.txt looks
+# in both places. Keep this list in step with CORE_SOURCES there.
+# sdist.force-include needs scikit-build-core 1.0 or later.
+[tool.scikit-build.sdist.force-include]
+"../Core.cpp" = "core/Core.cpp"
+"../Core.h" = "core/Core.h"
+"../Training.cpp" = "core/Training.cpp"
+"../Training.h" = "core/Training.h"
 
 # Version: edit only hypercube_lcn/_version.py
 [tool.scikit-build.metadata.version]

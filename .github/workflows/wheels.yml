@@ -60,10 +60,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      # Archives the python/ package tree for PyPI completeness. From-source
-      # installs still need a full repo clone (Core.cpp / Training.cpp sit
-      # outside python/) — see docs/Python_SDK.md.
+      # The source package is the python/ tree plus a copy of Core and
+      # Training in core/ (sdist.force-include in python/pyproject.toml).
+      # pip compiles it on a system that has no matching wheel.
       - run: pipx run build --sdist python
+
+      - name: List the source package
+        run: tar -tzf python/dist/*.tar.gz
+
+      # Prove the source package builds on its own: install it into a clean
+      # environment and run the tests from a directory outside the checkout.
+      # A failure here also stops the publish job.
+      - name: Install from the source package and test
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install python/dist/*.tar.gz "pytest>=7.0"
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/venv/bin/pytest" "$GITHUB_WORKSPACE/python/tests" -v --tb=short --import-mode=importlib
 
       - uses: actions/upload-artifact@v7
         with:
