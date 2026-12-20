@@ -4,6 +4,7 @@
 #include "BaselineExtractor.h"
 #include "RamanDataset.h"
 #include "RamanNorm.h"
+#include "Rng.h"
 #include "worker_pool.h"
 
 #include <algorithm>
@@ -136,7 +137,7 @@ void BaselineExtractor::Train(const RamanSplit& split, EpochTick tick)
     for (int epoch = 0; epoch < kEpochs; ++epoch)
     {
         train_->SetEpoch(epoch, kEpochs);
-        std::shuffle(order.begin(), order.end(), rng);
+        RngShuffle(order, rng);
         float loss_sum = 0.f;
         size_t nseen = 0;
         for (size_t start = 0; start < n_use; start += batch)

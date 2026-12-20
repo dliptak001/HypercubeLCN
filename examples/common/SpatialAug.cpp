@@ -2,6 +2,7 @@
 // Copyright 2026 David Charles Liptak
 
 #include "SpatialAug.h"
+#include "Rng.h"
 
 #include <algorithm>
 #include <cmath>
@@ -248,7 +249,7 @@ static void gaussian_blur_2d(float* field, int height, int width,
 }
 
 /**
- * Simard-style elastic: random N(0,1) fields, Gaussian smooth, rescale so
+ * Simard-style elastic: random fields (RngNormal), Gaussian smooth, rescale so
  * max |component| is `alpha` pixels, then bilinear sample src -> dst.
  *
  * After normalize, max(|dx[i]|, |dy[i]|) over all i equals `alpha` (or 0 if
@@ -258,14 +259,13 @@ static void gaussian_blur_2d(float* field, int height, int width,
 static void warp_elastic(const float* src, float* dst,
                          int height, int width,
                          float alpha, float sigma, float border,
-                         std::mt19937& rng,
+                         std::mt19937_64& rng,
                          float* dx, float* dy, float* blur_tmp) {
     const std::size_t n =
         static_cast<std::size_t>(height) * static_cast<std::size_t>(width);
-    std::normal_distribution<float> unit(0.0f, 1.0f);
     for (std::size_t i = 0; i < n; ++i) {
-        dx[i] = unit(rng);
-        dy[i] = unit(rng);
+        dx[i] = static_cast<float>(RngNormal(rng));
+        dy[i] = static_cast<float>(RngNormal(rng));
     }
     gaussian_blur_2d(dx, height, width, sigma, blur_tmp);
     gaussian_blur_2d(dy, height, width, sigma, blur_tmp);
@@ -307,7 +307,7 @@ void SpatialAugmenter::set_config(const SpatialAugConfig& cfg) {
 
 void SpatialAugmenter::apply(const float* in, float* out,
                                  int height, int width,
-                                 std::mt19937& rng) const {
+                                 std::mt19937_64& rng) const {
     if (!in || !out) {
         throw std::runtime_error("SpatialAugmenter::apply: null buffer");
     }
@@ -346,28 +346,29 @@ void SpatialAugmenter::apply(const float* in, float* out,
     float shear_y = 0.0f;
     int dy = 0, dx = 0;
 
+    // Portable draws (Rng.h): one double multiply each, then narrowed.
     if (do_rot) {
-        std::uniform_real_distribution<float> dist(-rot_span, rot_span);
-        deg = dist(rng);
+        deg = static_cast<float>(RngUniform11(rng) * rot_span);
     }
     if (do_scale) {
         const float lo = std::max(s_lo, 1e-6f);
         const float hi = std::max(s_hi, lo);
-        std::uniform_real_distribution<float> dist(lo, hi);
-        scale = dist(rng);
+        // Narrowed before the add: a multiply and an add left together
+        // may be fused into one instruction, which rounds differently.
+        const double width_s = static_cast<double>(hi) - lo;
+        scale = lo + static_cast<float>(RngUniform01(rng) * width_s);
     }
     if (do_shift) {
-        std::uniform_int_distribution<int> dist(-shift_span, shift_span);
-        dy = dist(rng);
-        dx = dist(rng);
+        const std::uint32_t choices =
+            2u * static_cast<std::uint32_t>(shift_span) + 1u;
+        dy = static_cast<int>(RngBelow(rng, choices)) - shift_span;
+        dx = static_cast<int>(RngBelow(rng, choices)) - shift_span;
     }
     if (shear_x_span > 0.0f) {
-        std::uniform_real_distribution<float> dist(-shear_x_span, shear_x_span);
-        shear_x = dist(rng);
+        shear_x = static_cast<float>(RngUniform11(rng) * shear_x_span);
     }
     if (shear_y_span > 0.0f) {
-        std::uniform_real_distribution<float> dist(-shear_y_span, shear_y_span);
-        shear_y = dist(rng);
+        shear_y = static_cast<float>(RngUniform11(rng) * shear_y_span);
     }
 
     if (do_geom && in == out) {
@@ -406,15 +407,17 @@ void SpatialAugmenter::apply(const float* in, float* out,
     }
 
     if (do_noise) {
-        std::normal_distribution<float> dist(0.0f, cfg_.noise_sigma);
-        for (std::size_t i = 0; i < n; ++i)
-            out[i] = clampf(out[i] + dist(rng), cfg_.value_min, cfg_.value_max);
+        const double sd = cfg_.noise_sigma;
+        for (std::size_t i = 0; i < n; ++i) {
+            const float noise = static_cast<float>(RngNormal(rng) * sd);
+            out[i] = clampf(out[i] + noise, cfg_.value_min, cfg_.value_max);
+        }
     }
 }
 
 void SpatialAugmenter::apply_batch(const float* in, float* out,
                                        int batch, int height, int width,
-                                       std::mt19937& rng) const {
+                                       std::mt19937_64& rng) const {
     if (batch < 0) {
         throw std::runtime_error(
             "SpatialAugmenter::apply_batch: batch must be >= 0");

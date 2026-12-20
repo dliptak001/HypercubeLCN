@@ -2,7 +2,9 @@
 // Copyright 2026 David Charles Liptak
 //
 // Ported from HypercubeCNN's HCNNSpatialAug.h/.cpp for the LCN
-// examples. Not part of the Core library.
+// examples. Not part of the Core library. Unlike the original, the
+// random draws go through Rng.h, so a seed gives the same draws on
+// every compiler.
 
 #pragma once
 
@@ -68,7 +70,8 @@ struct SpatialAugConfig {
     /// Larger = smoother / more global warp. Ignored when elastic_alpha == 0.
     float elastic_sigma = 0.0f;
 
-    /// Additive Gaussian noise N(0, noise_sigma^2) after warp. 0 = off.
+    /// Additive noise after warp, close to normal with mean 0 and standard
+    /// deviation noise_sigma (RngNormal). 0 = off.
     float noise_sigma = 0.0f;
 
     /// Clip range after noise. Must satisfy value_min <= value_max (validated).
@@ -117,7 +120,7 @@ struct SpatialAugConfig {
  * cfg.border_value = -1.0f;
  *
  * hcnn::SpatialAugmenter aug(cfg);
- * std::mt19937 rng(seed);
+ * std::mt19937_64 rng(seed);
  * aug.apply(src, dst, height, width, rng);
  * @endcode
  */
@@ -145,7 +148,7 @@ public:
      */
     void apply(const float* in, float* out,
                int height, int width,
-               std::mt19937& rng) const;
+               std::mt19937_64& rng) const;
 
     /**
      * Augment `batch` images packed contiguously (sample stride = height*width).
@@ -153,7 +156,7 @@ public:
      */
     void apply_batch(const float* in, float* out,
                      int batch, int height, int width,
-                     std::mt19937& rng) const;
+                     std::mt19937_64& rng) const;
 
 private:
     SpatialAugConfig cfg_;

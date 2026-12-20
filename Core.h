@@ -13,9 +13,11 @@ struct CoreConfig
 {
     /// Hypercube dimension; N = 2^dim vertices. Must be in [4, 24].
     size_t dim = 8;
-    /// Seed for the initial weight draw: each weight is normal with mean 0
-    /// and standard deviation 1 / sqrt(dim * gather_span). dim * gather_span
-    /// is how many values one vertex reads at one depth.
+    /// Seed for the initial weight draw: each weight is close to normal,
+    /// with mean 0 and standard deviation 1 / sqrt(dim * gather_span), and
+    /// never beyond 6 standard deviations. dim * gather_span is how many
+    /// values one vertex reads at one depth. A seed gives the same weights
+    /// on every compiler and platform.
     uint64_t seed = 934791766227647176;
     /// Number of depths (layers). 0 = use dim, else must be >= 2. Each
     /// depth moves information one cube edge. So 2 depths are the fewest

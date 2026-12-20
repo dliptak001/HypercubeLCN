@@ -4,6 +4,7 @@ Small cubes (dim 4-5) keep every test fast; the goal is contract
 coverage, not benchmark scores.
 """
 
+import math
 import pickle
 
 import numpy as np
@@ -90,6 +91,66 @@ def test_bad_config_throws():
         make_net(lr_min_frac=float("nan"))
     with pytest.raises(ValueError):
         make_net(eps=float("inf"))
+
+
+# ── Starting weights are the same on every platform ──
+
+def _mt19937_64(seed):
+    """std::mt19937_64 as the C++ standard defines it, in plain Python
+    integers. Yields its 64-bit outputs."""
+    mask = (1 << 64) - 1
+    n, m = 312, 156
+    mt = [seed & mask]
+    for i in range(1, n):
+        prev = mt[-1]
+        mt.append((6364136223846793005 * (prev ^ (prev >> 62)) + i) & mask)
+    while True:
+        for i in range(n):
+            x = (mt[i] & 0xFFFFFFFF80000000) | (mt[(i + 1) % n] & 0x7FFFFFFF)
+            xa = x >> 1
+            if x & 1:
+                xa ^= 0xB5026F5AA96619E9
+            mt[i] = mt[(i + m) % n] ^ xa
+        for y in mt:
+            y ^= (y >> 29) & 0x5555555555555555
+            y ^= (y << 17) & 0x71D67FFFEDA60000
+            y ^= (y << 37) & 0xFFF7EEE000000000
+            y ^= y >> 43
+            yield y
+
+
+def test_reference_engine_matches_the_standard():
+    # The C++ standard gives this check value: the 10000th output of a
+    # default-seeded std::mt19937_64.
+    gen = _mt19937_64(5489)
+    for _ in range(9999):
+        next(gen)
+    assert next(gen) == 9981545732273789042
+
+
+@pytest.mark.parametrize("dim,span,seed", [
+    (4, 2, 7),
+    (5, 3, 934791766227647176),
+    (6, 6, 2**64 - 1),
+])
+def test_starting_weights_are_portable(dim, span, seed):
+    # Core draws each weight as RngNormal times PortableInvSqrt(dim *
+    # gather_span) (both in Rng.h), then narrows it to float. The same
+    # steps in Python integers must give the same bits, on every
+    # compiler and platform.
+    net = hl.LCN(dim=dim, gather_span=span, seed=seed)
+    gen = _mt19937_64(seed)
+    sd = math.isqrt((1 << 62) // (dim * span)) * 2.0**-31
+    count = 256
+    want = np.empty(count, dtype=np.float32)
+    for k in range(count):
+        total = 0
+        for _ in range(6):
+            r = next(gen)
+            total += (r >> 32) + (r & 0xFFFFFFFF)
+        centered = total - 6 * 0xFFFFFFFF
+        want[k] = np.float32(centered * 2.0**-32 * sd)
+    np.testing.assert_array_equal(net.weights[:count], want)
 
 
 # ── Forward ──

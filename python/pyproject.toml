@@ -46,6 +46,7 @@ wheel.packages = ["hypercube_lcn"]
 [tool.scikit-build.sdist.force-include]
 "../Core.cpp" = "core/Core.cpp"
 "../Core.h" = "core/Core.h"
+"../Rng.h" = "core/Rng.h"
 "../Training.cpp" = "core/Training.cpp"
 "../Training.h" = "core/Training.h"
 

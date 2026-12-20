@@ -34,6 +34,7 @@ endif()
 # compiles these two sources itself (PIC); keep python/CMakeLists.txt
 # CORE_SOURCES in step with this list, and the sdist.force-include list
 # in python/pyproject.toml, which puts them in the Python source package.
+# That list also names every header these sources include (Rng.h is one).
 add_library(HypercubeLCNCore STATIC
         Core.cpp
         Training.cpp)

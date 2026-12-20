@@ -33,9 +33,9 @@
 /// then the augmented image is embedded — never the other way around.
 /// The test set is embedded once, clean.
 ///
-/// Reference run (50 epochs, clean test; details in README.md) —
+/// Reference run (60 epochs, batch 96, clean test; details in README.md) —
 /// DualPlaneResize + aug + zero-centered fields + striped readout:
-///   z_max 10: 99.28 % test / 99.31 % train, best epoch 42, 4.4 min @ 4 threads
+///   z_max 10: 99.31 % test / 99.45 % train, best epoch 59, 4.4 min @ 4 threads
 ///
 /// Optional test-only AWGN (additive white Gaussian noise) on the input
 /// field, after the [0, 1] remap; training stays clean. Demo knobs
@@ -48,6 +48,7 @@
 /// Data: C:\HypercubeAI\data\mnist (uncompressed MNIST IDX files).
 
 #include "Core.h"
+#include "Rng.h"
 #include "Training.h"
 #include "SpatialAug.h"
 #include "SpatialEmbed.h"
@@ -232,7 +233,7 @@ struct Workers
 /// Per-sample augmentation seed (splitmix64 finalizer over kAugSeed,
 /// epoch, sample index): the augmentation stream is a pure function of
 /// the sample and epoch, so it is independent of thread count.
-static uint32_t AugSeedFor(int epoch, size_t sample_idx)
+static uint64_t AugSeedFor(int epoch, size_t sample_idx)
 {
     uint64_t z = (static_cast<uint64_t>(kAugSeed) << 34)
         ^ (static_cast<uint64_t>(static_cast<uint32_t>(epoch)) << 20)
@@ -240,7 +241,7 @@ static uint32_t AugSeedFor(int epoch, size_t sample_idx)
     z += 0x9e3779b97f4a7c15ULL;
     z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
     z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
-    return static_cast<uint32_t>(z ^ (z >> 31));
+    return z ^ (z >> 31);
 }
 
 // =============================================================================
@@ -374,7 +375,7 @@ static void TrainClassifier(Training& train, Workers& ws,
     for (int epoch = 0; epoch < kEpochs; ++epoch)
     {
         train.SetEpoch(epoch, kEpochs);
-        std::shuffle(order.begin(), order.end(), rng);
+        RngShuffle(order, rng);
         float loss_sum = 0.f;
         size_t nseen = 0;
         for (size_t start = 0; start < n_use; start += batch)
@@ -394,7 +395,7 @@ static void TrainClassifier(Training& train, Workers& ws,
                     // Fresh geometry + noise each epoch, then embed.
                     // Identity config (kAugEnabled false) makes apply()
                     // a pure copy.
-                    std::mt19937 aug_rng(AugSeedFor(epoch, idx));
+                    std::mt19937_64 aug_rng(AugSeedFor(epoch, idx));
                     aug.apply(s.pixels.data(), wk.aug_img.data(),
                               kImgSide, kImgSide, aug_rng);
                     emb.embed(wk.aug_img.data(), kImgSide, kImgSide,
@@ -482,11 +483,11 @@ static void AddTestFieldNoise(std::span<float> field, size_t sample_index,
 {
     if (sigma <= 0.0f)
         return;
-    std::mt19937 rng(kTestNoiseSeedBase
+    std::mt19937_64 rng(kTestNoiseSeedBase
         + static_cast<unsigned>(sample_index) * 9973u);
-    std::normal_distribution<float> dist(0.0f, sigma);
+    const double sd = sigma;
     for (float& v : field)
-        v += dist(rng);
+        v += static_cast<float>(RngNormal(rng) * sd);
 }
 
 /// Test accuracy with noise of @p sigma added to a copy of every field.

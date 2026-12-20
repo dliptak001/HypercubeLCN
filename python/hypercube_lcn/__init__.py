@@ -65,8 +65,9 @@ class LCN:
     dim : int
         Hypercube dimension (4-24). N = 2^dim field length.
     seed : int
-        Weight-init seed. Each weight is normal with standard deviation
-        1 / sqrt(dim * gather_span).
+        Weight-init seed. Each weight is close to normal, with standard
+        deviation 1 / sqrt(dim * gather_span) and never beyond 6 standard
+        deviations. A seed gives the same weights on every platform.
     z_max : int
         Depth count; 0 (default) = use ``dim``, else must be >= 2.
     gather_span : int

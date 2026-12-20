@@ -2,6 +2,7 @@
 // Copyright 2026 David Charles Liptak
 
 #include "Core.h"
+#include "Rng.h"
 
 #include <algorithm>
 #include <bit>
@@ -184,11 +185,14 @@ Core::Core(const CoreConfig& cfg)
     s_.assign(n_ * (z_max_ + gather_span_), 0.f);
     o_.assign(n_, 0.f);
     w_.resize(n_ * dim_ * gather_span_ * z_max_);
+    // RngNormal and one double multiply per weight, so a seed gives the
+    // same weights on every compiler. The scale comes from integer steps
+    // (PortableInvSqrt): 1.0 / std::sqrt may be replaced by an
+    // approximation under fast-math.
     std::mt19937_64 rng(rng_seed_);
-    std::normal_distribution<float> dist(
-        0.f, 1.f / std::sqrt(static_cast<float>(dim_ * gather_span_)));
+    const double sd = PortableInvSqrt(dim_ * gather_span_);
     for (float& w : w_)
-        w = dist(rng);
+        w = static_cast<float>(RngNormal(rng) * sd);
     wp_ = w_.data();
 }
 
