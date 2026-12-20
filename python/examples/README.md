@@ -18,12 +18,19 @@ The script is in the GitHub repository; pip does not install it. If you
 only want a snippet, use the [Quick start](../README.md#quick-start) in
 the package README.
 
-From the root of a clone:
+Download the repository, install the package, and start the script from
+the repository's top folder:
 
 ```bash
-pip install hypercube-lcn      # or: pip install ./python
+git clone https://github.com/dliptak001/HypercubeLCN.git
+cd HypercubeLCN
+pip install hypercube-lcn
 python python/examples/synthetic_regression.py
 ```
+
+To use the package built from the downloaded source instead of the one on
+PyPI, replace the third line with `pip install ./python`, which needs a
+C++ compiler.
 
 ## See also
 
