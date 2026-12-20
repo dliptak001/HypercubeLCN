@@ -203,6 +203,20 @@ def test_grad_accumulates_and_zeroes():
     assert not np.any(net.grad)
 
 
+def test_adam_tiny_gradient_keeps_weights_finite():
+    # A gradient this small squares to a number too small to be a normal
+    # float. The step must still leave every weight finite. It is also
+    # far too small to move a weight.
+    net = make_net(dim=4)
+    before = net.weights
+    net.zero_grad()
+    net.accumulate_grad(np.full(net.num_weights, 1e-20, dtype=np.float32))
+    net.adam()
+    after = net.weights
+    assert np.all(np.isfinite(after))
+    np.testing.assert_allclose(after, before, rtol=0, atol=1e-6)
+
+
 def test_accumulate_grad_merges_workers():
     # Data-parallel contract: worker gradients merged into the master
     # match the same samples run serially on one instance.
@@ -303,6 +317,26 @@ def test_reset_clears_optimizer():
     net.reset()
     assert not net.has_best
     assert net.best_epoch == -1
+    assert net.best_metric == float("inf")
+
+
+def test_no_best_before_any_observe():
+    net = make_net(dim=4, restore_best=True)
+    assert not net.has_best
+    assert net.best_epoch == -1
+    assert net.best_metric == float("inf")
+
+
+def test_observe_ignores_non_finite_metrics():
+    net = make_net(dim=4, restore_best=True)
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        net.observe(bad, 0)
+        assert not net.has_best
+    net.observe(1.0, 1)
+    assert net.has_best and net.best_epoch == 1
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        net.observe(bad, 2)
+        assert net.best_epoch == 1 and net.best_metric == 1.0
 
 
 # ── Weights / persistence ──
