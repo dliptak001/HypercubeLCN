@@ -177,9 +177,6 @@ trains in **3 minutes 2 seconds** on the same four threads. The
 write-up is
 [`examples/RamanBaselineNarrowIO/`](examples/RamanBaselineNarrowIO/README.md).
 
-That run has 1,572,864 weights against 10,000 training spectra. Each
-spectrum supplies 2048 target values, though, so the training set
-holds about 20 million of them.
 
 ---
 
