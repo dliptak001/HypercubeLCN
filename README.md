@@ -114,7 +114,7 @@ training spectra and 2,000 validation spectra, scored as RMSE in raw
 counts.
 
 The LCN, with a dim-11 cube matched to the 2048-bin spectrum and
-every weight trained, scores **1.84 training / 1.89 validation**.
+every weight trained, scores **1.59 training / 1.64 validation**.
 
 Training takes **1 minute 4 seconds**: all 100 epochs, on four
 threads of a laptop processor (Intel Core i9-13900HX).
@@ -129,10 +129,10 @@ vertices are both input and output. A second experiment keeps the
 the vertices. The other 2048 are fed zeros and have no target in the
 loss: free hidden units.
 
-Result: **1.56 training / 1.60 validation**, 15 % below the dim-11
-baseline, with a similar gap between training and validation. It
-trains in **3 minutes 2 seconds** on the same four threads. The
-write-up is
+Result: **1.45 training / 1.52 validation**, 7 % below the dim-11
+baseline. Validation sits 0.07 counts above training, against 0.05
+for the baseline. It trains in **3 minutes 2 seconds** on the same
+four threads. The write-up is
 [`examples/RamanBaselineNarrowIO/`](examples/RamanBaselineNarrowIO/README.md).
 
 

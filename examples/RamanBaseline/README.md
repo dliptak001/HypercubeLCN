@@ -38,8 +38,8 @@ spectra. Scores are RMSE in raw counts.
 
 | Split | RMSE |
 |-------|-----:|
-| Training | 1.839 |
-| Validation | 1.887 |
+| Training | 1.587 |
+| Validation | 1.641 |
 
 Training takes **1 min 4 s**. That is all 100 epochs on
 four threads of a laptop processor (Intel Core i9-13900HX),
@@ -62,7 +62,7 @@ channel. Their scores are from the
 | HypercubeEtalon | readout only | 4.705 | 4.767 |
 | HypercubeCascade | readout only | 4.779 | 4.819 |
 | HypercubeWTF | readout only | 4.714 | 4.756 |
-| **HypercubeLCN** | **everything** | **1.839** | **1.887** |
+| **HypercubeLCN** | **everything** | **1.587** | **1.641** |
 
 The three fixed-preprocessor projects are within 0.06 counts of one
 another, near 4.8. Training every weight brings the score to well
@@ -74,7 +74,7 @@ finishes in under two minutes.
 
 A dim-12 cube does better still. It has 4096 vertices: the spectrum
 uses 2048 of them, and the other 2048 get no input and no target. It
-reaches **1.600** validation in 3 min 2 s. That experiment is
+reaches **1.519** validation in 3 min 2 s. That experiment is
 [RamanBaselineNarrowIO](../RamanBaselineNarrowIO/README.md).
 
 ## The extracts
@@ -94,7 +94,7 @@ All of these are set in [BaselineExtractor.h](BaselineExtractor.h):
 | Placement | Gray code (`AxisGray`) |
 | Network | 8 layers (`z_max`), `gather_span` 4, seed 934791766227647176 |
 | Weights | 720,896 (N × dim × gather_span × z_max) |
-| Training | 100 epochs, batch 48, Adam (β1 0.9, β2 0.999, ε 1e-8) |
+| Training | 100 epochs, batch 24, Adam (β1 0.9, β2 0.999, ε 1e-8) |
 | Learning rate | 0.005, falling along a cosine curve to 5 % of that over the full run |
 | Kept epoch | `restore_best` on |
 | Threads | `kThreads = 4`. `0` means half the logical CPUs. On Windows, on a processor with fast and slow cores, each thread is pinned to a fast core of its own, which keeps run times steady |

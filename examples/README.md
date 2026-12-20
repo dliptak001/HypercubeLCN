@@ -40,7 +40,7 @@ in `MakeCoreConfig()`, `MakeTrainConfig()` and `MakeGridConfig()`:
 - `z_max = 8`, `gather_span = 4`
 - learning rate `5e-3`, falling to 5 % of that
 - `restore_best` on
-- `kEpochs = 100`, `kBatch = 48`
+- `kEpochs = 100`, `kBatch = 24`
 
 The write-up and results are in
 [RamanBaseline/README.md](RamanBaseline/README.md).
@@ -51,7 +51,7 @@ The same task on a dim-12 cube. The spectrum uses 2048 of the 4096
 vertices. The other 2048 are free hidden units: their input is zero,
 and the loss ignores their output.
 
-It scores 1.600 validation RMSE against the baseline's 1.887, and
+It scores 1.519 validation RMSE against the baseline's 1.641, and
 trains in 3 min 2 s against 1 min 4 s.
 
 The write-up and results are in
@@ -73,7 +73,7 @@ the LCN:
 - **Noise sweep (optional):** scores the trained network on test images
   with increasing added noise.
 
-The recorded run scores 99.28 % test accuracy and trains in 4.4
+The recorded run scores 99.31 % test accuracy and trains in 4.4
 minutes. The write-up, the results and the data files it needs are in
 [mnist/README.md](mnist/README.md).
 
