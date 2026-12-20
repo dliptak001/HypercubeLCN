@@ -162,18 +162,27 @@ The PyPI name is `hypercube-lcn`; the import name is `hypercube_lcn`.
 Wheels cover Python 3.10–3.14 on:
 
 - Windows (x64)
-- Linux (x86_64, aarch64)
-- macOS (x86_64, arm64)
+- Linux (x86_64, aarch64), with glibc 2.27 or later (2.26 on aarch64)
+- macOS 13 or later (x86_64, arm64)
+
+The x86_64 wheels for Linux and macOS need a processor with SSE4.2:
+Intel from about 2009, AMD from 2011.
+
+On a system these wheels do not cover, pip compiles the package from
+source instead. That needs the tools listed under
+[From source](#from-source).
 
 NumPy is the only runtime dependency.
 
 ### From source
 
-Building from source needs a full clone of the repository. The package
-compiles `Core.cpp` and `Training.cpp`, which sit at the repository
-root, outside `python/`.
-
 You need Python 3.10+, a C++23 compiler, and CMake ≥ 3.20.
+
+When no wheel fits your system, `pip install hypercube-lcn` downloads
+the source package and compiles it. The source package holds everything
+it needs.
+
+To build from a clone of the repository instead:
 
 ```bash
 git clone https://github.com/dliptak001/HypercubeLCN.git
@@ -234,7 +243,7 @@ for epoch in range(epochs):
     net.set_epoch(epoch, epochs)          # this epoch's learning rate
     for start in range(0, count, batch_size):
         net.zero_grad()
-        for i in range(start, start + batch_size):
+        for i in range(start, min(start + batch_size, count)):
             net.forward(fields[i])
             net.loss(targets[i])          # the error for this sample
             net.backward()                # adds its gradient to the batch's

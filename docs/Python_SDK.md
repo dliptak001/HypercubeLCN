@@ -45,16 +45,19 @@ The PyPI name is `hypercube-lcn`; the import name is `hypercube_lcn`.
 Wheels cover Python 3.10–3.14 on:
 
 - Windows (x64)
-- Linux (x86_64, aarch64)
-- macOS (x86_64, arm64)
+- Linux (x86_64, aarch64), with glibc 2.27 or later (2.26 on aarch64)
+- macOS 13 or later (x86_64, arm64)
+
+The x86_64 wheels for Linux and macOS need a processor with SSE4.2:
+Intel from about 2009, AMD from 2011.
+
+On a system these wheels do not cover, pip compiles the package from
+source instead. That needs the tools listed under
+[From source](#from-source).
 
 NumPy is the only runtime dependency.
 
-### From source (full repository)
-
-Building from source needs a full clone of the repository. The package
-compiles `Core.cpp` and `Training.cpp`, which sit at the repository
-root, outside `python/`.
+### From source
 
 Requirements:
 
@@ -63,19 +66,32 @@ Requirements:
 - CMake 3.20+
 - scikit-build-core, pybind11, NumPy
 
+There are two ways to build.
+
+**From PyPI.** When no wheel fits your system, `pip install
+hypercube-lcn` downloads the source package and compiles it. The source
+package holds everything it needs. To compile even where a wheel
+exists:
+
+```bash
+pip install --no-binary hypercube-lcn hypercube-lcn
+```
+
+**From a clone of the repository.**
+
 ```bash
 git clone https://github.com/dliptak001/HypercubeLCN.git
 cd HypercubeLCN/python
 pip install .
 ```
 
-On Windows with MinGW (e.g. CLion toolchain):
+On Windows with MinGW (e.g. CLion toolchain), put the folders that hold
+`g++.exe`, `cmake.exe` and `ninja.exe` on `PATH`:
 
 ```powershell
 pip install scikit-build-core pybind11 numpy
-$env:PATH = "C:\path\to\mingw\bin;" + $env:PATH
+$env:PATH = "C:\path\to\mingw\bin;C:\path\to\cmake\bin;C:\path\to\ninja;" + $env:PATH
 $env:CMAKE_GENERATOR = "Ninja"
-$env:CMAKE_MAKE_PROGRAM = "C:\path\to\ninja.exe"
 $env:CC = "C:\path\to\mingw\bin\gcc.exe"
 $env:CXX = "C:\path\to\mingw\bin\g++.exe"
 pip install . --no-build-isolation
@@ -147,7 +163,7 @@ for epoch in range(epochs):
     net.set_epoch(epoch, epochs)          # this epoch's learning rate
     for start in range(0, count, batch_size):
         net.zero_grad()
-        for i in range(start, start + batch_size):
+        for i in range(start, min(start + batch_size, count)):
             net.forward(fields[i])
             net.loss(targets[i])          # the error for this sample
             net.backward()                # adds its gradient to the batch's
@@ -184,11 +200,12 @@ workers = [hl.LCN(dim=net.dim, z_max=net.z_max,
                   gather_span=net.gather_span) for _ in range(T)]
 
 for start in range(0, count, batch_size):
+    stop = min(start + batch_size, count)
     for w in workers:
         w.weights = net.weights           # copy the main weights
     def work(w, lo):                      # every T-th sample, from lo
         w.zero_grad()
-        for i in range(start + lo, start + batch_size, T):
+        for i in range(start + lo, stop, T):
             w.forward(fields[i]); w.loss(targets[i]); w.backward()
     threads = [threading.Thread(target=work, args=(w, k))
                for k, w in enumerate(workers)]
