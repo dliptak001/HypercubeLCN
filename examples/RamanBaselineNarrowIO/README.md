@@ -57,13 +57,14 @@ The network has 1,179,648 weights.
 The same four validation spectra as the
 [baseline's figure](../RamanBaseline/README.md#the-extracts), 351 to
 354. Grey is the raw spectrum, red the true baseline, blue the
-extract.
+extract. The blue is drawn on top of the red and covers it almost
+everywhere, so little red shows: where you see only blue, the extract
+and the true baseline agree.
 
 ![Narrow-IO extract, Validation 351 through 354](extracted_baselines_narrowIO.png)
 
-In every panel the extract lies almost exactly on the true baseline,
-so hardly any red shows. It follows not only the baseline's overall
-shape but also its point-to-point noise, which is clearest in 352.
+The extract follows not only the baseline's overall shape but also
+its point-to-point noise, which is clearest in 352.
 
 ## Settings
 

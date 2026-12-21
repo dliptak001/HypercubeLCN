@@ -70,18 +70,13 @@ channel. Their scores are from the
 | HypercubeWTF | readout only | 4.714 | 4.756 |
 | **HypercubeLCN** | **everything** | **1.568** | **1.607** |
 
-The three fixed-preprocessor projects are within 0.06 counts of one
-another, near 4.8. Training every weight brings the score to well
-under half of that.
-
-It costs more to train: this run backpropagated through six layers
-for 250 epochs, where the siblings fit one small readout. Even so, it
-finishes in under two minutes.
-
 ## The extracts
 
 The figure shows four validation spectra, 351 to 354. Grey is the raw
-spectrum, red the true baseline, blue the extract.
+spectrum, red the true baseline, blue the extract. The blue is drawn
+on top of the red and covers it almost everywhere, so little red
+shows: where you see only blue, the extract and the true baseline
+agree.
 
 ![LCN extract, Validation 351 through 354](extracted_baselines.png)
 
