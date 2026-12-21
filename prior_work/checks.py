@@ -118,13 +118,13 @@ def main():
 
     # 5. The LCN is the published package, at the version the protocol names.
     import hypercube_lcn
-    shape = run_transforms.SHAPES['lcn'][15]
+    shape = run_transforms.SHAPES['lcn'][20]
     lcn = hypercube_lcn.LCN(run_transforms.DIM, seed=1, z_max=shape['z_max'],
                             gather_span=shape['span'])
     check("the LCN is hypercube-lcn 1.4.0 from PyPI",
           hypercube_lcn.__version__ == '1.4.0' and 'site-packages' in hypercube_lcn.__file__,
           f"{hypercube_lcn.__version__} at {hypercube_lcn.__file__}")
-    check("the LCN's weight count matches the protocol", lcn.num_weights == 307200,
+    check("the LCN's weight count matches the protocol", lcn.num_weights == 409600,
           str(lcn.num_weights))
 
     # 6. The package's loss is half the sum of squared errors, as train.py's is.
@@ -137,7 +137,7 @@ def main():
           abs(got - want) <= 1e-4 * max(1.0, abs(want)), f"{got:.6f} against {want:.6f}")
 
     # 7. Weight counts match PROTOCOL.md.
-    want_weights = {('butterfly', 1): 20480, ('butterfly', 15): 307200}
+    want_weights = {('butterfly', 1): 20480, ('butterfly', 20): 409600}
     bad = []
     for (net_name, units), want in want_weights.items():
         option = run_transforms.OPTIONS.get(net_name, ('none',))[0]

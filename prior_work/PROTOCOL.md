@@ -153,15 +153,18 @@ scoring are as in Task 1.
 In these transforms every output depends on every input. An LCN layer
 passes a value one bit further across the cube, so the LCN needs at
 least dim layers before the furthest output can see an input. The
-8-layer Raman shape cannot do that. The LCN here is the library's
-default shape, which has exactly dim layers:
+8-layer Raman shape cannot do that. The LCN here has exactly dim
+layers and the same lookback as the Raman LCN:
 
 | Setting | Value |
 |---------|-------|
 | dim | 10 (N = 1024) |
-| Layers (`z_max`) | 10, the default |
-| Lookback (`gather_span`) | 3, the default |
-| Weights | 307,200 |
+| Layers (`z_max`) | 10, equal to dim |
+| Lookback (`gather_span`) | 4 |
+| Weights | 409,600 |
+
+The rule for any task other than Raman: lookback 4 always, and
+`z_max` equal to dim when dim is 10 or less.
 
 ### The Butterfly network for this task
 
@@ -170,7 +173,7 @@ matrices with no tanh anywhere. It is run at two sizes:
 
 | Size | Weights |
 |------|---------|
-| 15 Butterfly matrices | 307,200, the LCN's count |
+| 20 Butterfly matrices | 409,600, the LCN's count |
 | 1 Butterfly matrix | 20,480 |
 
 One matrix is all it needs to hold the Hadamard transform, which is
@@ -267,7 +270,12 @@ of every run.
 
 ## Changes after the first run
 
-None.
+- **2026-12-20, before any run had finished.** The transform LCN's
+  lookback changed from 3 (the library default) to 4, the project's
+  rule for every LCN. That raised its weight count from 307,200 to
+  409,600, so the larger Butterfly size changed from 15 matrices to 20
+  to match. The Butterfly runs that had started were stopped and
+  restarted; none had written a result.
 
 ---
 

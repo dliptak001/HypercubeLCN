@@ -12,10 +12,10 @@ file exists is not repeated, so the program can be stopped and started
 again. --workers sets how many separate runs go side by side, and
 --nets limits which networks are run.
 
-The LCN here is the library's default shape at dim 10: 10 layers and a
-lookback of 3, 307,200 weights. The Butterfly network is a product of
-15 Butterfly matrices, which is the same 307,200. It is also run as a
-single Butterfly matrix.
+The LCN here is dim 10 with 10 layers (z_max = dim) and a lookback of
+4: 409,600 weights. The Butterfly network is a product of 20 Butterfly
+matrices, which is the same 409,600. It is also run as a single
+Butterfly matrix.
 
 For each network:
   1. seed 1 is run at three learning rates;
@@ -48,13 +48,13 @@ LR_LADDER = (5e-5, 1.5e-4, 5e-4, 1.5e-3, 5e-3, 1.5e-2, 5e-2, 1.5e-1)
 LR_START = (3, 4, 5)
 
 # One Butterfly matrix: 2 * N * dim = 20,480 weights. Sizes are counted
-# in these: 15 of them is the LCN's 307,200.
+# in these: 20 of them is the LCN's 409,600.
 UNIT = 2 * (1 << DIM) * DIM
 
 # network -> {size in Butterfly matrices: build arguments}
 SHAPES = {
-    'butterfly': {1: {'blocks': 1}, 15: {'blocks': 15}},
-    'lcn': {15: {'span': 3, 'z_max': 10}},
+    'butterfly': {1: {'blocks': 1}, 20: {'blocks': 20}},
+    'lcn': {20: {'span': 4, 'z_max': 10}},
 }
 # Choices made by validation score, per network: the Butterfly network's
 # starting-weight scheme.
