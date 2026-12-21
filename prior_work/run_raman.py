@@ -2,7 +2,7 @@
 # Copyright 2026 David Charles Liptak
 """Run the Butterfly networks on Task 1 of PROTOCOL.md, the Raman baseline.
 
-    python -I run_raman.py --seed 1 --workers 8    every run of one seed
+    python -I run_raman.py --seed 1 --workers 8    the runs of one seed
     python -I run_raman.py --seed 1 --plan         list the missing runs only
     python -I run_raman.py --seed 1 --report       print that seed's scores
 
@@ -12,8 +12,10 @@ data path used here reproduces it.
 
 Each run writes one JSON file under results/raman/. A run whose file
 exists is not repeated. --workers sets how many separate runs go side
-by side. One seed is one complete pass of everything below, and the
-three seeds are three such passes, each making its own choices.
+by side. Seed 1 runs everything below and makes every choice. Seeds 2
+and 3 run only the three networks that are reported, at the settings
+seed 1 chose: the best single matrix, the best of all the 12-matrix
+versions, and the best 12-matrix version with no extras.
 
 A form is one way of building and feeding the network. Each form is
 searched for its learning rate:
@@ -169,10 +171,48 @@ def all_forms(seed):
     return single_forms() + matched_forms() + variant_forms(seed)
 
 
+def reported():
+    """The three reported networks, from seed 1: [(label, form, rate index)].
+
+    None while seed 1 still owes runs. A network none of whose runs
+    trained is left out.
+    """
+    first = SEEDS[0]
+    if variant_forms(first) == [] and best_matched_form(first) is None:
+        return None
+    groups = (('best single matrix', single_forms()),
+              ('best 12-matrix version', matched_forms() + variant_forms(first)),
+              ('best 12-matrix version with no extras',
+               [f for f in matched_forms() if f['extras'] == 'none']))
+    out = []
+    for label, forms in groups:
+        found = []
+        for form in forms:
+            jobs, done = search(form, first)
+            if jobs:
+                return None
+            found.append((done[0], form_name(form), form, done[1]))
+        score, _, form, rate = min(found, key=lambda t: (t[0], t[1]))
+        if not math.isinf(score):
+            out.append((label, form, rate))
+    return out
+
+
 def pending_jobs(seed):
-    jobs = []
-    for form in all_forms(seed):
-        jobs += search(form, seed)[0]
+    if seed == SEEDS[0]:
+        jobs = []
+        for form in all_forms(seed):
+            jobs += search(form, seed)[0]
+        return jobs
+    chosen = reported()
+    if chosen is None:
+        raise SystemExit("seed 1 is not finished; seeds 2 and 3 use its choices")
+    jobs, seen = [], set()
+    for _, form, rate in chosen:
+        job = make_job(form, rate, seed)
+        if result_path(job) not in seen and load_result(job) is None:
+            jobs.append(job)
+        seen.add(result_path(job))
     return jobs
 
 
@@ -244,7 +284,25 @@ def describe(job):
 
 
 def report(seed):
-    """Print one line per form: its best rate and the two scores there."""
+    """Seed 1: one line per form. Seeds 2 and 3: the reported networks."""
+    if seed != SEEDS[0]:
+        chosen = reported()
+        if chosen is None:
+            raise SystemExit("seed 1 is not finished; seeds 2 and 3 use its choices")
+        print("validation RMSE in counts at the best epoch, seeds "
+              + ", ".join(str(s) for s in SEEDS if s <= seed))
+        for label, form, rate in chosen:
+            cells = []
+            for s in SEEDS:
+                if s > seed:
+                    break
+                r = load_result(make_job(form, rate, s))
+                cells.append('owed' if r is None else
+                             'diverged' if r['best_score'] is None else
+                             f"{r['best_score']:.4f}")
+            print(f"{label:38s} u{form['units']:<2d} {form_name(form):36s} "
+                  f"lr={LR_LADDER[rate]:<7g} {'  '.join(cells)}")
+        return
     print(f"seed {seed}: validation RMSE in counts")
     print(f"{'matrices':>8s}  {'form':38s} {'weights':>8s} {'best rate':>9s} "
           f"{'best epoch':>10s} {'last epoch':>10s}")

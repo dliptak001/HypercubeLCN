@@ -129,15 +129,15 @@ more chances:
   block of a Kaleidoscope matrix, with tanh after each pair but the
   last. Six pairs hold the same 540,672 weights as twelve matrices.
 - **Seeds.** A seed sets the starting weights and the order of the
-  training examples. Everything above is run with seed 1: the single
-  matrix's four versions, the 16 versions and the three more, each
-  with its learning-rate search. Then all of it is run again with
-  seed 2, and again with seed 3. Each seed's pass makes its own
-  choices of learning rate and of the best of the 16. Results are
-  posted after each pass.
+  training examples. Everything above is run with seed 1, and seed 1
+  makes every choice: the single matrix's four versions, the 16
+  versions and the three more, each with its learning-rate search.
+  Seeds 2 and 3 are then run only for the networks that are reported,
+  at the settings seed 1 chose.
 
-Two Butterfly networks are reported from each pass: the best of all 19
-versions, and the best of the four that have no extras.
+Three Butterfly networks are reported, each with three seeds: the best
+single matrix, the best of all 19 versions of the 12-matrix network,
+and the best of its four versions that have no extras.
 
 ### Scoring
 
@@ -265,9 +265,9 @@ The transforms are run first, then Raman.
 ## How the results will be read
 
 **Raman.** The LCN has one score. The Butterfly network has three, one
-per seed: the score of the best version found in that seed's pass. All
-three are listed, and so are the three scores of the network with no
-extras.
+per seed, for the best version seed 1 found. All three are listed, and
+so are the three scores of the network with no extras and of the
+single matrix.
 
 - The LCN **beats** the Butterfly network if its score is better than
   the Butterfly network's best seed.
@@ -339,12 +339,15 @@ of every run.
   (1) The 12-matrix network is run with both starting-weight schemes
   on every set of extras, where the plan had named none. (2) The
   "two blocks per matrix" option is six pairs, so that it holds the
-  LCN's 540,672 weights and not twice that. (3) Seeds: the whole set
-  of runs is made once per seed, each pass making its own choices,
-  where the plan had run seeds 2 and 3 only at the best setting found
-  with seed 1. The extras were also written out as formulas. Known
-  when this was decided: the LCN's score, and the withdrawn scores
-  listed in the entry above.
+  LCN's 540,672 weights and not twice that. (3) Seeds 2 and 3 are
+  run for three reported networks, where the plan had named one: the
+  best single matrix, the best 12-matrix version, and the best
+  12-matrix version with no extras. The extras were also written out
+  as formulas. Known when this was decided: the LCN's score, and the
+  withdrawn scores listed in the entry above. For about an hour this
+  file said, at commit `4eb33d9`, that every run would be repeated in
+  full with each seed. That was a misreading and was taken out before
+  any seed 2 run; seed 1's runs are the same either way.
 
 ---
 
@@ -368,7 +371,6 @@ of every run.
 | extras | What is added to the 12-matrix Butterfly network on the Raman task: a bias, residual connections, layer normalization. |
 | version | One way of building and feeding the Butterfly network on the Raman task: a set of extras, a starting-weight scheme and an input order. |
 | pair | A Butterfly matrix times a transposed-order one, used as one unit. |
-| pass | Every Raman Butterfly run made with one seed. |
 | edge rule | If the best learning rate is the lowest or highest tried, the next one in that direction is run too. |
 | seed | The number that sets a run's starting weights and the order of its training examples. |
 | best epoch, last epoch | The two scores of a run: validation RMSE at the best of its epochs, and after its final epoch. |
