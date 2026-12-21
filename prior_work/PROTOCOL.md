@@ -1,0 +1,294 @@
+# Prior-work comparison: protocol
+
+This file says what will be run and how the results will be read. It
+is written before any run. Results go in a `README.md` in this
+directory once they exist.
+
+Everything here is Python. Nothing in this directory changes the C++
+library or the `hypercube-lcn` package.
+
+---
+
+## The question
+
+The LCN uses the same wiring as Butterfly matrices
+([Dao et al., ICML 2019](https://arxiv.org/abs/1903.05895)) and
+Kaleidoscope matrices
+([Dao et al., ICLR 2020](https://arxiv.org/abs/2012.14966)). Does it
+give better results than a network built from those matrices, when
+both have the same number of weights?
+
+The LCN may lose. Every result is reported either way.
+
+---
+
+## The two networks
+
+Only two networks are compared: the published Butterfly network and
+the published LCN. No in-between network is built.
+
+| | Butterfly network | LCN |
+|---|-------------------|-----|
+| What one stage reads | Itself and one partner, across one bit | All dim neighbors, not itself |
+| tanh | After each whole matrix (dim stages) | After each layer |
+| Earlier stages | Not read | The last few fields are read (lookback) |
+| Code | The authors' compiled multiply, layout and starting weights | `hypercube-lcn` 1.4.0 from PyPI |
+
+In both, the last step has no tanh.
+
+### The LCN is the published package
+
+No LCN code is written in this directory. The LCN is `hypercube-lcn`
+1.4.0 as installed from PyPI: its network, its forward and backward
+passes, its loss and its Adam step. `lcn_package.py` only hands it the
+examples, in the same order and batches the Butterfly network gets.
+
+On the Raman task the LCN's score is the one `lcn_raman` prints.
+
+### The Butterfly network in detail
+
+The multiply is the authors' own compiled routine, built unmodified
+from [their repository](https://github.com/HazyResearch/butterfly)
+(Apache-2.0) at commit `7217b5d93bc78e1229fed3761bcc70d943f604b7`, CPU
+only. The weight layout and the starting weights are theirs too. It is
+trained by PyTorch's Adam with the LCN's settings.
+
+Their repository also holds a pure-PyTorch version of the same
+multiply, `butterfly_multiply_torch`. That routine is copied here
+unchanged as a reference. `checks.py` requires the compiled routine
+and the copied one to give the same outputs and the same gradients.
+
+To build it: clone their repository at that commit, open a Visual
+Studio x64 build prompt, set `FORCE_CPU=1`, and run
+`pip install --no-build-isolation .` with this directory's Python
+environment. It needs `ninja` on the PATH.
+
+---
+
+## Task 1: Raman baseline extraction
+
+Exactly the job `lcn_raman` does, on the same data: 10,000 training
+spectra, 2,000 validation spectra, a 2048-bin spectrum in and its
+baseline out. Each spectrum is scaled to [−1, 1] by its own minimum
+and maximum, and laid on the cube in Gray-code order.
+
+### The LCN on this task is fixed
+
+The LCN is the one `lcn_raman` trains, and it is not changed in any
+way:
+
+| Setting | Value |
+|---------|-------|
+| dim | 11 (N = 2048) |
+| Layers (`z_max`) | 8 |
+| Lookback (`gather_span`) | 4 |
+| Seed | 934791766227647176 |
+| Weights | 720,896 |
+| Learning rate | 0.005, falling on a cosine curve to 5 % of that |
+| Batch, epochs | 24, 100 |
+| Optimizer | Adam |
+
+### The Butterfly network on this task
+
+Sixteen Butterfly matrices, each 2048 wide, with tanh after every
+matrix but the last. That is 16 × 45,056 = 720,896 weights, the LCN's
+count. It is trained on the same data with the same batch size, epochs
+and learning-rate curve.
+
+### What only the Butterfly network gets
+
+The LCN runs once, with its fixed settings. The Butterfly network gets
+more chances:
+
+- **Learning rate.** It is run at 0.0015, 0.005 and 0.015, and its
+  best is kept. If the best is the lowest or highest rate tried, the
+  next rate in that direction (a factor of about 3) is run too, until
+  the best is not at an edge. The rates available run from 0.00005 to
+  0.15.
+- **Seeds.** It is run with three seeds at its best rate. A seed sets
+  the starting weights and the order of the training examples.
+- **Options.** No extras; bias; bias and residual connections; bias,
+  residual connections and layer normalization. Each of those with the
+  spectrum in natural order and in Gray-code order. Then, from the
+  best of those eight: two blocks per matrix (a Butterfly matrix times
+  a transposed-order one, the building block of a Kaleidoscope
+  matrix); ReLU in place of tanh; and both. Its best form and its
+  plain form are both reported. Bias and normalization add weights on
+  top of the 720,896; those are counted and reported.
+
+### Scoring
+
+`lcn_raman` scores the validation spectra after every epoch and keeps
+the best epoch. The Butterfly network is scored the same way, and two
+numbers are reported for each run:
+
+- **Best epoch**: validation RMSE in counts at the best of the 100
+  epochs. This is the number `lcn_raman` prints.
+- **Last epoch**: validation RMSE after epoch 100. No picking is
+  involved in this one.
+
+The Butterfly network's learning rate and options are chosen by its
+best-epoch score.
+
+---
+
+## Task 2: two transforms a Butterfly matrix is built for
+
+Two linear transforms on 1024 values (dim 10), in natural order:
+
+- **Walsh-Hadamard transform.** One Butterfly matrix can hold it
+  exactly.
+- **Discrete cosine transform** (type II). One of the transforms
+  recovered in the Butterfly paper.
+
+The input is a vector of normal random numbers and the target is its
+transform. Both transforms are scaled so the target is the same size
+as the input, which makes 1.0 the RMSE of predicting all zeros. There
+are 10,000 training vectors and 2,000 validation vectors, from one
+fixed data seed. Batch, epochs, optimizer, learning-rate curve and
+scoring are as in Task 1.
+
+### The LCN for this task
+
+In these transforms every output depends on every input. An LCN layer
+passes a value one bit further across the cube, so the LCN needs at
+least dim layers before the furthest output can see an input. The
+8-layer Raman shape cannot do that. The LCN here is the library's
+default shape, which has exactly dim layers:
+
+| Setting | Value |
+|---------|-------|
+| dim | 10 (N = 1024) |
+| Layers (`z_max`) | 10, the default |
+| Lookback (`gather_span`) | 3, the default |
+| Weights | 307,200 |
+
+### The Butterfly network for this task
+
+The form the prior work uses for this job: a product of Butterfly
+matrices with no tanh anywhere. It is run at two sizes:
+
+| Size | Weights |
+|------|---------|
+| 15 Butterfly matrices | 307,200, the LCN's count |
+| 1 Butterfly matrix | 20,480 |
+
+One matrix is all it needs to hold the Hadamard transform, which is
+why that size is run too. It is tried with both of the authors'
+starting-weight schemes, random normal and random orthogonal, and the
+better is kept.
+
+### Learning rate and seeds
+
+Nothing was tuned for this task before, so here both networks get the
+same treatment: the three learning rates and the edge rule with
+seed 1, then seeds 2 and 3 at the best rate.
+
+That is 21 runs per transform before any edge-rule extras: 8 for each
+Butterfly size (two starting-weight schemes at three rates, then two
+more seeds) and 5 for the LCN. 42 in all.
+
+The transforms are run first, then Raman.
+
+---
+
+## Checks before any result counts
+
+1. **The Butterfly multiply.** The copied routine must give the same
+   output as multiplying the stages out as ordinary matrices. With
+   every 2 × 2 block set to the Hadamard block it must give the
+   Hadamard matrix. The authors' compiled routine, which the runs
+   use, must agree with the copied one in outputs and gradients.
+2. **The LCN.** The installed package must be `hypercube-lcn` 1.4.0
+   from PyPI, with the weight count this file states, and its loss
+   must be half the sum of squared errors, as the Butterfly network's
+   is.
+3. **The Raman data path.** The weights `lcn_raman` saves are loaded
+   into the package and scored in Python on the validation spectra.
+   The score must match the one `lcn_raman` printed. That shows the
+   Python scaling, placement and scoring are the example's.
+
+---
+
+## Rules
+
+1. This file is committed before the first run. A change made after
+   that is listed under "Changes after the first run", with the date
+   and the reason.
+2. Every run writes its settings and scores to `results/`. All of
+   those files are committed, including runs that diverged.
+3. Both networks get the same data, the same loss, the same optimizer
+   settings, the same number of epochs and the same batch size.
+4. A run that produces a value that is not a number is recorded as
+   diverged and cannot be chosen.
+5. No run times are reported. Speed is not part of the question.
+
+---
+
+## How the results will be read
+
+**Raman.** The LCN has one score. The Butterfly network has three, one
+per seed, and all three are listed.
+
+- The LCN **beats** the Butterfly network if its score is better than
+  the Butterfly network's best seed.
+- The LCN **loses** if its score is worse than the Butterfly network's
+  worst seed.
+- Anything else is **no clear difference**.
+
+**Transforms.** Each network has three scores. One beats the other
+only if its worst seed is better than the other's best seed. Anything
+else is no clear difference.
+
+The README will have one table per task with every score, and a list
+of every run.
+
+---
+
+## What this does not test
+
+- Which of the LCN's differences from a Butterfly network accounts
+  for a difference in score: tanh after every stage, every bit read
+  in one stage, the lookback, or no read of a position's own value.
+  Only the two whole networks are compared.
+- Dimension Mixer's Butterfly MLP
+  ([Sapkota and Bhattarai, arXiv 2311.18735](https://arxiv.org/abs/2311.18735)),
+  a nonlinear network on the same wiring. It is the planned next
+  comparison, to be run and released after the results here.
+- Monarch matrices. Only Butterfly and Kaleidoscope forms are run.
+- A Butterfly network wider than 2048.
+- The Raman LCN at any other size or setting, or with other seeds.
+- Speed, or anything on a GPU.
+- Any data other than the Raman set and the two transforms.
+- The audit's other points: baselines such as a 1D convolutional
+  network, and a cube with its edges replaced by random ones.
+
+---
+
+## Changes after the first run
+
+None.
+
+---
+
+## Definitions
+
+| Symbol / term | Meaning |
+|---------------|---------|
+| LCN | Locally Connected Network: the network this repository is about. |
+| `lcn_raman` | The C++ example program that trains the dim-11 Raman LCN. Its settings are the LCN's settings on the Raman task. |
+| dim, N | Hypercube dimension and number of positions, `N = 2^dim`: 11 and 2048 for Raman, 10 and 1024 for the transforms. |
+| position, vertex | One of the N numbered slots a network works on. The LCN calls it a vertex. |
+| neighbor, partner | A position whose number differs in one bit. A position has dim neighbors; a Butterfly stage pairs it with one of them, its partner. |
+| stage | One step in which every position computes a new value. In a Butterfly matrix a stage mixes pairs across one bit. |
+| Butterfly matrix | One N × N matrix written as a product of dim stages. `2 × N × dim` weights: 45,056 at dim 11, 20,480 at dim 10. |
+| block | One Butterfly matrix used as a factor of a larger product. |
+| Butterfly network | The network built from Butterfly matrices: with tanh between matrices on the Raman task, with none on the transforms. |
+| Kaleidoscope matrix | A product of Butterfly matrices and transposed Butterfly matrices. |
+| Dimension Mixer, Butterfly MLP | A 2023 paper and its network: small nonlinear blocks laid out in the Butterfly pattern. Not tested here. |
+| lookback | How many of the most recent fields an LCN layer reads. |
+| plain form, best form | The Butterfly network on the Raman task with no options, and with the options that scored best. |
+| edge rule | If the best learning rate is the lowest or highest tried, the next one in that direction is run too. |
+| seed | The number that sets a run's starting weights and the order of its training examples. |
+| best epoch, last epoch | The two scores of a run: validation RMSE at the best of its epochs, and after its final epoch. |
+| RMSE | Root-mean-square error. In counts for Raman. |

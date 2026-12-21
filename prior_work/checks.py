@@ -1,0 +1,180 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 David Charles Liptak
+"""Correctness checks for the networks. Run before any result counts.
+
+    python checks.py
+
+Each check prints PASS or FAIL. The process exits non-zero on any FAIL.
+"""
+
+import math
+import sys
+
+import numpy as np
+import torch
+
+import networks
+import run_transforms
+import transforms
+from butterfly_ref import butterfly_init, butterfly_multiply_torch
+
+failures = []
+
+
+def check(name, ok, detail=''):
+    print(f"{'PASS' if ok else 'FAIL'}  {name}  {detail}")
+    if not ok:
+        failures.append(name)
+
+
+def dense_stage(t, log_stride, n):
+    """One Butterfly stage written out as an ordinary n x n matrix."""
+    stride = 1 << log_stride
+    m = np.zeros((n, n))
+    t = t.reshape(n // (2 * stride), stride, 2, 2)
+    for g in range(n // (2 * stride)):
+        for k in range(stride):
+            for i in range(2):
+                for j in range(2):
+                    m[g * 2 * stride + i * stride + k,
+                      g * 2 * stride + j * stride + k] = t[g, k, i, j]
+    return m
+
+
+def dense_butterfly(twiddle, increasing_stride=True):
+    """The whole product, stage by stage, as an ordinary matrix."""
+    _, nblocks, log_n, half, _, _ = twiddle.shape
+    n = 2 * half
+    m = np.eye(n)
+    inc = increasing_stride
+    for block in range(nblocks):
+        for idx in range(log_n):
+            log_stride = idx if inc else log_n - 1 - idx
+            m = dense_stage(twiddle[0, block, idx], log_stride, n) @ m
+        inc = not inc
+    return m
+
+
+def main():
+    torch.set_num_threads(1)
+    torch.set_default_dtype(torch.float64)
+    gen = torch.Generator().manual_seed(7)
+
+    # 1. The copied multiply against the stages multiplied out as matrices.
+    for dim, blocks in ((4, 1), (6, 1), (5, 3)):
+        n = 1 << dim
+        tw = butterfly_init((1, blocks, dim, n // 2, 2, 2), 'randn', gen).double()
+        x = torch.randn((5, n), generator=gen, dtype=torch.float64)
+        got = butterfly_multiply_torch(tw, x.unsqueeze(1), True).squeeze(1).numpy()
+        want = x.numpy() @ dense_butterfly(tw.numpy()).T
+        err = np.abs(got - want).max()
+        check(f"butterfly multiply = dense product (dim {dim}, {blocks} block)",
+              err < 1e-10, f"max error {err:.1e}")
+
+    # 2. Every 2 x 2 block set to the Hadamard block gives the Hadamard matrix.
+    dim = 6
+    n = 1 << dim
+    block = torch.tensor([[1.0, 1.0], [1.0, -1.0]]) / math.sqrt(2)
+    tw = block.expand(1, 1, dim, n // 2, 2, 2).contiguous()
+    got = butterfly_multiply_torch(tw, torch.eye(n).unsqueeze(1), True).squeeze(1).numpy().T
+    err = np.abs(got - transforms.hadamard_matrix(n)).max()
+    check("Hadamard blocks give the Hadamard matrix", err < 1e-12, f"max error {err:.1e}")
+
+    # 3. 'ortho' starting weights: every 2 x 2 block is orthogonal.
+    tw = butterfly_init((1, 2, 5, 16, 2, 2), 'ortho', gen).double()
+    eye = tw @ tw.transpose(-1, -2)
+    err = (eye - torch.eye(2)).abs().max().item()
+    check("'ortho' blocks are orthogonal", err < 1e-6, f"max error {err:.1e}")
+
+    # 4. The authors' compiled multiply, which the runs use, against the
+    #    copied routine: outputs and gradients, one block and several.
+    worst_out = worst_grad = 0.0
+    for dim, blocks in ((5, 1), (7, 1), (6, 4), (10, 3)):
+        n = 1 << dim
+        tw = butterfly_init((1, blocks, dim, n // 2, 2, 2), 'randn', gen).double()
+        x = torch.randn((4, n), generator=gen, dtype=torch.float64)
+        a = tw.clone().requires_grad_(True)
+        b = tw.clone().requires_grad_(True)
+        got = networks.butterfly_multiply(a, x)
+        want = butterfly_multiply_torch(b, x.unsqueeze(1), True).squeeze(1)
+        worst_out = max(worst_out, ((got - want).abs().max() / want.abs().max()).item())
+        (got ** 2).sum().backward()
+        (want ** 2).sum().backward()
+        worst_grad = max(worst_grad,
+                         ((a.grad - b.grad).abs().max() / b.grad.abs().max()).item())
+    check("the compiled multiply = the copied routine, outputs", worst_out < 1e-12,
+          f"largest relative difference {worst_out:.1e}")
+    check("the compiled multiply = the copied routine, gradients", worst_grad < 1e-12,
+          f"largest relative difference {worst_grad:.1e}")
+
+    #    The Butterfly network itself, built the way the runs build it.
+    net = networks.ButterflyLinear(6, 3, 'randn', gen).double()
+    x = torch.randn((4, 64), generator=gen, dtype=torch.float64)
+    want = butterfly_multiply_torch(net.twiddle, x.unsqueeze(1), True).squeeze(1)
+    err = (net(x) - want).abs().max().item()
+    check("the Butterfly network = the copied routine", err < 1e-12, f"max error {err:.1e}")
+
+    torch.set_default_dtype(torch.float32)
+
+    # 5. The LCN is the published package, at the version the protocol names.
+    import hypercube_lcn
+    shape = run_transforms.SHAPES['lcn'][15]
+    lcn = hypercube_lcn.LCN(run_transforms.DIM, seed=1, z_max=shape['z_max'],
+                            gather_span=shape['span'])
+    check("the LCN is hypercube-lcn 1.4.0 from PyPI",
+          hypercube_lcn.__version__ == '1.4.0' and 'site-packages' in hypercube_lcn.__file__,
+          f"{hypercube_lcn.__version__} at {hypercube_lcn.__file__}")
+    check("the LCN's weight count matches the protocol", lcn.num_weights == 307200,
+          str(lcn.num_weights))
+
+    # 6. The package's loss is half the sum of squared errors, as train.py's is.
+    x = np.linspace(-1, 1, lcn.N, dtype=np.float32)
+    target = np.zeros(lcn.N, dtype=np.float32)
+    out = lcn.forward(x).astype(np.float64)
+    got = lcn.loss(target)
+    want = 0.5 * float(out @ out)
+    check("the package's loss = half the sum of squared errors",
+          abs(got - want) <= 1e-4 * max(1.0, abs(want)), f"{got:.6f} against {want:.6f}")
+
+    # 7. Weight counts match PROTOCOL.md.
+    want_weights = {('butterfly', 1): 20480, ('butterfly', 15): 307200}
+    bad = []
+    for (net_name, units), want in want_weights.items():
+        option = run_transforms.OPTIONS.get(net_name, ('none',))[0]
+        got = networks.count_weights(run_transforms.build(net_name, units, option, 1))
+        if got != want or got > units * run_transforms.UNIT:
+            bad.append((net_name, units, got, want))
+    check("the Butterfly network's weight counts match the protocol", not bad, str(bad) if bad else "")
+
+    # 8. Both transforms are orthonormal, with one known value each.
+    n = transforms.N
+    for task in transforms.TASKS:
+        m = transforms.transform_matrix(task)
+        err = np.abs(m @ m.T - np.eye(n)).max()
+        check(f"{task} matrix is orthonormal", err < 1e-10, f"max error {err:.1e}")
+    ones = np.ones(n)
+    d = transforms.dct_matrix(n) @ ones
+    check("DCT of a constant is one spike",
+          abs(d[0] - math.sqrt(n)) < 1e-9 and np.abs(d[1:]).max() < 1e-9)
+    h = transforms.hadamard_matrix(n)
+    check("Hadamard first row is constant", np.allclose(h[0], 1 / math.sqrt(n)))
+
+    # 9. The shuffle's engine is std::mt19937_64: the C++ standard gives
+    #    the 10000th output of the default seed.
+    from portable_rng import Mt19937_64, rng_shuffle
+    eng = Mt19937_64(5489)
+    for _ in range(9999):
+        eng()
+    check("shuffle engine = std::mt19937_64", eng() == 9981545732273789042)
+    items = list(range(1000))
+    rng_shuffle(items, Mt19937_64(1))
+    check("shuffle gives a permutation", sorted(items) == list(range(1000))
+          and items != list(range(1000)))
+
+    print()
+    print("all checks passed" if not failures else f"{len(failures)} FAILED: {failures}")
+    return 1 if failures else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
