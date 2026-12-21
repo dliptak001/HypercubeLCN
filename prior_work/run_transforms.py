@@ -9,13 +9,15 @@ two transforms.
 
 Each run writes one JSON file under results/transforms/. A run whose
 file exists is not repeated, so the program can be stopped and started
-again. --workers sets how many separate runs go side by side, and
---nets limits which networks are run.
+again. --workers sets how many separate runs go side by side, --nets
+limits which networks are run, and --seed1-only leaves out the runs
+with seeds 2 and 3.
 
-The LCN here is dim 10 with 10 layers (z_max = dim) and a lookback of
-4: 409,600 weights. The Butterfly network is a product of 20 Butterfly
-matrices, which is the same 409,600. It is also run as a single
-Butterfly matrix.
+The LCN here is dim 10 with a lookback of 4, run at two depths: 10
+layers (z_max = dim), 409,600 weights, and 8 layers, 327,680 weights.
+The Butterfly network is a product of 20 Butterfly matrices, which is
+the 10-layer LCN's 409,600. It is also run as a single Butterfly
+matrix.
 
 For each network:
   1. seed 1 is run at three learning rates;
@@ -48,13 +50,14 @@ LR_LADDER = (5e-5, 1.5e-4, 5e-4, 1.5e-3, 5e-3, 1.5e-2, 5e-2, 1.5e-1)
 LR_START = (3, 4, 5)
 
 # One Butterfly matrix: 2 * N * dim = 20,480 weights. Sizes are counted
-# in these: 20 of them is the LCN's 409,600.
+# in these: 20 of them is the 10-layer LCN's 409,600, and 16 of them is
+# the 8-layer LCN's 327,680.
 UNIT = 2 * (1 << DIM) * DIM
 
 # network -> {size in Butterfly matrices: build arguments}
 SHAPES = {
     'butterfly': {1: {'blocks': 1}, 20: {'blocks': 20}},
-    'lcn': {20: {'span': 4, 'z_max': 10}},
+    'lcn': {20: {'span': 4, 'z_max': 10}, 16: {'span': 4, 'z_max': 8}},
 }
 # Choices made by validation score, per network: the Butterfly network's
 # starting-weight scheme.
@@ -143,11 +146,13 @@ def all_cells():
                 yield task, net, units
 
 
-def pending_jobs(nets=None):
+def pending_jobs(nets=None, seed1_only=False):
     jobs = []
     for cell in all_cells():
         if nets is None or cell[1] in nets:
             jobs += cell_plan(*cell)[0]
+    if seed1_only:
+        jobs = [j for j in jobs if j['seed'] == SEEDS[0]]
     return jobs
 
 
@@ -214,10 +219,12 @@ def main():
     ap.add_argument('--plan', action='store_true', help='list missing runs and stop')
     ap.add_argument('--nets', nargs='+', choices=sorted(SHAPES), default=None,
                     help='run only these networks (default: all)')
+    ap.add_argument('--seed1-only', action='store_true',
+                    help='leave out the runs with seeds 2 and 3')
     args = ap.parse_args()
 
     if args.plan:
-        jobs = pending_jobs(args.nets)
+        jobs = pending_jobs(args.nets, args.seed1_only)
         for j in jobs:
             print(describe(j))
         print(f"{len(jobs)} runs can start now; more may follow from the "
@@ -227,7 +234,7 @@ def main():
     done = 0
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         while True:
-            jobs = pending_jobs(args.nets)
+            jobs = pending_jobs(args.nets, args.seed1_only)
             if not jobs:
                 break
             print(f"--- starting {len(jobs)} runs", flush=True)

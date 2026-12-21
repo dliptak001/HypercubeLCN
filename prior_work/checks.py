@@ -126,6 +126,27 @@ def main():
           f"{hypercube_lcn.__version__} at {hypercube_lcn.__file__}")
     check("the LCN's weight count matches the protocol", lcn.num_weights == 409600,
           str(lcn.num_weights))
+    shape8 = run_transforms.SHAPES['lcn'][16]
+    lcn8 = hypercube_lcn.LCN(run_transforms.DIM, seed=1, z_max=shape8['z_max'],
+                             gather_span=shape8['span'])
+    check("the 8-layer LCN's weight count matches the protocol",
+          shape8['z_max'] == 8 and lcn8.num_weights == 327680, str(lcn8.num_weights))
+
+    #    How far one input reaches. Change input 0 alone and count the
+    #    outputs that move: with 10 layers all 1024 can, with 8 layers the
+    #    11 outputs that are 9 or 10 bits away cannot.
+    rng = np.random.default_rng(7)
+    base = rng.standard_normal(lcn.N).astype(np.float32)
+    bumped = base.copy()
+    bumped[0] += 1.0
+    far = np.array([bin(v).count('1') >= 9 for v in range(lcn.N)])
+    moved10 = lcn.forward(base).copy() != lcn.forward(bumped)
+    moved8 = lcn8.forward(base).copy() != lcn8.forward(bumped)
+    check("10-layer LCN: one input reaches every output", bool(moved10.all()),
+          f"{int(moved10.sum())} of {lcn.N} outputs moved")
+    check("8-layer LCN: one input reaches all but the 11 outputs 9 or 10 bits away",
+          int(far.sum()) == 11 and not moved8[far].any() and bool(moved8[~far].all()),
+          f"{int(moved8.sum())} of {lcn.N} outputs moved")
 
     # 6. The package's loss is half the sum of squared errors, as train.py's is.
     x = np.linspace(-1, 1, lcn.N, dtype=np.float32)
