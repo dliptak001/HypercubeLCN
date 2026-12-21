@@ -40,7 +40,7 @@ from run_transforms import LR_LADDER, LR_START, score_of   # noqa: E402
 RESULTS = HERE / 'results' / 'raman'
 
 DIM = 11
-EPOCHS = 100
+EPOCHS = 250                 # lcn_raman kEpochs
 BATCH = 24
 SEEDS = (1, 2, 3)
 

@@ -80,18 +80,19 @@ way:
 | Setting | Value |
 |---------|-------|
 | dim | 11 (N = 2048) |
-| Layers (`z_max`) | 8 |
+| Layers (`z_max`) | 6 |
 | Lookback (`gather_span`) | 4 |
 | Seed | 934791766227647176 |
-| Weights | 720,896 |
+| Weights | 540,672 |
 | Learning rate | 0.005, falling on a cosine curve to 5 % of that |
-| Batch, epochs | 24, 100 |
+| Batch, epochs | 24, 250 |
 | Optimizer | Adam |
+| Threads | 8 |
 
 ### The Butterfly network on this task
 
-Sixteen Butterfly matrices, each 2048 wide, with tanh after every
-matrix but the last. That is 16 × 45,056 = 720,896 weights, the LCN's
+Twelve Butterfly matrices, each 2048 wide, with tanh after every
+matrix but the last. That is 12 × 45,056 = 540,672 weights, the LCN's
 count. It is trained on the same data with the same batch size, epochs
 and learning-rate curve.
 
@@ -121,7 +122,7 @@ more chances:
   a transposed-order one, the building block of a Kaleidoscope
   matrix); ReLU in place of tanh; and both. Its best form and its
   plain form are both reported. Bias and normalization add weights on
-  top of the 720,896; those are counted and reported.
+  top of the 540,672; those are counted and reported.
 
 ### Scoring
 
@@ -129,9 +130,9 @@ more chances:
 the best epoch. The Butterfly network is scored the same way, and two
 numbers are reported for each run:
 
-- **Best epoch**: validation RMSE in counts at the best of the 100
+- **Best epoch**: validation RMSE in counts at the best of the 250
   epochs. This is the number `lcn_raman` prints.
-- **Last epoch**: validation RMSE after epoch 100. No picking is
+- **Last epoch**: validation RMSE after epoch 250. No picking is
   involved in this one.
 
 The Butterfly network's learning rate and options are chosen by its
@@ -303,6 +304,18 @@ of every run.
   Butterfly matrix (45,056 weights) was added on the Raman task, to be
   run ahead of the 16-matrix network. The LCN's Raman score was known,
   as it was when this file was first written.
+- **2026-12-21, the Raman task restarted.** The `lcn_raman` example
+  changed: 6 layers in place of 8, 250 epochs in place of 100, and 8
+  threads in place of 4. That is 540,672 weights in place of 720,896.
+  The LCN on this task is whatever `lcn_raman` trains, so the task
+  follows it: the weight-matched Butterfly network is now 12 matrices,
+  not 16, and every Butterfly run trains for 250 epochs. The Raman
+  results from 2026-12-20 were withdrawn and their files removed from
+  `results/`: the LCN's run (validation 1.640775) and the 16
+  single-matrix Butterfly runs at 100 epochs (best 4.531). They remain
+  in the repository's history at commit `08cfc53`. Known when this was
+  decided: those scores, and the new LCN's validation score of
+  1.607302.
 
 ---
 

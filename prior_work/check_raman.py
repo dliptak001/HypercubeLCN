@@ -25,8 +25,8 @@ import raman
 
 WEIGHTS = Path('C:/HypercubeLCN/RamanModels/lcn11.w')
 # The last line lcn_raman prints (results/raman/lcn_raman_output.txt).
-PRINTED_TRAIN = 1.587250
-PRINTED_VAL = 1.640775
+PRINTED_TRAIN = 1.567660
+PRINTED_VAL = 1.607302
 
 
 def read_weights(path):
