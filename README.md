@@ -181,6 +181,11 @@ every weight trained, scores **1.57 training / 1.61 validation**.
 Training takes **1 minute 57 seconds**: all 250 epochs, on eight
 threads of a laptop processor (Intel Core i9-13900HX).
 
+The figure shows four validation spectra. Grey is the raw spectrum,
+red the true baseline, blue the extract. The blue is drawn on top of
+the red and covers it almost everywhere, so little red shows: where
+you see only blue, the extract and the true baseline agree.
+
 ![Validation extract, spectra 351 through 354](examples/RamanBaseline/extracted_baselines.png)
 
 ### Narrow IO
