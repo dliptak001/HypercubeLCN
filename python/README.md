@@ -124,8 +124,7 @@ where Monarch matrices were designed to run well on GPUs.
 it. A network that uses Butterfly matrices applies its nonlinearity
 once per matrix, after all dim stages. The LCN applies one after every
 stage, mixes every bit at every stage, and lets each stage read the
-ones before it. Those are three changes to the object, not a new name
-for it.
+ones before it.
 
 **What is not shown here.** This repository has no comparison against
 a Butterfly or Monarch network of the same weight count. The results
