@@ -28,7 +28,7 @@ struct RamanSplit;
 // vertices 0 .. kN-1 (see NarrowConfig.h).
 constexpr size_t kDim = 11;
 constexpr size_t kN = size_t{1} << kDim;
-constexpr int kEpochs = 100;
+constexpr int kEpochs = 250;
 constexpr int kBatch = 24;
 constexpr uint64_t kShuffleSeed = 1;
 
@@ -44,10 +44,12 @@ constexpr uint64_t kShuffleSeed = 1;
 //
 // More threads are not reliably faster. Every thread works through the
 // weights and its own gradient for each sample, so the threads compete
-// for cache and memory. On a machine with 32 logical CPUs the dim-11 run
-// was fastest at 6 to 8 threads (about a fifth faster than at 4) and
-// slower again at 12 and 16; the dim-12 run was slower at 8 than at 4.
-constexpr size_t kThreads = 4;
+// for cache and memory. The 6-layer networks here are run on 8. The
+// measurements that follow are from the earlier 8-layer networks, on a
+// machine with 32 logical CPUs: the dim-11 run was fastest at 6 to 8
+// threads (about a fifth faster than at 4) and slower again at 12 and
+// 16; the dim-12 run was slower at 8 than at 4.
+constexpr size_t kThreads = 8;
 
 // The dim-11 baseline: one 2048-bin spectrum on the whole cube.
 inline CoreConfig MakeCoreConfig()
@@ -55,7 +57,7 @@ inline CoreConfig MakeCoreConfig()
     return CoreConfig{
         .dim = kDim,
         .seed = 934791766227647176,
-        .z_max = 8,
+        .z_max = 6,
         .gather_span = 4,
     };
 }

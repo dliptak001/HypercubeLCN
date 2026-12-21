@@ -9,8 +9,8 @@ neither. "Narrow IO" means the input and output use only part of the
 cube. The question is whether those extra vertices train, and whether
 they help.
 
-They do: validation RMSE falls from 1.641 to 1.519, a 7 % improvement.
-Training takes 3 min 2 s.
+They do: validation RMSE falls from 1.607 to 1.490, a 7 % improvement.
+Training takes 5 min 24 s.
 
 ## How the example works
 
@@ -27,8 +27,8 @@ The extra vertices have no target of their own, so they are trained
 only through their effect on the spectrum vertices.
 
 **Everything else matches the baseline:** the data, normalization and
-scoring, the 8 layers, `gather_span`, seed, learning rate, 100 epochs,
-batch 24 and 4 threads. The weight count rises to 1,572,864, because the cube
+scoring, the 6 layers, `gather_span`, seed, learning rate, 250 epochs,
+batch 24 and 8 threads. The weight count rises to 1,179,648, because the cube
 has twice the vertices and each has 12 neighbors, not 11.
 
 To run it: train with `lcn_raman_narrow`, write chosen predictions
@@ -43,15 +43,15 @@ spectra. Scores are RMSE in raw counts.
 
 | Cube | Vertices carrying the spectrum | Training | Validation | Training time |
 |------|--------------------------------|---------:|-----------:|--------------:|
-| dim 11, N = 2048 | all 2048 | 1.587 | 1.641 | 1 min 4 s |
-| **dim 12, N = 4096** | **2048 of 4096** | **1.451** | **1.519** | **3 min 2 s** |
+| dim 11, N = 2048 | all 2048 | 1.568 | 1.607 | 1 min 57 s |
+| **dim 12, N = 4096** | **2048 of 4096** | **1.439** | **1.490** | **5 min 24 s** |
 
-The times are for all 100 epochs on
-four threads of a laptop processor (Intel Core i9-13900HX),
+The times are for all 250 epochs on
+eight threads of a laptop processor (Intel Core i9-13900HX),
 and include scoring the validation set after every epoch.
 
-Validation sits 0.07 counts above training, against the baseline's
-0.05, with 1,572,864 weights trained on about 20 million target
+Validation sits 0.05 counts above training, against the baseline's
+0.04, with 1,179,648 weights trained on about 20 million target
 values.
 
 ## The extracts
@@ -77,9 +77,9 @@ the baseline's settings and changes the cube and the layout:
 | Cube | dim 12, N = 4096 |
 | Layout | A 2 × 2048 grid (`shape = {2, 2048}`): row 0 is the spectrum, row 1 is zeros |
 | Placement | Gray code (`AxisGray`): row 0 lands on vertices 0 to 2047, row 1 on 2048 to 4095 |
-| Network | 8 layers (`z_max`), `gather_span` 4, the baseline's seed |
-| Weights | 1,572,864 (N × dim × gather_span × z_max) |
-| Training | As the baseline: 100 epochs, batch 24, learning rate 0.005 falling to 5 % of that, `restore_best` on, 4 threads |
+| Network | 6 layers (`z_max`), `gather_span` 4, the baseline's seed |
+| Weights | 1,179,648 (N × dim × gather_span × z_max) |
+| Training | As the baseline: 250 epochs, batch 24, learning rate 0.005 falling to 5 % of that, `restore_best` on, 8 threads |
 | Model file | `C:/HypercubeLCN/RamanModels/narrow12.w` |
 | Extract folder | `C:/HypercubeLCN/RamanModels/extracted_narrow` |
 

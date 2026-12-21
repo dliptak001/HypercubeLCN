@@ -116,7 +116,7 @@ matrices. Both are still single linear maps.
 
 **What it costs.** The LCN is the more expensive of the two. A
 Butterfly matrix at N = 2048 has about 45,000 weights. The Raman
-dim-11 network has 720,896, which is 16 times as many. The LCN is not
+dim-11 network has 540,672, which is 12 times as many. The LCN is not
 a cheaper way to do a Butterfly matrix's job. It is also CPU code,
 where Monarch matrices were designed to run well on GPUs.
 
@@ -148,16 +148,16 @@ training spectra and 2,000 validation spectra, scored as RMSE in raw
 counts.
 
 The LCN, with a dim-11 cube matched to the 2048-bin spectrum and
-every weight trained, scores **1.59 training / 1.64 validation**.
+every weight trained, scores **1.57 training / 1.61 validation**.
 
-Training takes **1 minute 4 seconds**: all 100 epochs, on four
+Training takes **1 minute 57 seconds**: all 250 epochs, on eight
 threads of a laptop processor (Intel Core i9-13900HX).
 
 ![Validation extract, spectra 351 through 354](https://raw.githubusercontent.com/dliptak001/HypercubeLCN/main/examples/RamanBaseline/extracted_baselines.png)
 
 A second experiment runs a dim-12 cube, so that half the vertices
 carry neither input nor target (free hidden units). It scores
-**1.45 / 1.52** and trains in **3 minutes 2 seconds**. The write-ups
+**1.44 / 1.49** and trains in **5 minutes 24 seconds**. The write-ups
 are
 [examples/RamanBaseline/](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaseline/README.md) and
 [examples/RamanBaselineNarrowIO/](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaselineNarrowIO/README.md).

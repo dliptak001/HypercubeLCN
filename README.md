@@ -91,11 +91,11 @@ a dense unit reads all N units.
 At dim 11 (N = 2048) with a lookback of four fields, the shape of the
 Raman baseline below:
 
-| Network | Weights per layer | Total, 8 layers | Against the LCN |
+| Network | Weights per layer | Total, 6 layers | Against the LCN |
 |---------|-------------------|-----------------|-----------------|
-| LCN | N × dim × 4 = 90,112 | 720,896 | 1× |
-| Plain MLP, no lookback | N × N = 4,194,304 | 33,554,432 | 47× |
-| Dense, same 4-field lookback | N × N × 4 = 16,777,216 | 134,217,728 | 186× |
+| LCN | N × dim × 4 = 90,112 | 540,672 | 1× |
+| Plain MLP, no lookback | N × N = 4,194,304 | 25,165,824 | 47× |
+| Dense, same 4-field lookback | N × N × 4 = 16,777,216 | 100,663,296 | 186× |
 
 The number of layers multiplies every row equally, so the ratios hold
 for any number of layers: N / (dim × 4) against the plain MLP, and
@@ -144,7 +144,7 @@ matrices. Both are still single linear maps.
 
 **What it costs.** The LCN is the more expensive of the two. A
 Butterfly matrix at N = 2048 has about 45,000 weights. The Raman
-dim-11 network has 720,896, which is 16 times as many. The LCN is not
+dim-11 network has 540,672, which is 12 times as many. The LCN is not
 a cheaper way to do a Butterfly matrix's job. It is also CPU code,
 where Monarch matrices were designed to run well on GPUs.
 
@@ -176,9 +176,9 @@ training spectra and 2,000 validation spectra, scored as RMSE in raw
 counts.
 
 The LCN, with a dim-11 cube matched to the 2048-bin spectrum and
-every weight trained, scores **1.59 training / 1.64 validation**.
+every weight trained, scores **1.57 training / 1.61 validation**.
 
-Training takes **1 minute 4 seconds**: all 100 epochs, on four
+Training takes **1 minute 57 seconds**: all 250 epochs, on eight
 threads of a laptop processor (Intel Core i9-13900HX).
 
 ![Validation extract, spectra 351 through 354](examples/RamanBaseline/extracted_baselines.png)
@@ -191,10 +191,10 @@ vertices are both input and output. A second experiment keeps the
 the vertices. The other 2048 are fed zeros and have no target in the
 loss: free hidden units.
 
-Result: **1.45 training / 1.52 validation**, 7 % below the dim-11
-baseline. Validation sits 0.07 counts above training, against 0.05
-for the baseline. It trains in **3 minutes 2 seconds** on the same
-four threads. The write-up is
+Result: **1.44 training / 1.49 validation**, 7 % below the dim-11
+baseline. Validation sits 0.05 counts above training, against 0.04
+for the baseline. It trains in **5 minutes 24 seconds** on the same
+eight threads. The write-up is
 [`examples/RamanBaselineNarrowIO/`](examples/RamanBaselineNarrowIO/README.md).
 
 

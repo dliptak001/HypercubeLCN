@@ -37,10 +37,10 @@ is the `AxisGray` mode of [common/Embedding.h](common/Embedding.h).
 [RamanBaseline/BaselineExtractor.h](RamanBaseline/BaselineExtractor.h),
 in `MakeCoreConfig()`, `MakeTrainConfig()` and `MakeGridConfig()`:
 
-- `z_max = 8`, `gather_span = 4`
+- `z_max = 6`, `gather_span = 4`
 - learning rate `5e-3`, falling to 5 % of that
 - `restore_best` on
-- `kEpochs = 100`, `kBatch = 24`
+- `kEpochs = 250`, `kBatch = 24`
 
 The write-up and results are in
 [RamanBaseline/README.md](RamanBaseline/README.md).
@@ -51,8 +51,8 @@ The same task on a dim-12 cube. The spectrum uses 2048 of the 4096
 vertices. The other 2048 are free hidden units: their input is zero,
 and the loss ignores their output.
 
-It scores 1.519 validation RMSE against the baseline's 1.641, and
-trains in 3 min 2 s against 1 min 4 s.
+It scores 1.490 validation RMSE against the baseline's 1.607, and
+trains in 5 min 24 s against 1 min 57 s.
 
 The write-up and results are in
 [RamanBaselineNarrowIO/README.md](RamanBaselineNarrowIO/README.md).
