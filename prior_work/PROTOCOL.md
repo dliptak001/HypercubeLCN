@@ -95,6 +95,13 @@ matrix but the last. That is 16 × 45,056 = 720,896 weights, the LCN's
 count. It is trained on the same data with the same batch size, epochs
 and learning-rate curve.
 
+A single Butterfly matrix is run as well, and first: 45,056 weights,
+with no tanh and no bias, the same form as on the transforms. It is
+tried with both of the authors' starting-weight schemes and with the
+spectrum in natural order and in Gray-code order. Each of those four
+gets the three learning rates and the edge rule with seed 1, and the
+best of the four is then run with seeds 2 and 3.
+
 ### What only the Butterfly network gets
 
 The LCN runs once, with its fixed settings. The Butterfly network gets
@@ -220,6 +227,7 @@ The transforms are run first, then Raman.
    into the package and scored in Python on the validation spectra.
    The score must match the one `lcn_raman` printed. That shows the
    Python scaling, placement and scoring are the example's.
+   `check_raman.py` does this.
 
 ---
 
@@ -291,6 +299,10 @@ of every run.
   for the transforms: 8 layers (327,680 weights), run beside the
   10-layer LCN so both depths can be seen. The Butterfly network's
   seed 1 scores were known when this was decided; no LCN score was.
+- **2026-12-20, before any Butterfly run on the Raman task.** A single
+  Butterfly matrix (45,056 weights) was added on the Raman task, to be
+  run ahead of the 16-matrix network. The LCN's Raman score was known,
+  as it was when this file was first written.
 
 ---
 
