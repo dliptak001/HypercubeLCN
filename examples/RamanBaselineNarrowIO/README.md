@@ -50,9 +50,7 @@ The times are for all 250 epochs on
 eight threads of a laptop processor (Intel Core i9-13900HX),
 and include scoring the validation set after every epoch.
 
-Validation sits 0.05 counts above training, against the baseline's
-0.04, with 1,179,648 weights trained on about 20 million target
-values.
+The network has 1,179,648 weights.
 
 ## The extracts
 

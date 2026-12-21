@@ -192,9 +192,8 @@ the vertices. The other 2048 are fed zeros and have no target in the
 loss: free hidden units.
 
 Result: **1.44 training / 1.49 validation**, 7 % below the dim-11
-baseline. Validation sits 0.05 counts above training, against 0.04
-for the baseline. It trains in **5 minutes 24 seconds** on the same
-eight threads. The write-up is
+baseline. The network has 1,179,648 weights. It trains in
+**5 minutes 24 seconds** on the same eight threads. The write-up is
 [`examples/RamanBaselineNarrowIO/`](examples/RamanBaselineNarrowIO/README.md).
 
 
