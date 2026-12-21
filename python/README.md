@@ -149,6 +149,10 @@ counts.
 The LCN, with a dim-11 cube matched to the 2048-bin spectrum and
 every weight trained, scores **1.57 training / 1.61 validation**.
 
+The extract recovers not only the baseline but the spectrum's random
+noise along with it, so subtracting it from a spectrum leaves pristine
+peaks.
+
 Training takes **1 minute 57 seconds**: all 250 epochs, on eight
 threads of a laptop processor (Intel Core i9-13900HX).
 
