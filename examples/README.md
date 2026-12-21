@@ -210,7 +210,7 @@ path; only its config and entry points are its own.
 | Symbol / term | Meaning |
 |---------------|---------|
 | Core, Training | The library's network class and its trainer. |
-| dim, N | Hypercube dimension and vertex count, `N = 2^dim`. |
+| dim, N | Hypercube dimension and vertex count, N = 2<sup>dim</sup>. |
 | bin | One of a spectrum's 2048 positions, in wavenumber order. |
 | placement, AxisGray | Which vertex each bin is written to. AxisGray puts bin i on vertex `i XOR (i >> 1)`, so adjacent bins are cube neighbors. |
 | z_max | Number of depths (layers). |

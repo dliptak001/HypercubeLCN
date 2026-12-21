@@ -46,5 +46,5 @@ C++ compiler.
 
 | Symbol / term | Meaning |
 |---------------|---------|
-| N | Vertex count, `N = 2^dim`. The script uses dim 6, so N = 64. |
+| N | Vertex count, N = 2<sup>dim</sup>. The script uses dim 6, so N = 64. |
 | vertex | A cube address, an integer 0 .. N−1. Its neighbors are the dim addresses that differ from it in one bit. |

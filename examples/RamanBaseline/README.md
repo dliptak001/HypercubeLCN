@@ -13,7 +13,7 @@ them.
 ## How the example works
 
 **One vertex for each bin.** A spectrum has 2048 values, called bins.
-A dim-11 cube has 2^11 = 2048 vertices, so every bin gets a vertex of
+A dim-11 cube has 2<sup>11</sup> = 2048 vertices, so every bin gets a vertex of
 its own.
 
 **Which bin goes on which vertex.** A vertex is connected only to the

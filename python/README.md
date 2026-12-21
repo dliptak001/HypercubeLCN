@@ -92,7 +92,7 @@ Anyone who knows that work will see the LCN as a relative of it, and
 it is one. This section says what the two share, where they part, and
 what this repository has not yet shown.
 
-**What they share.** Both work on N = 2^dim positions. Both connect
+**What they share.** Both work on N = 2<sup>dim</sup> positions. Both connect
 positions whose numbers differ in one bit. Both give every position
 its own weights.
 
@@ -225,7 +225,7 @@ The steps for Windows with MinGW are in
 
 ## Quick start
 
-One sample is N numbers (`N = 2^dim`), one for each vertex. Number `v`
+One sample is N numbers (N = 2<sup>dim</sup>), one for each vertex. Number `v`
 goes to vertex `v`.
 
 Getting your data (an image, a spectrum) into those N numbers is your
@@ -296,7 +296,7 @@ net.restore_best()
   learning-rate decay, and keeping the best epoch.
 - **Your own loop.** `zero_grad`, `forward`, `loss`, `backward`, `adam`
   and `set_epoch` are the same calls as the C++ library's.
-- **Sizes.** dim 4 to 24, with `N = 2^dim` values per sample; `z_max`
+- **Sizes.** dim 4 to 24, with N = 2<sup>dim</sup> values per sample; `z_max`
   depths (default: dim); lookback `gather_span` 2 to 6.
 - **Short targets.** A target shorter than N is compared with the first
   vertices only. The loss ignores the rest of the output.
@@ -371,7 +371,7 @@ Apache 2.0.
 | LCN | Locally Connected Network. Also the Python class, `hypercube_lcn.LCN`. |
 | Core, Training | The two C++ classes the Python class wraps: the network, and its trainer. |
 | dim | Hypercube dimension. Valid range [4, 24]. |
-| N | Vertex count, `N = 2^dim`. |
+| N | Vertex count, N = 2<sup>dim</sup>. |
 | vertex | A cube address, an integer 0 .. N−1. Its neighbors are the dim addresses that differ from it in one bit. |
 | field | N floats, one per vertex. Inputs, outputs and full-length targets are fields. |
 | layer, depth, z_max | A layer is one step in which every vertex computes a new value from its neighbors. The code calls it a depth; `z_max` is how many there are. |

@@ -120,7 +120,7 @@ Anyone who knows that work will see the LCN as a relative of it, and
 it is one. This section says what the two share, where they part, and
 what this repository has not yet shown.
 
-**What they share.** Both work on N = 2^dim positions. Both connect
+**What they share.** Both work on N = 2<sup>dim</sup> positions. Both connect
 positions whose numbers differ in one bit. Both give every position
 its own weights.
 
@@ -262,7 +262,7 @@ Apache 2.0 — see [LICENSE](LICENSE).
 |---------------|---------|
 | LCN | Locally Connected Network: every unit reads a small neighborhood through its own weights. |
 | Boolean hypercube | The graph whose vertices are the dim-bit integers, with an edge between any two that differ in one bit. |
-| dim, N | Hypercube dimension and vertex count, `N = 2^dim`. The Raman runs use dim 11 (N = 2048) and dim 12 (N = 4096). |
+| dim, N | Hypercube dimension and vertex count, N = 2<sup>dim</sup>. The Raman runs use dim 11 (N = 2048) and dim 12 (N = 4096). |
 | vertex, neighbor | One node of the cube, numbered 0 … N−1. Its neighbors are the dim vertices whose numbers differ from its own in one bit. |
 | field | N floats, one per vertex. The input, the output, and every layer's result are fields. |
 | layer, depth | One step in which every vertex reads its neighbors and writes a new value. The code calls it a depth. |

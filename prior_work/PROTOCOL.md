@@ -357,7 +357,7 @@ of every run.
 |---------------|---------|
 | LCN | Locally Connected Network: the network this repository is about. |
 | `lcn_raman` | The C++ example program that trains the dim-11 Raman LCN. Its settings are the LCN's settings on the Raman task. |
-| dim, N | Hypercube dimension and number of positions, `N = 2^dim`: 11 and 2048 for Raman, 10 and 1024 for the transforms. |
+| dim, N | Hypercube dimension and number of positions, N = 2<sup>dim</sup>: 11 and 2048 for Raman, 10 and 1024 for the transforms. |
 | position, vertex | One of the N numbered slots a network works on. The LCN calls it a vertex. |
 | neighbor, partner | A position whose number differs in one bit. A position has dim neighbors; a Butterfly stage pairs it with one of them, its partner. |
 | stage | One step in which every position computes a new value. In a Butterfly matrix a stage mixes pairs across one bit. |

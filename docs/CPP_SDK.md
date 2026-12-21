@@ -217,7 +217,7 @@ struct TrainingConfig {
 
 | Setting | How to choose it |
 |---------|------------------|
-| `dim` | Large enough that N = 2^dim holds one sample. The Raman runs use 11 and 12. |
+| `dim` | Large enough that N = 2<sup>dim</sup> holds one sample. The Raman runs use 11 and 12. |
 | `z_max` | Each depth passes values one step along the cube, so two vertices whose addresses differ in z bits need z depths to affect each other. The default, dim, covers every pair. |
 | `gather_span` | The lookback: each depth reads the outputs of the last `gather_span` layers, with the input counted as one. A larger value adds weights in proportion. The Raman runs use 4. |
 | `seed` | Any value. A seed gives the same starting weights on every compiler and platform. |
@@ -471,7 +471,7 @@ the datasets described in [examples/README.md](../examples/README.md).
 |---------------|---------|
 | Core, Training | The network (weights and forward pass), and its trainer (backward pass and Adam). |
 | dim | Hypercube dimension. Valid range [4, 24]. |
-| N | Vertex count, `N = 2^dim`. |
+| N | Vertex count, N = 2<sup>dim</sup>. |
 | vertex | A cube address, an integer 0 .. N−1. Its neighbors are the dim addresses that differ from it in one bit. |
 | field | N floats, one per vertex. Inputs, outputs and full-length targets are fields. |
 | depth, z_max | A depth is one layer: every vertex computes a new value from its neighbors. A pass runs z_max of them. |

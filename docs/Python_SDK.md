@@ -238,7 +238,7 @@ keyword-only.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `dim` | `int` | required | Hypercube dimension, **[4, 24]**. Choose it large enough that N = 2^dim holds one sample. Any integer type, NumPy integers included. |
+| `dim` | `int` | required | Hypercube dimension, **[4, 24]**. Choose it large enough that N = 2<sup>dim</sup> holds one sample. Any integer type, NumPy integers included. |
 | `seed` | `int` | `934791766227647176` | Seed for the random initial weights. A seed gives the same weights on every platform. |
 | `z_max` | `int` | `0` | Number of depths (layers). **0 means use dim**; otherwise at least 2. Each depth passes values one step along the cube, so two vertices whose addresses differ in z bits need z depths to affect each other. The default, dim, covers every pair. |
 | `gather_span` | `int` | `3` | The lookback, **[2, 6]**: each depth reads the outputs of the last `gather_span` layers, with the input counted as one. A larger value adds weights in proportion. The Raman runs use 4. |
@@ -275,7 +275,7 @@ yourself.
 
 | Property | Meaning |
 |----------|---------|
-| `dim`, `N` | The cube dimension and the vertex count, N = 2^dim. |
+| `dim`, `N` | The cube dimension and the vertex count, N = 2<sup>dim</sup>. |
 | `z_max` | The real depth count. A constructor 0 is already replaced by dim. |
 | `gather_span`, `seed` | As passed to the constructor. |
 | `num_weights` | N × dim × gather_span × z_max. |
@@ -454,7 +454,7 @@ the package. Building from source needs the tools listed under
 |---------------|---------|
 | LCN | The Python class: runs, trains, saves and loads a network. |
 | dim | Hypercube dimension. Valid range [4, 24]. |
-| N | Vertex count, `N = 2^dim`. |
+| N | Vertex count, N = 2<sup>dim</sup>. |
 | vertex | A cube address, an integer 0 .. N−1. Its neighbors are the dim addresses that differ from it in one bit. |
 | field | N floats, one per vertex. Inputs, outputs and full-length targets are fields. |
 | depth, z_max | A depth is one layer: every vertex computes a new value from its neighbors. A pass runs z_max of them. |
