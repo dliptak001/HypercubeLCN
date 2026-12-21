@@ -96,12 +96,11 @@ matrix but the last. That is 12 × 45,056 = 540,672 weights, the LCN's
 count. It is trained on the same data with the same batch size, epochs
 and learning-rate curve.
 
-A single Butterfly matrix is run as well, and first: 45,056 weights,
-with no tanh and no bias, the same form as on the transforms. It is
-tried with both of the authors' starting-weight schemes and with the
-spectrum in natural order and in Gray-code order. Each of those four
-gets the three learning rates and the edge rule with seed 1, and the
-best of the four is then run with seeds 2 and 3.
+A single Butterfly matrix is run as well: 45,056 weights, with no tanh
+and no bias, the same network as on the transforms. It is tried with
+both of the authors' starting-weight schemes and with the spectrum in
+natural order and in Gray-code order. Each of those four gets the
+three learning rates and the edge rule.
 
 ### What only the Butterfly network gets
 
@@ -113,16 +112,32 @@ more chances:
   next rate in that direction (a factor of about 3) is run too, until
   the best is not at an edge. The rates available run from 0.00005 to
   0.15.
-- **Seeds.** It is run with three seeds at its best rate. A seed sets
-  the starting weights and the order of the training examples.
-- **Options.** No extras; bias; bias and residual connections; bias,
-  residual connections and layer normalization. Each of those with the
-  spectrum in natural order and in Gray-code order. Then, from the
-  best of those eight: two blocks per matrix (a Butterfly matrix times
-  a transposed-order one, the building block of a Kaleidoscope
-  matrix); ReLU in place of tanh; and both. Its best form and its
-  plain form are both reported. Bias and normalization add weights on
-  top of the 540,672; those are counted and reported.
+- **Extras.** Four sets: none; bias; bias and residual connections;
+  bias, residual connections and layer normalization. With h a
+  matrix's input and B the matrix, the four are `tanh(B h)`,
+  `tanh(B h + b)`, `h + tanh(B h + b)` and
+  `h + tanh(B LayerNorm(h) + b)`. The last matrix is the same with
+  the tanh left out. Bias and normalization add weights on top of the
+  540,672; those are counted and reported.
+- **Starting weights and input order.** Each set of extras is run with
+  both of the authors' starting-weight schemes, random normal and
+  random orthogonal, and with the spectrum in natural order and in
+  Gray-code order. That makes 16 versions of the network.
+- **Three more versions,** made from the best of those 16: six pairs
+  in place of twelve matrices; ReLU in place of tanh; and both. A pair
+  is a Butterfly matrix times a transposed-order one, the building
+  block of a Kaleidoscope matrix, with tanh after each pair but the
+  last. Six pairs hold the same 540,672 weights as twelve matrices.
+- **Seeds.** A seed sets the starting weights and the order of the
+  training examples. Everything above is run with seed 1: the single
+  matrix's four versions, the 16 versions and the three more, each
+  with its learning-rate search. Then all of it is run again with
+  seed 2, and again with seed 3. Each seed's pass makes its own
+  choices of learning rate and of the best of the 16. Results are
+  posted after each pass.
+
+Two Butterfly networks are reported from each pass: the best of all 19
+versions, and the best of the four that have no extras.
 
 ### Scoring
 
@@ -153,8 +168,8 @@ The input is a vector of normal random numbers and the target is its
 transform. Both transforms are scaled so the target is the same size
 as the input, which makes 1.0 the RMSE of predicting all zeros. There
 are 10,000 training vectors and 2,000 validation vectors, from one
-fixed data seed. Batch, epochs, optimizer, learning-rate curve and
-scoring are as in Task 1.
+fixed data seed. Every run trains for 100 epochs. Batch, optimizer,
+learning-rate curve and scoring are as in Task 1.
 
 ### The LCN for this task
 
@@ -166,7 +181,7 @@ is run at two depths, both with the Raman LCN's lookback:
 | Setting | 10-layer LCN | 8-layer LCN |
 |---------|--------------|-------------|
 | dim | 10 (N = 1024) | 10 (N = 1024) |
-| Layers (`z_max`) | 10, equal to dim | 8, the Raman depth |
+| Layers (`z_max`) | 10, equal to dim | 8, the Raman LCN's depth when these were run |
 | Lookback (`gather_span`) | 4 | 4 |
 | Weights | 409,600 | 327,680 |
 
@@ -250,7 +265,9 @@ The transforms are run first, then Raman.
 ## How the results will be read
 
 **Raman.** The LCN has one score. The Butterfly network has three, one
-per seed, and all three are listed.
+per seed: the score of the best version found in that seed's pass. All
+three are listed, and so are the three scores of the network with no
+extras.
 
 - The LCN **beats** the Butterfly network if its score is better than
   the Butterfly network's best seed.
@@ -315,7 +332,19 @@ of every run.
   single-matrix Butterfly runs at 100 epochs (best 4.531). They remain
   in the repository's history at commit `08cfc53`. Known when this was
   decided: those scores, and the new LCN's validation score of
-  1.607302.
+  1.607302. The transform task is not affected: its runs were made at
+  100 epochs, and its text now says so in place of "as in Task 1".
+- **2026-12-21, before any Raman run under the new settings but the
+  LCN's.** Three things the Raman plan had left open were settled.
+  (1) The 12-matrix network is run with both starting-weight schemes
+  on every set of extras, where the plan had named none. (2) The
+  "two blocks per matrix" option is six pairs, so that it holds the
+  LCN's 540,672 weights and not twice that. (3) Seeds: the whole set
+  of runs is made once per seed, each pass making its own choices,
+  where the plan had run seeds 2 and 3 only at the best setting found
+  with seed 1. The extras were also written out as formulas. Known
+  when this was decided: the LCN's score, and the withdrawn scores
+  listed in the entry above.
 
 ---
 
@@ -336,7 +365,10 @@ of every run.
 | Dimension Mixer, Butterfly MLP | A 2023 paper and its network: small nonlinear blocks laid out in the Butterfly pattern. Not tested here. |
 | lookback | How many of the most recent fields an LCN layer reads. |
 | 10-layer LCN, 8-layer LCN | The two LCN depths run on the transforms: `z_max` 10 and `z_max` 8, both at dim 10 with lookback 4. |
-| plain form, best form | The Butterfly network on the Raman task with no options, and with the options that scored best. |
+| extras | What is added to the 12-matrix Butterfly network on the Raman task: a bias, residual connections, layer normalization. |
+| version | One way of building and feeding the Butterfly network on the Raman task: a set of extras, a starting-weight scheme and an input order. |
+| pair | A Butterfly matrix times a transposed-order one, used as one unit. |
+| pass | Every Raman Butterfly run made with one seed. |
 | edge rule | If the best learning rate is the lowest or highest tried, the next one in that direction is run too. |
 | seed | The number that sets a run's starting weights and the order of its training examples. |
 | best epoch, last epoch | The two scores of a run: validation RMSE at the best of its epochs, and after its final epoch. |

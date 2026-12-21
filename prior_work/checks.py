@@ -192,6 +192,71 @@ def main():
     check("shuffle gives a permutation", sorted(items) == list(range(1000))
           and items != list(range(1000)))
 
+    # 10. The Raman network (ButterflyNet): weight counts, and each form's
+    #     output against the same sum written out with the copied multiply.
+    import run_raman
+    torch.set_default_dtype(torch.float64)
+
+    def raman_net(extras, variant, seed=3):
+        job = {'units': run_raman.MATCHED, 'extras': extras, 'variant': variant,
+               'init': 'randn', 'order': 'natural'}
+        return run_raman.build(job, torch.Generator().manual_seed(seed))
+
+    n11 = 1 << run_raman.DIM
+    want_counts = {('none', 'base'): 540672, ('none', 'pairs'): 540672,
+                   ('bias', 'base'): 540672 + 12 * n11,
+                   ('bias', 'pairs'): 540672 + 6 * n11,
+                   ('bias-res', 'base'): 540672 + 12 * n11,
+                   ('bias-res-norm', 'base'): 540672 + 12 * n11 + 24 * n11}
+    bad = [(k, networks.count_weights(raman_net(*k)), w)
+           for k, w in want_counts.items() if networks.count_weights(raman_net(*k)) != w]
+    check("the Raman Butterfly network's weight counts match the protocol",
+          not bad, str(bad) if bad else "")
+    check("the pairs form has 6 stages of 2 blocks, the others 12 stages of 1",
+          [tuple(t.shape[:2]) for t in raman_net('none', 'pairs').twiddles] == [(1, 2)] * 6
+          and [tuple(t.shape[:2]) for t in raman_net('none', 'base').twiddles] == [(1, 1)] * 12)
+
+    one = run_raman.build({'units': 1, 'init': 'ortho', 'order': 'gray'},
+                          torch.Generator().manual_seed(5))
+    same = networks.ButterflyLinear(run_raman.DIM, 1, 'ortho',
+                                    torch.Generator().manual_seed(5))
+    check("the single-matrix Raman network is ButterflyLinear with one block",
+          torch.equal(one.twiddle, same.twiddle))
+
+    x11 = torch.randn(3, n11, generator=torch.Generator().manual_seed(8))
+    worst = 0.0
+    for extras in run_raman.EXTRAS:
+        for variant in run_raman.VARIANTS:
+            net = raman_net(extras, variant)
+            g = torch.Generator().manual_seed(9)
+            with torch.no_grad():                 # so bias and scale are not all 0 and 1
+                if net.biases is not None:
+                    for b in net.biases:
+                        b.copy_(0.1 * torch.randn(b.shape, generator=g))
+                if net.norms is not None:
+                    for m in net.norms:
+                        m.weight.copy_(1 + 0.1 * torch.randn(m.weight.shape, generator=g))
+                        m.bias.copy_(0.1 * torch.randn(m.bias.shape, generator=g))
+            act = torch.relu if 'relu' in variant else torch.tanh
+            h = x11
+            stages = len(net.twiddles)
+            for k in range(stages):
+                u = h
+                if 'norm' in extras:
+                    mean = u.mean(dim=1, keepdim=True)
+                    var = ((u - mean) ** 2).mean(dim=1, keepdim=True)
+                    u = (u - mean) / torch.sqrt(var + 1e-5) * net.norms[k].weight + net.norms[k].bias
+                u = butterfly_multiply_torch(net.twiddles[k].detach(), u.unsqueeze(1)).squeeze(1)
+                if 'bias' in extras:
+                    u = u + net.biases[k]
+                if k < stages - 1:
+                    u = act(u)
+                h = h + u if 'res' in extras else u
+            with torch.no_grad():
+                worst = max(worst, float((net(x11) - h).abs().max()))
+    check("every Raman Butterfly form = the same sum written out",
+          worst < 1e-9, f"max difference {worst:.1e} over 16 forms")
+
     print()
     print("all checks passed" if not failures else f"{len(failures)} FAILED: {failures}")
     return 1 if failures else 0

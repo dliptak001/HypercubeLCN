@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 David Charles Liptak
-"""Run the Butterfly network on Task 1 of PROTOCOL.md, the Raman baseline.
+"""Run the Butterfly networks on Task 1 of PROTOCOL.md, the Raman baseline.
 
-    python -I run_raman.py --workers 8 --seed1-only
-    python -I run_raman.py --plan                 list the missing runs only
+    python -I run_raman.py --seed 1 --workers 8    every run of one seed
+    python -I run_raman.py --seed 1 --plan         list the missing runs only
+    python -I run_raman.py --seed 1 --report       print that seed's scores
 
 The LCN is not run here. Its Raman score is the one lcn_raman prints
 (results/raman/lcn_raman_output.txt), and check_raman.py shows that the
@@ -11,16 +12,26 @@ data path used here reproduces it.
 
 Each run writes one JSON file under results/raman/. A run whose file
 exists is not repeated. --workers sets how many separate runs go side
-by side, and --seed1-only leaves out the runs with seeds 2 and 3.
+by side. One seed is one complete pass of everything below, and the
+three seeds are three such passes, each making its own choices.
 
-The size run so far is a single Butterfly matrix, 2048 wide: 45,056
-weights, no tanh, no bias. It is tried with both of the authors'
-starting-weight schemes and with the spectrum in natural order and in
-Gray-code order. For each of those four:
-  1. seed 1 is run at three learning rates;
+A form is one way of building and feeding the network. Each form is
+searched for its learning rate:
+  1. it is run at three learning rates;
   2. while the best rate is the lowest or highest tried, the next rate
      in that direction is run too.
-Then seeds 2 and 3 are run with the best of the four at its best rate.
+
+One Butterfly matrix (45,056 weights, no tanh, no bias), 4 forms:
+  two starting-weight schemes x the spectrum in natural or Gray order.
+
+Twelve Butterfly matrices with tanh between them (540,672 weights, the
+LCN's count), 16 forms, then 3 more:
+  four sets of extras (none; bias; bias and residual connections; bias,
+  residual connections and layer normalization) x two starting-weight
+  schemes x two orders;
+  then, from the best of those 16: the same form with six pairs in
+  place of twelve matrices, with ReLU in place of tanh, and with both.
+
 Choices go by the validation RMSE in counts at a run's best epoch.
 """
 
@@ -29,7 +40,7 @@ import json
 import math
 import os
 import sys
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -46,16 +57,55 @@ SEEDS = (1, 2, 3)
 
 # One Butterfly matrix at dim 11: 2 * N * dim = 45,056 weights.
 UNIT = 2 * (1 << DIM) * DIM
+# Twelve of them is the lcn_raman network's 540,672.
+MATCHED = 12
 
-# size in Butterfly matrices -> build arguments
-SHAPES = {1: {'blocks': 1}}
-# Choices made by validation score: starting-weight scheme and input order.
-OPTIONS = tuple(f"{init}-{order}" for order in ('natural', 'gray')
-                for init in ('randn', 'ortho'))
+INITS = ('randn', 'ortho')
+ORDERS = ('natural', 'gray')
+# Extras for the 12-matrix network -> ButterflyNet arguments.
+EXTRAS = {
+    'none': {},
+    'bias': {'bias': True},
+    'bias-res': {'bias': True, 'residual': True},
+    'bias-res-norm': {'bias': True, 'residual': True, 'norm': True},
+}
+# Tried on the best of the 16 forms. 'base' is twelve matrices with tanh.
+VARIANTS = {
+    'base': {},
+    'pairs': {'pairs': True},
+    'relu': {'act': 'relu'},
+    'pairs-relu': {'pairs': True, 'act': 'relu'},
+}
+
+
+def single_forms():
+    return [{'units': 1, 'init': init, 'order': order}
+            for order in ORDERS for init in INITS]
+
+
+def matched_forms():
+    return [{'units': MATCHED, 'extras': extras, 'variant': 'base',
+             'init': init, 'order': order}
+            for extras in EXTRAS for order in ORDERS for init in INITS]
+
+
+def form_name(form):
+    tail = f"{form['init']}-{form['order']}"
+    if form['units'] == 1:
+        return tail
+    return f"{form['extras']}_{form['variant']}_{tail}"
+
+
+def make_job(form, lr_index, seed):
+    job = {'task': 'raman', 'net': 'butterfly'}
+    job.update(form)
+    job['lr'] = LR_LADDER[lr_index]
+    job['seed'] = seed
+    return job
 
 
 def result_path(job):
-    name = (f"butterfly_u{job['units']}_{job['option']}"
+    name = (f"butterfly_u{job['units']}_{form_name(job)}"
             f"_lr{job['lr']:g}_s{job['seed']}.json")
     return RESULTS / name
 
@@ -67,59 +117,79 @@ def load_result(job):
     return json.loads(p.read_text())
 
 
-def make_job(units, option, lr_index, seed):
-    return {'task': 'raman', 'net': 'butterfly', 'units': units, 'option': option,
-            'lr': LR_LADDER[lr_index], 'seed': seed}
+def search(form, seed):
+    """The learning-rate search for one form.
+
+    Returns (missing runs, None) while runs are owed, and
+    ([], (score, rate index)) when the search is finished.
+    """
+    tried = set(LR_START)
+    while True:
+        jobs, scores = [], {}
+        for i in sorted(tried):
+            r = load_result(make_job(form, i, seed))
+            if r is None:
+                jobs.append(make_job(form, i, seed))
+            else:
+                scores[i] = score_of(r)
+        if jobs:
+            return jobs, None
+        best = min(tried, key=lambda i: (scores[i], i))
+        lo, hi = min(tried), max(tried)
+        nxt = None
+        if math.isinf(scores[best]) or best == lo:
+            nxt = lo - 1 if lo > 0 else None
+        elif best == hi:
+            nxt = hi + 1 if hi < len(LR_LADDER) - 1 else None
+        if nxt is None:
+            return [], (scores[best], best)
+        tried.add(nxt)
 
 
-def size_plan(units):
-    """The runs this size needs next. Empty when it is finished."""
-    jobs, finals = [], []
-    for option in OPTIONS:
-        tried = set(LR_START)
-        while True:
-            scores = {}
-            for i in sorted(tried):
-                r = load_result(make_job(units, option, i, SEEDS[0]))
-                if r is None:
-                    jobs.append(make_job(units, option, i, SEEDS[0]))
-                else:
-                    scores[i] = score_of(r)
-            if len(scores) < len(tried):
-                break
-            best = min(tried, key=lambda i: (scores[i], i))
-            lo, hi = min(tried), max(tried)
-            nxt = None
-            if math.isinf(scores[best]) or best == lo:
-                nxt = lo - 1 if lo > 0 else None
-            elif best == hi:
-                nxt = hi + 1 if hi < len(LR_LADDER) - 1 else None
-            if nxt is None:
-                finals.append((scores[best], option, best))
-                break
-            tried.add(nxt)
-    if jobs:
-        return jobs
-    score, option, best = min(finals)
-    if math.isinf(score):
-        return []                           # nothing trained; reported as such
-    more = [make_job(units, option, best, s) for s in SEEDS[1:]]
-    return [j for j in more if load_result(j) is None]
+def best_matched_form(seed):
+    """The best of the 16 forms, or None while any is unfinished or none trained."""
+    found = []
+    for form in matched_forms():
+        jobs, done = search(form, seed)
+        if jobs:
+            return None
+        found.append((done[0], form_name(form), form))
+    score, _, form = min(found, key=lambda t: (t[0], t[1]))
+    return None if math.isinf(score) else form
 
 
-def pending_jobs(seed1_only=False):
+def variant_forms(seed):
+    best = best_matched_form(seed)
+    if best is None:
+        return []
+    return [dict(best, variant=v) for v in VARIANTS if v != 'base']
+
+
+def all_forms(seed):
+    return single_forms() + matched_forms() + variant_forms(seed)
+
+
+def pending_jobs(seed):
     jobs = []
-    for units in SHAPES:
-        jobs += size_plan(units)
-    if seed1_only:
-        jobs = [j for j in jobs if j['seed'] == SEEDS[0]]
+    for form in all_forms(seed):
+        jobs += search(form, seed)[0]
     return jobs
+
+
+def build(job, generator):
+    import networks
+    if job['units'] == 1:
+        return networks.ButterflyLinear(DIM, 1, job['init'], generator)
+    kw = dict(EXTRAS[job['extras']])
+    kw.update(VARIANTS[job['variant']])
+    stages = job['units'] // 2 if kw.get('pairs') else job['units']
+    return networks.ButterflyNet(DIM, stages, job['init'], generator, **kw)
 
 
 _data_cache = {}
 
 
-def run_job(job):
+def run_job(job, epochs=EPOCHS, write=True):
     """Worker: train one Butterfly network and write its result file."""
     import numpy
     import torch
@@ -128,7 +198,7 @@ def run_job(job):
     import train
     torch.set_num_threads(1)
 
-    init, order = job['option'].split('-')
+    order = job['order']
     if order not in _data_cache:
         _data_cache.clear()                 # one input order's data per process
         _data_cache[order] = raman.make_data(order)
@@ -142,13 +212,14 @@ def run_job(job):
         return val.score(out.numpy())
 
     gen = torch.Generator().manual_seed(job['seed'])
-    model = networks.ButterflyLinear(DIM, SHAPES[job['units']]['blocks'], init, gen)
+    model = build(job, gen)
     tensors = {'fit': (torch.from_numpy(fit.x), torch.from_numpy(fit.y))}
-    scores = train.train(model, tensors, job['lr'], EPOCHS, BATCH, job['seed'],
+    scores = train.train(model, tensors, job['lr'], epochs, BATCH, job['seed'],
                          score=score)
 
     out = dict(job)
-    out['epochs'] = EPOCHS
+    out['form'] = form_name(job)
+    out['epochs'] = epochs
     out['batch'] = BATCH
     out['score_unit'] = 'validation RMSE in counts'
     out['versions'] = {'torch': torch.__version__, 'numpy': numpy.__version__}
@@ -158,44 +229,76 @@ def run_job(job):
     out['budget_weights'] = job['units'] * UNIT
     out.update(scores)
 
-    path = result_path(job)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix('.json.writing')
-    tmp.write_text(json.dumps(out, indent=1))
-    os.replace(tmp, path)
+    if write:
+        path = result_path(job)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix('.json.writing')
+        tmp.write_text(json.dumps(out, indent=1))
+        os.replace(tmp, path)
     return job, out['status'], out['best_score'], out['last_score']
 
 
 def describe(job):
-    return (f"raman butterfly u{job['units']:<2d} {job['option']:13s} "
+    return (f"raman butterfly u{job['units']:<2d} {form_name(job):38s} "
             f"lr={job['lr']:<7g} seed={job['seed']}")
+
+
+def report(seed):
+    """Print one line per form: its best rate and the two scores there."""
+    print(f"seed {seed}: validation RMSE in counts")
+    print(f"{'matrices':>8s}  {'form':38s} {'weights':>8s} {'best rate':>9s} "
+          f"{'best epoch':>10s} {'last epoch':>10s}")
+    for form in all_forms(seed):
+        jobs, done = search(form, seed)
+        if jobs:
+            print(f"{form['units']:8d}  {form_name(form):38s} {'':8s} "
+                  f"{len(jobs)} runs owed")
+            continue
+        r = load_result(make_job(form, done[1], seed))
+        if r['best_score'] is None:
+            print(f"{form['units']:8d}  {form_name(form):38s} {r['weights']:8d} "
+                  f"every rate diverged")
+            continue
+        print(f"{form['units']:8d}  {form_name(form):38s} {r['weights']:8d} "
+              f"{r['lr']:9g} {r['best_score']:10.4f} {r['last_score']:10.4f}")
 
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument('--seed', type=int, choices=SEEDS, required=True)
     ap.add_argument('--workers', type=int, default=1)
     ap.add_argument('--plan', action='store_true', help='list missing runs and stop')
-    ap.add_argument('--seed1-only', action='store_true',
-                    help='leave out the runs with seeds 2 and 3')
+    ap.add_argument('--report', action='store_true', help="print the seed's scores and stop")
     args = ap.parse_args()
 
+    if args.report:
+        report(args.seed)
+        return
     if args.plan:
-        jobs = pending_jobs(args.seed1_only)
+        jobs = pending_jobs(args.seed)
         for j in jobs:
             print(describe(j))
         print(f"{len(jobs)} runs can start now; more may follow from the "
-              f"learning-rate rule and the extra seeds.")
+              f"learning-rate rule and the three later forms.")
         return
 
+    # A finished run can make new runs due (the next learning rate, or
+    # the three later forms), so the list is worked out again after each.
     done = 0
+    running = {}                            # future -> result file
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         while True:
-            jobs = pending_jobs(args.seed1_only)
-            if not jobs:
+            queued = set(running.values())
+            fresh = [j for j in pending_jobs(args.seed) if result_path(j) not in queued]
+            for j in fresh:
+                running[pool.submit(run_job, j)] = result_path(j)
+            if fresh:
+                print(f"--- queued {len(fresh)} runs", flush=True)
+            if not running:
                 break
-            print(f"--- starting {len(jobs)} runs", flush=True)
-            futures = [pool.submit(run_job, j) for j in jobs]
-            for f in as_completed(futures):
+            finished, _ = wait(running, return_when=FIRST_COMPLETED)
+            for f in finished:
+                del running[f]
                 job, status, best, last = f.result()
                 done += 1
                 shown = ('diverged' if best is None

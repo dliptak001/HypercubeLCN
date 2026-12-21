@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 David Charles Liptak
-"""The Butterfly network of PROTOCOL.md, for the transform task.
+"""The Butterfly networks of PROTOCOL.md.
 
-It maps a batch of fields, shape (batch, N), to a batch of fields.
-N = 2^dim. It has no bias.
+Each maps a batch of fields, shape (batch, N), to a batch of fields.
+N = 2^dim.
 
-  ButterflyLinear  a product of Butterfly blocks, no tanh  (prior work)
+  ButterflyLinear  a product of Butterfly blocks, no tanh, no bias
+                   (the transform task, and one matrix on Raman)
+  ButterflyNet     Butterfly matrices with an activation between them
+                   (the weight-matched network on Raman)
 
 The multiply is the authors' own compiled routine, built from their
 repository (see PROTOCOL.md). Nothing here re-implements it. The
@@ -72,6 +75,58 @@ class ButterflyLinear(nn.Module):
 
     def forward(self, x):
         return butterfly_multiply(self.twiddle, x)
+
+
+class ButterflyNet(nn.Module):
+    """Butterfly matrices with an activation between them.
+
+    A chain of `units` stages. Each stage multiplies by one Butterfly
+    matrix, or with pairs=True by a Butterfly matrix times a
+    transposed-order one (the authors' two-block product, the building
+    block of a Kaleidoscope matrix). The activation follows every stage
+    but the last.
+
+    With h the stage's input and B its multiply:
+      no extras              h -> act(B h)
+      bias                   h -> act(B h + b)
+      bias, residual         h -> h + act(B h + b)
+      bias, residual, norm   h -> h + act(B LayerNorm(h) + b)
+    The last stage is the same with act left out.
+
+    Weights: units * 2 * N * dim, doubled by pairs. Each bias adds N,
+    each layer normalization 2 * N. Biases start at zero and layer
+    normalization at its PyTorch default (scale 1, shift 0), so only
+    the Butterfly weights draw from the seed.
+    """
+
+    def __init__(self, dim, units, init, generator, pairs=False, act='tanh',
+                 bias=False, residual=False, norm=False):
+        super().__init__()
+        if norm and not residual:
+            raise ValueError("layer normalization is only run with residual connections")
+        n = 1 << dim
+        shape = (1, 2 if pairs else 1, dim, n // 2, 2, 2)
+        self.twiddles = nn.ParameterList(
+            nn.Parameter(butterfly_init(shape, init, generator)) for _ in range(units))
+        self.biases = nn.ParameterList(
+            nn.Parameter(torch.zeros(n)) for _ in range(units)) if bias else None
+        self.norms = nn.ModuleList(
+            nn.LayerNorm(n) for _ in range(units)) if norm else None
+        self.residual = residual
+        self.act = {'tanh': torch.tanh, 'relu': torch.relu}[act]
+
+    def forward(self, x):
+        h = x
+        last = len(self.twiddles) - 1
+        for k, twiddle in enumerate(self.twiddles):
+            u = h if self.norms is None else self.norms[k](h)
+            u = butterfly_multiply(twiddle, u)
+            if self.biases is not None:
+                u = u + self.biases[k]
+            if k < last:
+                u = self.act(u)
+            h = h + u if self.residual else u
+        return h
 
 
 def count_weights(model):
