@@ -90,7 +90,8 @@ The Python wheel uses the same variable.
 | `lcn_raman_narrow` | The same task on a dim-12 cube, with input and output on 2048 of its 4096 vertices |
 | `lcn_raman_narrow_extract` | Writes baseline extracts from that run |
 | `lcn_mnist` | MNIST digit classification |
-| `lcn_test_embedding` | Unit test for the examples' grid-placement helper; run it with `ctest` |
+| `lcn_smoketest` | The API contract of Core and Training, one printed line per check; run it with `ctest` |
+| `lcn_test_embedding` | Unit test for the examples' grid-placement helper; `ctest` runs it too |
 
 The examples take no command-line arguments. Every setting is a
 `constexpr` near the top of a source or header file.

@@ -12,21 +12,27 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(HYPERCUBE_ARCH "native" CACHE STRING
     "Target architecture for -march (native, x86-64-v2, none)")
 
-add_compile_options("$<$<CONFIG:Release>:-O3;-ffast-math>")
-# Clang reads -ffast-math as a promise that no value is ever infinite or
-# NaN, and drops the code that depends on one: the infinity Training holds
-# before any best epoch, and the bit tests that reject non-finite values.
-# This keeps them working. GCC and MSVC builds are not changed.
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    add_compile_options("$<$<CONFIG:Release>:-fno-finite-math-only>")
-endif()
-if(NOT HYPERCUBE_ARCH STREQUAL "none")
-    if(HYPERCUBE_ARCH STREQUAL "native")
-        add_compile_options(
-            "$<$<CONFIG:Release>:-march=native;-mtune=native>")
-    else()
-        add_compile_options(
-            "$<$<CONFIG:Release>:-march=${HYPERCUBE_ARCH};-mtune=generic>")
+if(MSVC)
+    # MSVC spells the same choices its own way and has no -march.
+    add_compile_options("$<$<CONFIG:Release>:/O2;/fp:fast>")
+else()
+    add_compile_options("$<$<CONFIG:Release>:-O3;-ffast-math>")
+    # Clang reads -ffast-math as a promise that no value is ever infinite
+    # or NaN, and drops the code that depends on one: the infinity
+    # Training holds before any best epoch, and the bit tests that reject
+    # non-finite values. This keeps them working. GCC builds are not
+    # changed.
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        add_compile_options("$<$<CONFIG:Release>:-fno-finite-math-only>")
+    endif()
+    if(NOT HYPERCUBE_ARCH STREQUAL "none")
+        if(HYPERCUBE_ARCH STREQUAL "native")
+            add_compile_options(
+                "$<$<CONFIG:Release>:-march=native;-mtune=native>")
+        else()
+            add_compile_options(
+                "$<$<CONFIG:Release>:-march=${HYPERCUBE_ARCH};-mtune=generic>")
+        endif()
     endif()
 endif()
 
@@ -97,6 +103,14 @@ target_include_directories(lcn_mnist PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/mnist)
 
 enable_testing()
+
+# The API contract of Core and Training, one printed line per check. It
+# runs worker threads, as the examples do.
+find_package(Threads REQUIRED)
+add_executable(lcn_smoketest tests/smoketest.cpp)
+target_link_libraries(lcn_smoketest PRIVATE HypercubeLCNCore Threads::Threads)
+add_test(NAME smoketest COMMAND lcn_smoketest)
+
 add_executable(lcn_test_embedding
         tests/test_embedding.cpp
         examples/common/Embedding.cpp)

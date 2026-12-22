@@ -191,7 +191,7 @@ Wheels cover Python 3.10–3.14 on:
 
 - Windows (x64)
 - Linux (x86_64, aarch64), with glibc 2.27 or later (2.26 on aarch64)
-- macOS 13 or later (x86_64, arm64)
+- macOS 15 or later (x86_64, arm64)
 
 The x86_64 wheels for Linux and macOS need a processor with SSE4.2:
 Intel from about 2009, AMD from 2011.
