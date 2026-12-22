@@ -348,6 +348,60 @@ of every run.
   file said, at commit `4eb33d9`, that every run would be repeated in
   full with each seed. That was a misreading and was taken out before
   any seed 2 run; seed 1's runs are the same either way.
+- **2026-12-21, seed 1 stopped part way.** The seed 1 pass was stopped
+  after 20 of its runs: all 12 single-matrix runs and 8 of the
+  12-matrix runs with no extras. Run eight at a time, a 12-matrix run
+  took about 4.4 hours, and the rest of the plan would have taken
+  about 27 more. Known when this was decided: the best single matrix
+  scored 4.068; the 12-matrix network with no extras scored 4.746 to
+  4.857 in the six runs that trained and diverged in the other two;
+  the LCN scored 1.607302. The runs that had not finished were
+  dropped: one single-matrix run the edge rule had added (random
+  start, Gray order, learning rate 0.05), the no-extras runs still
+  owed, and every run with extras. In their place one batch of eight
+  12-matrix runs with residual connections is run, to see whether
+  they change what the no-extras runs showed. Six of the eight use
+  the orthogonal start and natural order, which the no-extras network
+  finished at all three learning rates: bias and residual connections
+  at 0.0015, 0.005 and 0.015, and the same with layer normalization.
+  The other two use the orthogonal start and Gray order at 0.005, one
+  for each of those two sets of extras. No learning rate is added by
+  the edge rule in this batch. What is run after it is not settled,
+  and the sections above still describe the plan as it stood before
+  this entry.
+- **2026-12-21, after that batch.** The best of the eight was bias
+  and residual connections, orthogonal start, natural order, learning
+  rate 0.005: validation 1.5550 at the best epoch, with 565,248
+  weights. That is below the LCN's 1.607302. That version is now run
+  with seeds 2 and 3 at the same settings, to see whether the score
+  holds. Known when this was decided: all eight scores of the batch
+  (1.5550 to 2.6712) and the scores listed in the entry above.
+- **2026-12-21, how the two Raman numbers are made.** Each side is
+  run with five seeds. Its two worst runs, the two with the highest
+  validation RMSE at the best epoch, are dropped, and the other three
+  are averaged. That average is the side's number, and all five
+  scores are reported beside it. The LCN's five runs are the
+  `lcn_raman` example with its weight seed and its shuffle seed both
+  set to 1, 2, 3, 4 and 5, on 4 threads where the example uses 8.
+  Nothing else in the example is changed, and its source is put back
+  afterwards. A run's result depends on the thread count, so the
+  example's own run (its published weight seed, 8 threads, validation
+  1.607302) is not one of the five. The Butterfly network's five runs
+  are the version of the entry above with seeds 1 to 5; seeds 4 and 5
+  are run on 2026-12-22. Its settings were chosen on seed 1. Known
+  when this was decided: the scores in the entries above. No LCN
+  survey score and no Butterfly seed 2 or 3 score was known.
+- **2026-12-21, the Butterfly network stops at three seeds.** Seeds
+  4 and 5 are not run. This was decided with every score known: the
+  LCN's five (1.607070, 1.597106, 1.594746, 1.596653 and 1.604564 for
+  seeds 1 to 5; best three averaged, 1.596168) and the Butterfly
+  network's three (1.555012, 1.548938 and 1.567055 for seeds 1 to 3).
+  Each of the three is below each of the LCN's five. The Butterfly
+  network's number is the average of its three runs, 1.557002. Two
+  more seeds could only have lowered a best-three-of-five average or
+  left it at that value, so the three-run average is not better for
+  the Butterfly network than the number the entry above called for.
+  The LCN's number stays the best three of its five.
 
 ---
 

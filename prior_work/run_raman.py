@@ -5,6 +5,8 @@
     python -I run_raman.py --seed 1 --workers 8    the runs of one seed
     python -I run_raman.py --seed 1 --plan         list the missing runs only
     python -I run_raman.py --seed 1 --report       print that seed's scores
+    python -I run_raman.py --seed 1 --workers 8 --only FORM@RATE ...
+                                                   just the runs named
 
 The LCN is not run here. Its Raman score is the one lcn_raman prints
 (results/raman/lcn_raman_output.txt), and check_raman.py shows that the
@@ -216,6 +218,31 @@ def pending_jobs(seed):
     return jobs
 
 
+def chosen_jobs(specs, seed):
+    """The runs named on the command line, each as 'form@rate'.
+
+    Only these are run: no other learning rate is added.
+    """
+    forms = {form_name(f): f for f in single_forms()}
+    for base in matched_forms():
+        for variant in VARIANTS:
+            form = dict(base, variant=variant)
+            forms[form_name(form)] = form
+    jobs = []
+    for spec in specs:
+        name, _, rate = spec.partition('@')
+        if name not in forms:
+            raise SystemExit(f"unknown form: {name}")
+        index = [i for i, lr in enumerate(LR_LADDER)
+                 if rate and math.isclose(lr, float(rate))]
+        if not index:
+            raise SystemExit(f"{spec}: the rate must be one of {LR_LADDER}")
+        job = make_job(forms[name], index[0], seed)
+        if load_result(job) is None:
+            jobs.append(job)
+    return jobs
+
+
 def build(job, generator):
     import networks
     if job['units'] == 1:
@@ -327,17 +354,28 @@ def main():
     ap.add_argument('--workers', type=int, default=1)
     ap.add_argument('--plan', action='store_true', help='list missing runs and stop')
     ap.add_argument('--report', action='store_true', help="print the seed's scores and stop")
+    ap.add_argument('--only', nargs='+', metavar='FORM@RATE',
+                    help='run just these runs, with no learning-rate search')
     args = ap.parse_args()
 
     if args.report:
         report(args.seed)
         return
+
+    def due():
+        if args.only:
+            return chosen_jobs(args.only, args.seed)
+        return pending_jobs(args.seed)
+
     if args.plan:
-        jobs = pending_jobs(args.seed)
+        jobs = due()
         for j in jobs:
             print(describe(j))
-        print(f"{len(jobs)} runs can start now; more may follow from the "
-              f"learning-rate rule and the three later forms.")
+        if args.only:
+            print(f"{len(jobs)} of the named runs are missing.")
+        else:
+            print(f"{len(jobs)} runs can start now; more may follow from the "
+                  f"learning-rate rule and the three later forms.")
         return
 
     # A finished run can make new runs due (the next learning rate, or
@@ -347,7 +385,7 @@ def main():
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         while True:
             queued = set(running.values())
-            fresh = [j for j in pending_jobs(args.seed) if result_path(j) not in queued]
+            fresh = [j for j in due() if result_path(j) not in queued]
             for j in fresh:
                 running[pool.submit(run_job, j)] = result_path(j)
             if fresh:
