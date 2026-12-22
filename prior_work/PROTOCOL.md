@@ -1,8 +1,9 @@
 # Prior-work comparison: protocol
 
 This file says what will be run and how the results will be read. It
-is written before any run. Results go in a `README.md` in this
-directory once they exist.
+is written before any run. The results go in two documents, the
+experimental log and the final report (see "How the results will be
+read").
 
 Everything here is Python. Nothing in this directory changes the C++
 library or the `hypercube-lcn` package.
@@ -18,7 +19,8 @@ Kaleidoscope matrices
 give better results than a network built from those matrices, when
 both have the same number of weights?
 
-The LCN may lose. Every result is reported either way.
+The LCN may lose. Every result goes in the experimental log either
+way.
 
 ---
 
@@ -283,8 +285,13 @@ only if its worst seed is better than the other's best seed. Anything
 else is no clear difference. Both LCN depths are listed with all
 their scores.
 
-The README will have one table per task with every score, and a list
-of every run.
+The results are written up in two documents:
+
+- The **experimental log** has one table per task with every score,
+  and a list of every run. Where this file says a score is listed or
+  reported, it means there.
+- The **final report** gives only the metrics that matter most, and
+  points to the log for the rest.
 
 ---
 
@@ -439,6 +446,10 @@ of every run.
   network is PyTorch calling its authors' compiled code. The scores
   do not change: this run's validation score is 1.569058, against
   1.569043 on eight threads.
+- **2026-12-22, two documents.** This file had said one README would
+  hold every score and every run. There are now two documents: the
+  experimental log, which holds all of that, and a final report with
+  the important metrics only. This was decided with every score known.
 
 ---
 
@@ -466,3 +477,5 @@ of every run.
 | seed | The number that sets a run's starting weights and the order of its training examples. |
 | best epoch, last epoch | The two scores of a run: validation RMSE at the best of its epochs, and after its final epoch. |
 | RMSE | Root-mean-square error. In counts for Raman. |
+| experimental log | The document that holds every score and every run. |
+| final report | The short document that holds only the important metrics. |
