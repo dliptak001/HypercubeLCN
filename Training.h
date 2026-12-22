@@ -193,8 +193,8 @@ public:
     /// Metric of the snapshot; +infinity if none.
     [[nodiscard]] float BestMetric() const { return best_metric_; }
 
-    /// The accumulated gradient: same layout (depth, axis, tap, vertex)
-    /// and length as Core::Weights().
+    /// The accumulated gradient: same layout and length as
+    /// Core::Weights().
     [[nodiscard]] const std::vector<float>& Grad() const { return dw_; }
 
     /// The configuration this instance was built with.

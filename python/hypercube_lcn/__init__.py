@@ -3,7 +3,9 @@
 A deep feedforward network whose connectivity is the cube's own edges and
 whose weights are all trained: every vertex owns a private weight table at
 every depth, neighbors are one bit-flip away, and a lookback window keeps
-the input visible to the early depths.
+the input visible to the early depths. Each vertex also reads its own
+value, through one learned number per depth and tap that all vertices
+share (the self-tap).
 
 Quick start::
 
@@ -350,10 +352,11 @@ class LCN:
 
     @property
     def weights(self) -> np.ndarray:
-        """Copy of all trainable weights: depth, axis, tap, vertex.
-        Length N * dim * gather_span * z_max. Vertex is the fastest index.
-        Tap 0 is the oldest field in the lookback, tap gather_span - 1
-        the newest.
+        """Copy of all trainable weights: first the neighbor weights,
+        packed depth, axis, tap, vertex (vertex is the fastest index),
+        then the self-tap numbers, packed depth, tap. Length
+        (N * dim + 1) * gather_span * z_max. Tap 0 is the oldest field in
+        the lookback, tap gather_span - 1 the newest.
 
         Settable with an array of exactly that length. Setting invalidates
         any loss not yet consumed by :meth:`backward`."""
@@ -403,7 +406,7 @@ class LCN:
 
     @property
     def num_weights(self) -> int:
-        """Total trainable weights: N * dim * gather_span * z_max."""
+        """Total trainable weights: (N * dim + 1) * gather_span * z_max."""
         return int(self._core.num_weights)
 
     @property
@@ -434,7 +437,7 @@ class LCN:
 
     # ── Persistence ──
 
-    _PERSISTENCE_VERSION = 2
+    _PERSISTENCE_VERSION = 3
 
     def __getstate__(self) -> dict:
         """Serialize constructor config + weights.
@@ -455,25 +458,13 @@ class LCN:
                 f"but this version only supports up to "
                 f"{self._PERSISTENCE_VERSION}. Upgrade hypercube-lcn."
             )
-        if version < 2:
+        if version < self._PERSISTENCE_VERSION:
             raise ValueError(
-                "Model was saved with persistence version "
-                f"{version} (weight layout depth, vertex, axis, tap). "
-                "This version stores depth, axis, tap, vertex. "
+                f"Model was saved with persistence version {version}, "
+                "from before the network had self-tap numbers. "
                 "Retrain; old pickles are not loaded."
             )
-        ctor = dict(state["ctor"])
-        # 1.2.0 and earlier had a tanh_last option (default False). The
-        # last depth now always writes the raw sum, which is what
-        # tanh_last=False did, so those pickles load unchanged.
-        if ctor.pop("tanh_last", False):
-            raise ValueError(
-                "Model was saved with tanh_last=True, which was removed "
-                "in 1.3.0: the last depth now always writes the raw sum. "
-                "Its weights compute a different function here. Retrain, "
-                "or load it with hypercube-lcn 1.2.0."
-            )
-        self.__init__(**ctor)
+        self.__init__(**state["ctor"])
         self._core.load_weights(_to_float32(state["weights"]))
 
     def save(self, path) -> None:

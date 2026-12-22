@@ -164,6 +164,22 @@ void Core::AddAxisSwapped(float* dst, const float* a, const float* b,
     }
 }
 
+void Core::AddScaled(float* __restrict dst, const float* __restrict src,
+                     float scale, size_t n)
+{
+    for (size_t v = 0; v < n; ++v)
+        dst[v] = MulAdd(scale, src[v], dst[v]);
+}
+
+float Core::Dot(const float* a, const float* b, size_t n)
+{
+    // Not MulAdd: with it the compiler adds one value at a time.
+    float sum = 0.f;
+    for (size_t v = 0; v < n; ++v)
+        sum += a[v] * b[v];
+    return sum;
+}
+
 Core::Core(const CoreConfig& cfg)
     : rng_seed_(cfg.seed), dim_(cfg.dim),
       z_max_(cfg.z_max == 0 ? cfg.dim : cfg.z_max),
@@ -176,15 +192,16 @@ Core::Core(const CoreConfig& cfg)
     if (gather_span_ < 2 || gather_span_ > 6)
         throw std::invalid_argument("Core::Core gather_span must be [2..6]");
     n_ = 1ULL << dim_;
-    // n * dim * span <= 2^24 * 24 * 6 fits easily; z_max is the only factor
+    // per_depth <= (2^24 * 24 + 1) * 6 fits easily; z_max is the only factor
     // that could wrap the weight count and silently shrink the buffers
-    if (z_max_ > std::numeric_limits<size_t>::max() / (n_ * dim_ * gather_span_))
+    const size_t per_depth = (n_ * dim_ + 1) * gather_span_;
+    if (z_max_ > std::numeric_limits<size_t>::max() / per_depth)
         throw std::invalid_argument(
             "Core::Core z_max too large (weight count overflows size_t)");
     // prefix slots stay zero forever; Forward rewrites every other slot
     s_.assign(n_ * (z_max_ + gather_span_), 0.f);
     o_.assign(n_, 0.f);
-    w_.resize(n_ * dim_ * gather_span_ * z_max_);
+    w_.resize(per_depth * z_max_);
     // RngNormal and one double multiply per weight, so a seed gives the
     // same weights on every compiler. The scale comes from integer steps
     // (PortableInvSqrt): 1.0 / std::sqrt may be replaced by an
@@ -270,6 +287,9 @@ void Core::Forward(const float* input_field)
                 AddAxis(out, wv, src, n, mask);
             }
         }
+        // the self-tap: one shared number per tap times the vertex's own value
+        for (size_t k = k0; k < span; ++k)
+            AddScaled(out, s + (z + k) * n, w[SelfOffset(z, k)], n);
         // every depth but the last applies tanh; the last writes the raw sum
         if (z + 1 < z_max_)
         {

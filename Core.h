@@ -16,14 +16,13 @@ struct CoreConfig
     /// Seed for the initial weight draw: each weight is close to normal,
     /// with mean 0 and standard deviation 1 / sqrt(dim * gather_span), and
     /// never beyond 6 standard deviations. dim * gather_span is how many
-    /// values one vertex reads at one depth. A seed gives the same weights
-    /// on every compiler and platform.
+    /// neighbor values one vertex reads at one depth. A seed gives the same
+    /// weights on every compiler and platform.
     uint64_t seed = 934791766227647176;
     /// Number of depths (layers). 0 = use dim, else must be >= 2. Each
-    /// depth moves information one cube edge. So 2 depths are the fewest
-    /// at which a vertex's output depends on its own input (out and
-    /// back), and dim depths are the fewest at which it depends on the
-    /// input of the opposite vertex.
+    /// depth moves information at most one cube edge. So dim depths are
+    /// the fewest at which a vertex's output depends on the input of the
+    /// opposite vertex.
     size_t z_max = 0;
     /// Lookback window: each depth reads the gather_span most recently
     /// written fields (the input counts as one). Must be in [2, 6].
@@ -40,8 +39,10 @@ class Training;
 /// over every axis and every field in the lookback window, its own
 /// weight times the value its cube neighbor v XOR (1 << axis) has in
 /// that field. The fields in the window are numbered by tap: tap 0 is
-/// the oldest, tap gather_span - 1 the one written last. A vertex never
-/// reads its own value directly. Every depth but the last applies tanh.
+/// the oldest, tap gather_span - 1 the one written last. To that sum it
+/// adds the self-tap: its own value in each of those fields, times one
+/// learned number per depth and tap that all vertices share. Every depth
+/// but the last applies tanh.
 /// The last depth writes the raw sum, and its field is the output, so
 /// the output is not confined to (-1, 1). For a confined output, apply
 /// tanh to @ref Output yourself.
@@ -50,8 +51,9 @@ class Training;
 /// choice: entry v of the input is vertex v, and the cube's edges are
 /// the only locality the network has.
 ///
-/// Weights are private to each vertex: nothing is shared across vertices
-/// or depths.
+/// The neighbor weights are private to each vertex. Only the self-tap
+/// numbers, gather_span of them per depth, are shared across vertices.
+/// Nothing is shared across depths.
 ///
 /// One instance is not thread-safe for concurrent public calls. A Core
 /// made by @ref CreateBorrowing may run on another thread than the Core
@@ -134,8 +136,9 @@ public:
                           .gather_span = gather_span_};
     }
 
-    /// @brief All weights, packed depth, axis, tap, vertex (vertex
-    /// fastest). Length N * dim * gather_span * z_max.
+    /// @brief All weights: first the neighbor weights, packed depth, axis,
+    /// tap, vertex (vertex fastest), then the self-tap numbers, packed
+    /// depth, tap. Length (N * dim + 1) * gather_span * z_max.
     ///
     /// Taps that read the zero slots before the input (depth z, tap k
     /// with z + k < gather_span - 1) always see zero, so their gradient
@@ -171,6 +174,13 @@ private:
         return ((z * dim_ + axis) * gather_span_ + k) * n_;
     }
 
+    /// Where the self-tap number for (depth z, tap k) is: after all the
+    /// neighbor weights.
+    [[nodiscard]] size_t SelfOffset(size_t z, size_t k) const
+    {
+        return TapOffset(z_max_, 0, 0) + z * gather_span_ + k;
+    }
+
     /// dst[v] += a[v] * b[v ^ mask] for every vertex v: one tap of one
     /// axis in Forward, and that tap's weight gradient in Backward.
     /// @p dst must not overlap @p a or @p b. @p mask is one bit below
@@ -183,6 +193,15 @@ private:
     /// rules as @ref AddAxis.
     static void AddAxisSwapped(float* dst, const float* a, const float* b,
                                size_t n, size_t mask);
+
+    /// dst[v] += scale * src[v] for every vertex v: one self-tap in
+    /// Forward, and its share of the gradient of the field it read in
+    /// Backward. @p dst must not overlap @p src.
+    static void AddScaled(float* dst, const float* src, float scale, size_t n);
+
+    /// Sum of a[v] * b[v] over every vertex v: the gradient of one
+    /// self-tap number.
+    static float Dot(const float* a, const float* b, size_t n);
 
     explicit Core(const CoreConfig& cfg);
     struct Borrow {};
@@ -212,6 +231,6 @@ private:
     // reads slots z .. z+span-1 and writes slot z+span. The last slot is
     // the output.
     std::vector<float> s_;
-    std::vector<float> w_;          // depth, axis, tap, vertex; empty when borrowing
+    std::vector<float> w_;          // laid out as Weights() says; empty when borrowing
     std::vector<float> o_;          // copy of the last slot of s_
 };

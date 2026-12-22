@@ -200,7 +200,7 @@ public:
     [[nodiscard]] int BestEpoch() const { return train_->BestEpoch(); }
     [[nodiscard]] float BestMetric() const { return train_->BestMetric(); }
 
-    /// @brief Write @p path_stem + ".w": format LCN3, recording dim,
+    /// @brief Write @p path_stem + ".w": format LCN4, recording dim,
     /// z_max, gather_span, and the placement (embed and shape) before the
     /// weights. Written to a temporary file and renamed, so a crash never
     /// leaves half a file.
@@ -208,7 +208,7 @@ public:
 
     /// @brief Load @p path_stem + ".w" into the current Core.
     /// @throws std::runtime_error if the file is missing, truncated, an
-    ///         older format (LCN2 does not record the placement), or was
+    ///         older format (LCN3 has no self-tap numbers), or was
     ///         saved under a different dim, z_max, gather_span, embed, or
     ///         shape.
     void LoadWeights(const std::string& path_stem);

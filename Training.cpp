@@ -138,6 +138,16 @@ void Training::Backward()
         // the taps that read them have a zero dw, so skip them, as
         // Forward does.
         const size_t k0 = (z + 1 < span) ? span - 1 - z : 0;
+        // the self-tap: all vertices share its number, so their gradients
+        // add up
+        for (size_t k = k0; k < span; ++k)
+        {
+            const size_t off = core_.SelfOffset(z, k);
+            dw[off] += Core::Dot(inc, s + (z + k) * n, n);
+            // slot span-1 is the input: nothing reads its ds (see below)
+            if (z + k >= span)
+                Core::AddScaled(ds + (z + k) * n, inc, w[off], n);
+        }
         for (size_t axis = 0; axis < dim; ++axis)
         {
             const size_t mask = size_t{1} << axis;

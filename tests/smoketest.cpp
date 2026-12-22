@@ -137,8 +137,8 @@ void CheckConstruction()
     CHECK(core->Dim() == 5 && core->N() == 32 && core->ZMax() == 3
               && core->GatherSpan() == 2 && core->Seed() == 99,
           "a dim-5 cube reports its sizes and seed");
-    CHECK(core->Weights().size() == 32 * 5 * 2 * 3,
-          "the weight count is N * dim * gather_span * z_max");
+    CHECK(core->Weights().size() == (32 * 5 + 1) * 2 * 3,
+          "the weight count is (N * dim + 1) * gather_span * z_max");
     CHECK(core->Output() == std::vector<float>(32, 0.f),
           "the output is zeros before the first Forward");
     const CoreConfig back = core->Config();
@@ -200,7 +200,7 @@ bool StartingWeightsMatch(size_t dim, size_t span, uint64_t seed)
     const double sd =
         static_cast<double>(WholeRoot((uint64_t{1} << 62) / (dim * span))) * 0x1p-31;
     const std::vector<float>& w = core->Weights();
-    for (size_t i = 0; i < 256; ++i)
+    for (const float got : w)
     {
         uint64_t sum = 0;
         for (int draw = 0; draw < 6; ++draw)
@@ -210,7 +210,7 @@ bool StartingWeightsMatch(size_t dim, size_t span, uint64_t seed)
         }
         const int64_t centered = static_cast<int64_t>(sum) - 6 * int64_t{0xFFFFFFFF};
         const double unit = static_cast<double>(centered) * 0x1p-32;
-        if (!SameBits(w[i], static_cast<float>(unit * sd)))
+        if (!SameBits(got, static_cast<float>(unit * sd)))
             return false;
     }
     return true;
@@ -225,11 +225,11 @@ void CheckStartingWeights()
     engine.discard(9999);
     CHECK(engine() == 9981545732273789042ULL,
           "std::mt19937_64 gives the standard's check value");
-    CHECK(StartingWeightsMatch(4, 2, 7), "dim 4, lookback 2: the first 256 weights, bit for bit");
+    CHECK(StartingWeightsMatch(4, 2, 7), "dim 4, lookback 2: every weight, bit for bit");
     CHECK(StartingWeightsMatch(5, 3, 934791766227647176),
-          "dim 5, lookback 3: the first 256 weights, bit for bit");
+          "dim 5, lookback 3: every weight, bit for bit");
     CHECK(StartingWeightsMatch(6, 6, ~uint64_t{0}),
-          "dim 6, lookback 6: the first 256 weights, bit for bit");
+          "dim 6, lookback 6: every weight, bit for bit");
 }
 
 // ---- Forward ----
@@ -263,20 +263,22 @@ void CheckForward()
 
     // No tanh confines the output. With every weight 1 and a saturating
     // input, each depth before the last writes tanh(large) = 1, so the
-    // last depth sums dim * gather_span ones.
+    // last depth sums (dim + 1) * gather_span ones, self-tap included.
     a->LoadWeights(std::vector<float>(a->Weights().size(), 1.f));
     a->Forward(std::vector<float>(16, 100.f));
     bool unbounded = true;
     for (const float y : a->Output())
-        unbounded = unbounded && Near(y, 8.0);
-    CHECK(unbounded, "the last depth writes its raw sum: 8 at every vertex");
+        unbounded = unbounded && Near(y, 10.0);
+    CHECK(unbounded, "the last depth writes its raw sum: 10 at every vertex");
 }
 
 // ---- Forward and Backward against a plain version ----
 
 // The forward pass written the plain way in double: out[v] is the sum,
 // over every axis and tap, of this vertex's weight times the neighbor's
-// value. Fills the whole history stack and returns the last slot.
+// value, plus the sum over every tap of the self-tap number times the
+// vertex's own value. Fills the whole history stack and returns the last
+// slot.
 std::vector<double> ReferenceForward(const Core& core, const std::vector<float>& x,
                                      std::vector<double>& s)
 {
@@ -295,6 +297,9 @@ std::vector<double> ReferenceForward(const Core& core, const std::vector<float>&
                 for (size_t k = 0; k < span; ++k)
                     sum += static_cast<double>(w[((z * dim + axis) * span + k) * n + v])
                         * s[(z + k) * n + (v ^ (size_t{1} << axis))];
+            for (size_t k = 0; k < span; ++k)
+                sum += static_cast<double>(w[z_max * dim * span * n + z * span + k])
+                    * s[(z + k) * n + v];
             s[(z + span) * n + v] = (z + 1 < z_max) ? std::tanh(sum) : sum;
         }
     }
@@ -332,6 +337,15 @@ std::vector<double> ReferenceGradient(const Core& core, const std::vector<double
                     dw[off + v] += inc[v] * s[(z + k) * n + u];
                     ds[(z + k) * n + u] += inc[v] * static_cast<double>(w[off + v]);
                 }
+            }
+        }
+        for (size_t k = 0; k < span; ++k)
+        {
+            const size_t off = z_max * dim * span * n + z * span + k;
+            for (size_t v = 0; v < n; ++v)
+            {
+                dw[off] += inc[v] * s[(z + k) * n + v];
+                ds[(z + k) * n + v] += inc[v] * static_cast<double>(w[off]);
             }
         }
     }
@@ -798,7 +812,7 @@ void CheckWeights()
     std::printf("weights\n");
     const auto core = Core::Create(Small());
     const size_t count = core->Weights().size();
-    CHECK(count == 16 * 4 * 2 * 4, "dim 4, lookback 2, 4 depths: 512 weights");
+    CHECK(count == (16 * 4 + 1) * 2 * 4, "dim 4, lookback 2, 4 depths: 520 weights");
 
     std::vector<float> ramp(count);
     for (size_t i = 0; i < count; ++i)

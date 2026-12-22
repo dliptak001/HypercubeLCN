@@ -21,11 +21,11 @@
 
 namespace {
 
-// Weight-file format tag ('LCN' + format version). 3 = depth, axis, tap,
-// vertex, plus the placement (embed mode and shape) the vertices were
-// trained under. Per-vertex weights are only meaningful under that same
-// map.
-constexpr char kMagic[4] = {'L', 'C', 'N', '3'};
+// Weight-file format tag ('LCN' + format version). 4 = the weights as
+// Core::Weights orders them (neighbor weights, then self-tap numbers),
+// plus the placement (embed mode and shape) the vertices were trained
+// under. Per-vertex weights are only meaningful under that same map.
+constexpr char kMagic[4] = {'L', 'C', 'N', '4'};
 
 // Sanity check before training: normalize then denormalize one real
 // spectrum and require it back within 0.01 counts.
@@ -343,11 +343,11 @@ void BaselineExtractor::LoadWeights(const std::string& path_stem)
     uint32_t rank = 0;
     uint64_t nw = 0;
     in.read(magic, 4);
-    if (in && std::string(magic, magic + 3) == "LCN" && magic[3] == '2')
+    if (in && std::string(magic, magic + 3) == "LCN" && magic[3] != kMagic[3])
     {
         throw std::runtime_error(
-            "LoadWeights: " + src.string() + " is format LCN2, which does not "
-            "record the placement it was trained under; retrain");
+            "LoadWeights: " + src.string() + " is format LCN" + magic[3]
+            + ", not LCN" + kMagic[3] + "; retrain");
     }
     in.read(reinterpret_cast<char*>(&dim), sizeof(dim));
     in.read(reinterpret_cast<char*>(&z_max), sizeof(z_max));

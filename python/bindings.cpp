@@ -79,7 +79,8 @@ PYBIND11_MODULE(_core, m)
 
         .def("weights", [](const Core& self) {
             return vector_to_array(self.Weights());
-        }, "Copy of all trainable weights: depth, axis, tap, vertex.")
+        }, "Copy of all trainable weights: the neighbor weights (depth, axis, "
+           "tap, vertex), then the self-tap numbers (depth, tap).")
 
         .def("load_weights", [](Core& self, FloatArray w) {
             auto buf = w.request();
