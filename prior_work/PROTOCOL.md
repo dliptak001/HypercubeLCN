@@ -259,7 +259,9 @@ The transforms are run first, then Raman.
    settings, the same number of epochs and the same batch size.
 4. A run that produces a value that is not a number is recorded as
    diverged and cannot be chosen.
-5. No run times are reported. Speed is not part of the question.
+5. Speed is not part of the question, and no run time counts for or
+   against either network. One timing is recorded, in the change log
+   under 2026-12-22.
 
 ---
 
@@ -299,7 +301,8 @@ of every run.
 - Monarch matrices. Only Butterfly and Kaleidoscope forms are run.
 - A Butterfly network wider than 2048.
 - The Raman LCN at any other size or setting, or with other seeds.
-- Speed, or anything on a GPU.
+- Speed, beyond the one timing in the change log, or anything on a
+  GPU.
 - Any data other than the Raman set and the two transforms.
 - The audit's other points: baselines such as a 1D convolutional
   network, and a cube with its edges replaced by random ones.
@@ -421,6 +424,21 @@ of every run.
   all three 350-epoch runs the best epoch was the last. The printout
   of the example's 250-epoch run is kept as
   `lcn_raman_250epochs_output.txt`.
+- **2026-12-22, one timing on one thread each.** Until now this file
+  allowed no run times. `lcn_raman` was run once more with its thread
+  count set to 1 and nothing else changed: 350 epochs in 7 min 56 s,
+  1.36 s per epoch (`lcn_raman_1thread_output.txt`). The Butterfly
+  network's seed 2 and 3 runs, on one thread each, took 1 h 50 min
+  for 250 epochs, 26.4 s per epoch. One thread is also the faster
+  setting for the Butterfly network: on eight, three timed epochs
+  averaged 34.2 s. The two times were not taken under equal
+  conditions. The two Butterfly runs shared the machine with each
+  other and, for part of the time, with other work, and only the LCN
+  was pinned to a fast core. They also time two programs, not only
+  two networks: the LCN is this repository's C++, and the Butterfly
+  network is PyTorch calling its authors' compiled code. The scores
+  do not change: this run's validation score is 1.569058, against
+  1.569043 on eight threads.
 
 ---
 
