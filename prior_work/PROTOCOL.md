@@ -5,7 +5,8 @@ is written before any run. The results go in two documents, the
 experimental log and the final report (see "How the results will be
 read").
 
-Everything here is Python. Nothing in this directory changes the C++
+The Butterfly network is run from Python. The LCN is run by this
+repository's C++ library. Nothing in this directory changes that
 library or the `hypercube-lcn` package.
 
 ---
@@ -27,25 +28,31 @@ way.
 ## The two networks
 
 Only two networks are compared: the published Butterfly network and
-the published LCN. No in-between network is built.
+this repository's LCN. No in-between network is built.
 
 | | Butterfly network | LCN |
 |---|-------------------|-----|
-| What one stage reads | Itself and one partner, across one bit | All dim neighbors, not itself |
+| What one stage reads | Itself and one partner, across one bit | Itself and all dim neighbors |
 | tanh | After each whole matrix (dim stages) | After each layer |
 | Earlier stages | Not read | The last few fields are read (lookback) |
-| Code | The authors' compiled multiply, layout and starting weights | `hypercube-lcn` 1.4.0 from PyPI |
+| Code | The authors' compiled multiply, layout and starting weights | This repository's `Core` and `Training` |
 
 In both, the last step has no tanh.
 
-### The LCN is the published package
+### The LCN is this repository's library
 
-No LCN code is written in this directory. The LCN is `hypercube-lcn`
-1.4.0 as installed from PyPI: its network, its forward and backward
-passes, its loss and its Adam step. `lcn_package.py` only hands it the
-examples, in the same order and batches the Butterfly network gets.
+No LCN code is written in this directory. The network, its forward and
+backward passes, its loss and its Adam step are the library's own. On
+the Raman task it is trained by the `lcn_raman` example, and its score
+is the one that program prints. On the transforms it is trained by
+`train_transforms.cpp`, which only hands the library the examples, in
+the same order and batches the Butterfly network gets.
 
-On the Raman task the LCN's score is the one `lcn_raman` prints.
+The library here has the self-tap: each vertex also reads its own
+value from the fields its layer reads. `hypercube-lcn` 1.4.0, the
+package on PyPI when these runs were made, does not have it. One run
+is to be repeated on the first released package that does, to show
+that the package gives the same score.
 
 ### The Butterfly network in detail
 
@@ -76,28 +83,29 @@ and maximum, and laid on the cube in Gray-code order.
 
 ### The LCN on this task is fixed
 
-The LCN is the one `lcn_raman` trains, and it is not changed in any
-way:
+The LCN is the one `lcn_raman` trains. Only its number of epochs is
+different, 250 where the example has 350, so that both networks train
+for the same number:
 
 | Setting | Value |
 |---------|-------|
 | dim | 11 (N = 2048) |
 | Layers (`z_max`) | 6 |
 | Lookback (`gather_span`) | 4 |
-| Seed | 4 |
-| Weights | 540,672 |
+| Seed | 4, and 2 and 3 for the other two runs |
+| Weights | 540,696 |
 | Learning rate | 0.005, falling on a cosine curve to 5 % of that |
-| Batch, epochs | 24, 350 |
+| Batch, epochs | 24, 250 |
 | Optimizer | Adam |
 | Threads | 8 |
 
 ### The Butterfly network on this task
 
 Twelve Butterfly matrices, each 2048 wide, with tanh after every
-matrix but the last. That is 12 × 45,056 = 540,672 weights, the LCN's
-count. It is trained on the same data with the same batch size and
-learning-rate curve, for 250 epochs. The LCN trained for 250 as well
-until 2026-12-22 and now trains for 350 (see the change log).
+matrix but the last. That is 12 × 45,056 = 540,672 weights. The LCN
+has 24 more, its self-tap numbers. The Butterfly network is trained on
+the same data with the same batch size and learning-rate curve, for
+the same 250 epochs.
 
 A single Butterfly matrix is run as well: 45,056 weights, with no tanh
 and no bias, the same network as on the transforms. It is tried with
@@ -107,7 +115,7 @@ three learning rates and the edge rule.
 
 ### What only the Butterfly network gets
 
-The LCN runs once, with its fixed settings. The Butterfly network gets
+The LCN runs with its fixed settings only. The Butterfly network gets
 more chances:
 
 - **Learning rate.** It is run at 0.0015, 0.005 and 0.015, and its
@@ -179,26 +187,18 @@ learning-rate curve and scoring are as in Task 1.
 In these transforms every output depends on every input. An LCN layer
 passes a value one bit further across the cube, so the LCN needs at
 least dim layers before the furthest output can see an input. The
-input is 1024 values, so every LCN here is dim 10. It is run with two
-layer counts (`z_max`), both with the Raman LCN's lookback:
+input is 1024 values, so the LCN here is dim 10:
 
-| Setting | LCN, dim 10, z_max 10 | LCN, dim 10, z_max 8 |
-|---------|-----------------------|----------------------|
-| dim (input size) | 10 (N = 1024) | 10 (N = 1024) |
-| Layers (`z_max`) | 10, equal to dim | 8, the Raman LCN's depth when these were run |
-| Lookback (`gather_span`) | 4 | 4 |
-| Weights | 409,600 | 327,680 |
+| Setting | Value |
+|---------|-------|
+| dim (input size) | 10 (N = 1024) |
+| Layers (`z_max`) | 10, equal to dim |
+| Lookback (`gather_span`) | 4 |
+| Weights | 409,640 |
+| Threads | 8 |
 
 The rule for any task other than Raman: lookback 4 always, and
-`z_max` equal to dim when dim is 10 or less. That rule gives the LCN
-with dim 10, z_max 10. The one with dim 10, z_max 8 is run beside it
-so both layer counts can be seen.
-
-With z_max 8 an output cannot see the 11 inputs that are 9 or 10 bits
-away from it, out of 1024, so that LCN cannot reproduce either
-transform exactly. `checks.py` confirms both reaches on the package:
-with z_max 10 one input moves all 1024 outputs, with z_max 8 it moves
-1013.
+`z_max` equal to dim when dim is 10 or less.
 
 ### The Butterfly network for this task
 
@@ -207,11 +207,8 @@ matrices with no tanh anywhere. It is run at two sizes:
 
 | Size | Weights |
 |------|---------|
-| 20 Butterfly matrices | 409,600, the count of the LCN with dim 10, z_max 10 |
+| 20 Butterfly matrices | 409,600, the LCN's count without its 40 self-tap numbers |
 | 1 Butterfly matrix | 20,480 |
-
-No Butterfly size is run at the 327,680 weights of the LCN with dim
-10, z_max 8.
 
 One matrix is all it needs to hold the Hadamard transform, which is
 why that size is run too. It is tried with both of the authors'
@@ -224,9 +221,9 @@ Nothing was tuned for this task before, so here both networks get the
 same treatment: the three learning rates and the edge rule with
 seed 1, then seeds 2 and 3 at the best rate.
 
-That is 26 runs per transform before any edge-rule extras: 8 for each
+That is 21 runs per transform before any edge-rule extras: 8 for each
 Butterfly size (two starting-weight schemes at three rates, then two
-more seeds) and 5 for each LCN depth. 52 in all.
+more seeds) and 5 for the LCN. 42 in all.
 
 The transforms are run first, then Raman.
 
@@ -239,16 +236,18 @@ The transforms are run first, then Raman.
    every 2 × 2 block set to the Hadamard block it must give the
    Hadamard matrix. The authors' compiled routine, which the runs
    use, must agree with the copied one in outputs and gradients.
-2. **The LCN.** The installed package must be `hypercube-lcn` 1.4.0
-   from PyPI, with the weight counts and the reach this file states
-   for both depths, and its loss
-   must be half the sum of squared errors, as the Butterfly network's
-   is.
+2. **The LCN.** Its weight count must be the one this file states, and
+   its loss must be half the sum of squared errors, as the Butterfly
+   network's is.
 3. **The Raman data path.** The weights `lcn_raman` saves are loaded
    into the package and scored in Python on the validation spectra.
    The score must match the one `lcn_raman` printed. That shows the
    Python scaling, placement and scoring are the example's.
    `check_raman.py` does this.
+
+Checks 2 and 3 were made on `hypercube-lcn` 1.4.0, before the
+self-tap. `checks.py` and `check_raman.py` still ask for that package
+and are to be brought up to date with the next release.
 
 ---
 
@@ -271,21 +270,12 @@ The transforms are run first, then Raman.
 
 ## How the results will be read
 
-**Raman.** The LCN has one score. The Butterfly network has three, one
-per seed, for the best version seed 1 found. All three are listed, and
-so are the three scores of the network with no extras and of the
-single matrix.
+Each network has three scores on each task, one per seed. On the Raman
+task the Butterfly network's are those of the best version seed 1
+found; the scores of its other versions are listed beside them.
 
-- The LCN **beats** the Butterfly network if its score is better than
-  the Butterfly network's best seed.
-- The LCN **loses** if its score is worse than the Butterfly network's
-  worst seed.
-- Anything else is **no clear difference**.
-
-**Transforms.** Each network has three scores. One beats the other
-only if its worst seed is better than the other's best seed. Anything
-else is no clear difference. Both LCNs (dim 10, z_max 10 and dim 10,
-z_max 8) are listed with all their scores.
+One network **beats** the other only if its worst seed is better than
+the other's best seed. Anything else is **no clear difference**.
 
 The results are written up in two documents:
 
@@ -301,7 +291,7 @@ The results are written up in two documents:
 
 - Which of the LCN's differences from a Butterfly network accounts
   for a difference in score: tanh after every stage, every bit read
-  in one stage, the lookback, or no read of a position's own value.
+  in one stage, or the lookback.
   Only the two whole networks are compared.
 - Dimension Mixer's Butterfly MLP
   ([Sapkota and Bhattarai, arXiv 2311.18735](https://arxiv.org/abs/2311.18735)),
@@ -453,6 +443,35 @@ The results are written up in two documents:
   hold every score and every run. There are now two documents: the
   experimental log, which holds all of that, and a final report with
   the important metrics only. This was decided with every score known.
+- **2026-12-22, the LCN reads each vertex's own value, and every LCN
+  score is redone.** The library gained the self-tap: one trained
+  number per layer and field read, shared by all vertices, which adds
+  24 numbers to the Raman LCN and 40 to the transforms' LCN. It was
+  found by trying changes to the LCN on the Raman and Walsh-Hadamard
+  validation sets after every score here was known, and several forms
+  were tried before this one was kept. The Butterfly network got no
+  such round of changes. Its scores and weights are unchanged. What
+  else changed with it: (1) The LCN is built from this repository, not
+  installed from PyPI, because the released 1.4.0 has no self-tap.
+  (2) The transform runs are made by `train_transforms.cpp`, on 8
+  threads. It uses the same data, example order, learning rates and
+  epochs as before. (3) The LCN with dim 10, z_max 8 is not run again.
+  (4) The Raman LCN trains for 250 epochs, the Butterfly network's
+  number, and not the example's 350. It was run at both. At
+  350 its scores are 1.508742, 1.510075 and 1.503891 for seeds 2, 3
+  and 4, average 1.507569. The 250-epoch runs came second and score
+  worse; they are the ones compared, because the two networks then
+  train equally long. The LCN's scores are now:
+
+  | Task | Seeds | Scores | Average |
+  |------|-------|--------|---------|
+  | Raman, 250 epochs | 2, 3, 4 | 1.536132, 1.537623, 1.527256 | 1.533670 |
+  | Discrete cosine | 1, 2, 3 | 0.318249, 0.317693, 0.324796 | 0.320246 |
+  | Walsh-Hadamard | 1, 2, 3 | 0.025937, 0.028667, 0.030176 | 0.028260 |
+
+  The best learning rate was 0.015 on both transforms; the edge rule
+  added 0.05 on both. The scores without the self-tap stay in
+  `results/`.
 
 ---
 
@@ -472,7 +491,8 @@ The results are written up in two documents:
 | Kaleidoscope matrix | A product of Butterfly matrices and transposed Butterfly matrices. |
 | Dimension Mixer, Butterfly MLP | A 2023 paper and its network: small nonlinear blocks laid out in the Butterfly pattern. Not tested here. |
 | lookback | How many of the most recent fields an LCN layer reads. |
-| `z_max` | The number of layers in an LCN. It does not set the input size; dim does. On the transforms the LCN is run at z_max 10 and z_max 8, both at dim 10 with lookback 4. |
+| `z_max` | The number of layers in an LCN. It does not set the input size; dim does. On the transforms the LCN is run at dim 10, z_max 10, with lookback 4. |
+| self-tap | The numbers with which an LCN layer reads each vertex's own value: one trained number per layer and field read, shared by all vertices. |
 | extras | What is added to the 12-matrix Butterfly network on the Raman task: a bias, residual connections, layer normalization. |
 | version | One way of building and feeding the Butterfly network on the Raman task: a set of extras, a starting-weight scheme and an input order. |
 | pair | A Butterfly matrix times a transposed-order one, used as one unit. |

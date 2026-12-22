@@ -1,25 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 David Charles Liptak
 //
-// Tune the 10-layer LCN on the Walsh-Hadamard transform, one run at a time.
+// Train the LCN on one of the two transforms, one run at a time.
 //
-//   python tune_hadamard_data.py          write the data file, once
-//   powershell -File tune_hadamard_build.ps1
-//   build\tune_hadamard.exe EPOCHS LR MIN_FRAC [SEED] [STOP_AFTER]
+//   python train_transforms_data.py       write the data files, once
+//   powershell -File train_transforms_build.ps1
+//   build\train_transforms.exe TASK EPOCHS LR MIN_FRAC [SEED] [STOP_AFTER]
 //
-// The network is the one of PROTOCOL.md, Task 2: dim 10, z_max 10,
-// lookback 4, 409,600 weights, batch 24, the same data and the same
-// example order. Only the epochs, the learning rate and its floor change.
-// MIN_FRAC is the floor, as a fraction of LR.
-//
-// These runs are outside the comparison: the Butterfly network was not
-// tuned this way.
+// TASK is hadamard or dct. The network is the one of PROTOCOL.md, Task 2:
+// dim 10, z_max 10, lookback 4, batch 24, the same data and the same
+// example order. MIN_FRAC is the learning rate's floor, as a fraction of
+// LR. The comparison's runs are EPOCHS 100 and MIN_FRAC 0.05.
 //
 // Every step is this repository's own Core and Training. The threads are
 // used the way lcn_raman uses them (BaselineExtractor.cpp): each has a
 // Core that borrows the main weights, and they share out the merge and
 // the Adam step. Each run writes a .txt log and a .json file under
-// results/transforms/hadamard_tuning/. A run whose .json exists is not
+// results/transforms/lcn_selftap/. A run whose .json exists is not
 // repeated. STOP_AFTER ends a run early, for timing, and writes nothing.
 
 #include "Core.h"
@@ -131,24 +128,27 @@ double Rmse(lcn_ex::WorkerPool& pool, std::vector<Worker>& workers, const Split&
 
 int Main(int argc, char** argv)
 {
-    if (argc < 4)
+    if (argc < 5)
     {
-        std::fprintf(stderr, "usage: tune_hadamard EPOCHS LR MIN_FRAC [SEED] [STOP_AFTER]\n");
+        std::fprintf(stderr, "usage: train_transforms hadamard|dct EPOCHS LR MIN_FRAC [SEED] [STOP_AFTER]\n");
         return 2;
     }
-    const int epochs = std::atoi(argv[1]);
-    const double lr = std::atof(argv[2]);
-    const double min_frac = std::atof(argv[3]);
-    const uint64_t seed = argc > 4 ? std::strtoull(argv[4], nullptr, 10) : 1;
-    const int stop_after = argc > 5 ? std::atoi(argv[5]) : 0;
+    const std::string task = argv[1];
+    if (task != "hadamard" && task != "dct")
+        throw std::runtime_error("TASK must be hadamard or dct");
+    const int epochs = std::atoi(argv[2]);
+    const double lr = std::atof(argv[3]);
+    const double min_frac = std::atof(argv[4]);
+    const uint64_t seed = argc > 5 ? std::strtoull(argv[5], nullptr, 10) : 1;
+    const int stop_after = argc > 6 ? std::atoi(argv[6]) : 0;
     if (epochs < 1)
         throw std::runtime_error("EPOCHS must be at least 1");
 
     const fs::path here = fs::absolute(argv[0]).parent_path().parent_path();
-    const fs::path dir = here / "results" / "transforms" / "hadamard_tuning";
+    const fs::path dir = here / "results" / "transforms" / "lcn_selftap";
     char name[128];
-    std::snprintf(name, sizeof name, "lcn_cpp_ep%d_lr%g_min%g_s%llu", epochs, lr,
-                  min_frac, static_cast<unsigned long long>(seed));
+    std::snprintf(name, sizeof name, "%s_ep%d_lr%g_min%g_s%llu", task.c_str(), epochs,
+                  lr, min_frac, static_cast<unsigned long long>(seed));
     const fs::path json = dir / (std::string(name) + ".json");
     if (!stop_after)
     {
@@ -160,10 +160,10 @@ int Main(int argc, char** argv)
             throw std::runtime_error("cannot write the log");
     }
 
-    const fs::path data = here / "cache" / "hadamard_dim10.f32";
+    const fs::path data = here / "cache" / (task + "_dim10.f32");
     std::ifstream in(data, std::ios::binary);
     if (!in)
-        throw std::runtime_error("run tune_hadamard_data.py first: no " + data.string());
+        throw std::runtime_error("run train_transforms_data.py first: no " + data.string());
     const Split fit = ReadSplit(in, kFit);
     const Split val = ReadSplit(in, kVal);
 
@@ -189,7 +189,7 @@ int Main(int argc, char** argv)
     Say("dim=%zu z_max=%zu gather_span=%zu |w|=%zu seed=%llu batch=%zu threads=%zu pinned=%zu",
         core->Dim(), core->ZMax(), core->GatherSpan(), weights,
         static_cast<unsigned long long>(seed), kBatch, nw, pool.Pinned());
-    Say("epochs=%d lr=%g lr_min_frac=%g", epochs, lr, min_frac);
+    Say("task=%s epochs=%d lr=%g lr_min_frac=%g", task.c_str(), epochs, lr, min_frac);
 
     std::vector<size_t> order(kFit);
     std::iota(order.begin(), order.end(), size_t{0});
@@ -261,13 +261,13 @@ int Main(int argc, char** argv)
     {
         std::ofstream out(tmp, std::ios::binary);
         out.precision(17);
-        out << "{\n \"task\": \"hadamard\",\n \"net\": \"lcn\",\n \"dim\": " << kDim
+        out << "{\n \"task\": \"" << task << "\",\n \"net\": \"lcn\",\n \"dim\": " << kDim
             << ",\n \"z_max\": " << kLayers << ",\n \"gather_span\": " << kSpan
             << ",\n \"weights\": " << weights << ",\n \"epochs\": " << epochs
             << ",\n \"lr\": " << lr << ",\n \"lr_min_frac\": " << min_frac
             << ",\n \"seed\": " << seed << ",\n \"batch\": " << kBatch
             << ",\n \"threads\": " << nw << ",\n \"seconds\": " << seconds
-            << ",\n \"trained_by\": \"tune_hadamard.cpp, this repository's Core and Training\""
+            << ",\n \"trained_by\": \"train_transforms.cpp, this repository's Core and Training\""
             << ",\n \"status\": \"" << (ok ? "ok" : "diverged")
             << "\",\n \"epochs_run\": " << curve.size()
             << ",\n \"best_epoch\": " << best_epoch;
@@ -297,7 +297,7 @@ int main(int argc, char** argv)
     }
     catch (const std::exception& e)
     {
-        std::fprintf(stderr, "tune_hadamard: %s\n", e.what());
+        std::fprintf(stderr, "train_transforms: %s\n", e.what());
         return 1;
     }
 }
