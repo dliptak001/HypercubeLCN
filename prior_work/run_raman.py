@@ -55,7 +55,7 @@ from run_transforms import LR_LADDER, LR_START, score_of   # noqa: E402
 RESULTS = HERE / 'results' / 'raman'
 
 DIM = 11
-EPOCHS = 250                 # lcn_raman kEpochs
+EPOCHS = 250                 # lcn_raman kEpochs when these runs were made; it is 350 now
 BATCH = 24
 SEEDS = (1, 2, 3)
 

@@ -82,10 +82,10 @@ way:
 | dim | 11 (N = 2048) |
 | Layers (`z_max`) | 6 |
 | Lookback (`gather_span`) | 4 |
-| Seed | 934791766227647176 |
+| Seed | 4 |
 | Weights | 540,672 |
 | Learning rate | 0.005, falling on a cosine curve to 5 % of that |
-| Batch, epochs | 24, 250 |
+| Batch, epochs | 24, 350 |
 | Optimizer | Adam |
 | Threads | 8 |
 
@@ -93,8 +93,9 @@ way:
 
 Twelve Butterfly matrices, each 2048 wide, with tanh after every
 matrix but the last. That is 12 × 45,056 = 540,672 weights, the LCN's
-count. It is trained on the same data with the same batch size, epochs
-and learning-rate curve.
+count. It is trained on the same data with the same batch size and
+learning-rate curve, for 250 epochs. The LCN trained for 250 as well
+until 2026-12-22 and now trains for 350 (see the change log).
 
 A single Butterfly matrix is run as well: 45,056 weights, with no tanh
 and no bias, the same network as on the transforms. It is tried with
@@ -145,9 +146,9 @@ and the best of its four versions that have no extras.
 the best epoch. The Butterfly network is scored the same way, and two
 numbers are reported for each run:
 
-- **Best epoch**: validation RMSE in counts at the best of the 250
+- **Best epoch**: validation RMSE in counts at the best of the run's
   epochs. This is the number `lcn_raman` prints.
-- **Last epoch**: validation RMSE after epoch 250. No picking is
+- **Last epoch**: validation RMSE after the final epoch. No picking is
   involved in this one.
 
 The Butterfly network's learning rate and options are chosen by its
@@ -402,6 +403,24 @@ of every run.
   left it at that value, so the three-run average is not better for
   the Butterfly network than the number the entry above called for.
   The LCN's number stays the best three of its five.
+- **2026-12-22, the LCN trains for 350 epochs.** The `lcn_raman`
+  example changed: 350 epochs in place of 250, and weight seed 4 in
+  place of 934791766227647176. Nothing else changed; it runs on 8
+  threads and its shuffle seed is 1. The LCN on this task is whatever
+  `lcn_raman` trains, so its settings above follow. Three runs were
+  made at 350 epochs, with weight seeds 2, 3 and 4: validation
+  1.568752, 1.570194 and 1.569043, average 1.569330, with 540,672
+  weights. That average is now the LCN's number. The Butterfly
+  network's number is unchanged: 1.557002, the average of three runs
+  of 250 epochs, with 565,248 weights. The two sides no longer train
+  for the same number of epochs, which this file required until now.
+  No Butterfly run of 350 epochs exists, so what it would score there
+  is not known. This was decided with every score known: the ones
+  above, and the LCN's 250-epoch scores of the entries before, which
+  stay in `results/raman/` and are reported beside the new ones. In
+  all three 350-epoch runs the best epoch was the last. The printout
+  of the example's 250-epoch run is kept as
+  `lcn_raman_250epochs_output.txt`.
 
 ---
 
