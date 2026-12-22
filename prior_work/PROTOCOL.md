@@ -178,26 +178,27 @@ learning-rate curve and scoring are as in Task 1.
 
 In these transforms every output depends on every input. An LCN layer
 passes a value one bit further across the cube, so the LCN needs at
-least dim layers before the furthest output can see an input. The LCN
-is run at two depths, both with the Raman LCN's lookback:
+least dim layers before the furthest output can see an input. The
+input is 1024 values, so every LCN here is dim 10. It is run with two
+layer counts (`z_max`), both with the Raman LCN's lookback:
 
-| Setting | 10-layer LCN | 8-layer LCN |
-|---------|--------------|-------------|
-| dim | 10 (N = 1024) | 10 (N = 1024) |
+| Setting | LCN, dim 10, z_max 10 | LCN, dim 10, z_max 8 |
+|---------|-----------------------|----------------------|
+| dim (input size) | 10 (N = 1024) | 10 (N = 1024) |
 | Layers (`z_max`) | 10, equal to dim | 8, the Raman LCN's depth when these were run |
 | Lookback (`gather_span`) | 4 | 4 |
 | Weights | 409,600 | 327,680 |
 
 The rule for any task other than Raman: lookback 4 always, and
-`z_max` equal to dim when dim is 10 or less. The 10-layer LCN is the
-one that rule gives. The 8-layer LCN is run beside it so both depths
-can be seen.
+`z_max` equal to dim when dim is 10 or less. That rule gives the LCN
+with dim 10, z_max 10. The one with dim 10, z_max 8 is run beside it
+so both layer counts can be seen.
 
-With 8 layers an output cannot see the 11 inputs that are 9 or 10 bits
-away from it, out of 1024, so the 8-layer LCN cannot reproduce either
+With z_max 8 an output cannot see the 11 inputs that are 9 or 10 bits
+away from it, out of 1024, so that LCN cannot reproduce either
 transform exactly. `checks.py` confirms both reaches on the package:
-with 10 layers one input moves all 1024 outputs, with 8 layers it
-moves 1013.
+with z_max 10 one input moves all 1024 outputs, with z_max 8 it moves
+1013.
 
 ### The Butterfly network for this task
 
@@ -206,10 +207,11 @@ matrices with no tanh anywhere. It is run at two sizes:
 
 | Size | Weights |
 |------|---------|
-| 20 Butterfly matrices | 409,600, the 10-layer LCN's count |
+| 20 Butterfly matrices | 409,600, the count of the LCN with dim 10, z_max 10 |
 | 1 Butterfly matrix | 20,480 |
 
-No Butterfly size is run at the 8-layer LCN's 327,680 weights.
+No Butterfly size is run at the 327,680 weights of the LCN with dim
+10, z_max 8.
 
 One matrix is all it needs to hold the Hadamard transform, which is
 why that size is run too. It is tried with both of the authors'
@@ -282,8 +284,8 @@ single matrix.
 
 **Transforms.** Each network has three scores. One beats the other
 only if its worst seed is better than the other's best seed. Anything
-else is no clear difference. Both LCN depths are listed with all
-their scores.
+else is no clear difference. Both LCNs (dim 10, z_max 10 and dim 10,
+z_max 8) are listed with all their scores.
 
 The results are written up in two documents:
 
@@ -325,9 +327,10 @@ The results are written up in two documents:
   to match. The Butterfly runs that had started were stopped and
   restarted; none had written a result.
 - **2026-12-20, before any LCN run.** A second LCN depth was added
-  for the transforms: 8 layers (327,680 weights), run beside the
-  10-layer LCN so both depths can be seen. The Butterfly network's
-  seed 1 scores were known when this was decided; no LCN score was.
+  for the transforms: dim 10, z_max 8 (327,680 weights), run beside
+  the one with dim 10, z_max 10 so both can be seen. The Butterfly
+  network's seed 1 scores were known when this was decided; no LCN
+  score was.
 - **2026-12-20, before any Butterfly run on the Raman task.** A single
   Butterfly matrix (45,056 weights) was added on the Raman task, to be
   run ahead of the 16-matrix network. The LCN's Raman score was known,
@@ -469,7 +472,7 @@ The results are written up in two documents:
 | Kaleidoscope matrix | A product of Butterfly matrices and transposed Butterfly matrices. |
 | Dimension Mixer, Butterfly MLP | A 2023 paper and its network: small nonlinear blocks laid out in the Butterfly pattern. Not tested here. |
 | lookback | How many of the most recent fields an LCN layer reads. |
-| 10-layer LCN, 8-layer LCN | The two LCN depths run on the transforms: `z_max` 10 and `z_max` 8, both at dim 10 with lookback 4. |
+| `z_max` | The number of layers in an LCN. It does not set the input size; dim does. On the transforms the LCN is run at z_max 10 and z_max 8, both at dim 10 with lookback 4. |
 | extras | What is added to the 12-matrix Butterfly network on the Raman task: a bias, residual connections, layer normalization. |
 | version | One way of building and feeding the Butterfly network on the Raman task: a set of extras, a starting-weight scheme and an input order. |
 | pair | A Butterfly matrix times a transposed-order one, used as one unit. |
