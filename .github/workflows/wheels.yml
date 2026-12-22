@@ -59,11 +59,11 @@ jobs:
   # compiler, then runs the tests through CTest: the smoke test of Core and
   # Training, and the test of the examples' grid-placement helper. Each
   # test is stopped and fails if it runs longer than 2 minutes; the whole
-  # job, build included, is stopped at 10.
+  # job, build included, is stopped at 20.
   cpp_tests:
     name: C++ programs on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:

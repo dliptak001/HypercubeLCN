@@ -70,14 +70,18 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
-Use **Release** for real runs. Release compiles with `-O3 -ffast-math`,
-plus `-march` as set by the `HYPERCUBE_ARCH` cache variable:
+Use **Release** for real runs. With GCC or Clang, Release compiles with
+`-O3 -ffast-math`, plus `-march` as set by the `HYPERCUBE_ARCH` cache
+variable:
 
 | `HYPERCUBE_ARCH` | Effect |
 |------------------|--------|
 | `native` (default) | `-march=native`, for local builds |
 | `x86-64-v2` | Portable x86-64 binaries |
 | `none` | No `-march` flag (ARM, MSVC) |
+
+With MSVC, Release compiles with `/O2 /fp:fast`, and `HYPERCUBE_ARCH`
+has no effect.
 
 The Python wheel uses the same variable.
 
