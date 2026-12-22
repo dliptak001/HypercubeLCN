@@ -1,0 +1,303 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 David Charles Liptak
+//
+// Tune the 10-layer LCN on the Walsh-Hadamard transform, one run at a time.
+//
+//   python tune_hadamard_data.py          write the data file, once
+//   powershell -File tune_hadamard_build.ps1
+//   build\tune_hadamard.exe EPOCHS LR MIN_FRAC [SEED] [STOP_AFTER]
+//
+// The network is the one of PROTOCOL.md, Task 2: dim 10, z_max 10,
+// lookback 4, 409,600 weights, batch 24, the same data and the same
+// example order. Only the epochs, the learning rate and its floor change.
+// MIN_FRAC is the floor, as a fraction of LR.
+//
+// These runs are outside the comparison: the Butterfly network was not
+// tuned this way.
+//
+// Every step is this repository's own Core and Training. The threads are
+// used the way lcn_raman uses them (BaselineExtractor.cpp): each has a
+// Core that borrows the main weights, and they share out the merge and
+// the Adam step. Each run writes a .txt log and a .json file under
+// results/transforms/hadamard_tuning/. A run whose .json exists is not
+// repeated. STOP_AFTER ends a run early, for timing, and writes nothing.
+
+#include "Core.h"
+#include "Rng.h"
+#include "Training.h"
+#include "worker_pool.h"
+
+#include <bit>
+#include <chrono>
+#include <cmath>
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <numeric>
+#include <random>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr size_t kDim = 10;
+constexpr size_t kN = size_t{1} << kDim;
+constexpr size_t kLayers = kDim;
+constexpr size_t kSpan = 4;
+constexpr size_t kBatch = 24;
+constexpr size_t kThreads = 8;
+constexpr size_t kFit = 10000;
+constexpr size_t kVal = 2000;
+
+std::FILE* g_log = nullptr;
+
+void Say(const char* fmt, ...)
+{
+    char line[512];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    for (std::FILE* f : {stdout, g_log})
+    {
+        if (!f)
+            continue;
+        std::fprintf(f, "%s\n", line);
+        std::fflush(f);
+    }
+}
+
+// Reads the exponent bits: -ffast-math may drop std::isfinite.
+bool Finite(double x)
+{
+    return ((std::bit_cast<uint64_t>(x) >> 52) & 0x7FF) != 0x7FF;
+}
+
+struct Split
+{
+    std::vector<float> x, y;
+    size_t count = 0;
+};
+
+Split ReadSplit(std::ifstream& in, size_t count)
+{
+    Split s{std::vector<float>(count * kN), std::vector<float>(count * kN), count};
+    const auto bytes = static_cast<std::streamsize>(count * kN * sizeof(float));
+    in.read(reinterpret_cast<char*>(s.x.data()), bytes);
+    in.read(reinterpret_cast<char*>(s.y.data()), bytes);
+    if (!in)
+        throw std::runtime_error("data file is too short");
+    return s;
+}
+
+struct Worker
+{
+    std::unique_ptr<Core> core; // borrows the main Core's weights
+    std::unique_ptr<Training> train;
+    double sse = 0.0;
+};
+
+double Rmse(lcn_ex::WorkerPool& pool, std::vector<Worker>& workers, const Split& s)
+{
+    pool.Run([&](size_t wi) {
+        Worker& wk = workers[wi];
+        double sse = 0.0;
+        for (size_t i = wi; i < s.count; i += workers.size())
+        {
+            wk.core->Forward(s.x.data() + i * kN);
+            const std::vector<float>& out = wk.core->Output();
+            const float* y = s.y.data() + i * kN;
+            for (size_t v = 0; v < kN; ++v)
+            {
+                const double d = static_cast<double>(out[v]) - y[v];
+                sse += d * d;
+            }
+        }
+        wk.sse = sse;
+    });
+    double sse = 0.0;
+    for (const Worker& wk : workers)
+        sse += wk.sse;
+    return std::sqrt(sse / static_cast<double>(s.count * kN));
+}
+
+int Main(int argc, char** argv)
+{
+    if (argc < 4)
+    {
+        std::fprintf(stderr, "usage: tune_hadamard EPOCHS LR MIN_FRAC [SEED] [STOP_AFTER]\n");
+        return 2;
+    }
+    const int epochs = std::atoi(argv[1]);
+    const double lr = std::atof(argv[2]);
+    const double min_frac = std::atof(argv[3]);
+    const uint64_t seed = argc > 4 ? std::strtoull(argv[4], nullptr, 10) : 1;
+    const int stop_after = argc > 5 ? std::atoi(argv[5]) : 0;
+    if (epochs < 1)
+        throw std::runtime_error("EPOCHS must be at least 1");
+
+    const fs::path here = fs::absolute(argv[0]).parent_path().parent_path();
+    const fs::path dir = here / "results" / "transforms" / "hadamard_tuning";
+    char name[128];
+    std::snprintf(name, sizeof name, "lcn_cpp_ep%d_lr%g_min%g_s%llu", epochs, lr,
+                  min_frac, static_cast<unsigned long long>(seed));
+    const fs::path json = dir / (std::string(name) + ".json");
+    if (!stop_after)
+    {
+        if (fs::exists(json))
+            throw std::runtime_error("already done: " + json.string());
+        fs::create_directories(dir);
+        g_log = std::fopen((dir / (std::string(name) + ".txt")).string().c_str(), "wb");
+        if (!g_log)
+            throw std::runtime_error("cannot write the log");
+    }
+
+    const fs::path data = here / "cache" / "hadamard_dim10.f32";
+    std::ifstream in(data, std::ios::binary);
+    if (!in)
+        throw std::runtime_error("run tune_hadamard_data.py first: no " + data.string());
+    const Split fit = ReadSplit(in, kFit);
+    const Split val = ReadSplit(in, kVal);
+
+    auto core = Core::Create(CoreConfig{
+        .dim = kDim, .seed = seed, .z_max = kLayers, .gather_span = kSpan});
+    const TrainingConfig cfg{.lr = static_cast<float>(lr),
+                             .lr_min_frac = static_cast<float>(min_frac),
+                             .restore_best = true};
+    Training train(*core, cfg);
+
+    lcn_ex::WorkerPool pool(kThreads);
+    const size_t nw = pool.Size();
+    std::vector<Worker> workers(nw);
+    std::vector<std::span<const float>> grads;
+    for (Worker& wk : workers)
+    {
+        wk.core = Core::CreateBorrowing(*core);
+        wk.train = std::make_unique<Training>(*wk.core, cfg);
+        grads.emplace_back(wk.train->Grad());
+    }
+
+    const size_t weights = core->Weights().size();
+    Say("dim=%zu z_max=%zu gather_span=%zu |w|=%zu seed=%llu batch=%zu threads=%zu pinned=%zu",
+        core->Dim(), core->ZMax(), core->GatherSpan(), weights,
+        static_cast<unsigned long long>(seed), kBatch, nw, pool.Pinned());
+    Say("epochs=%d lr=%g lr_min_frac=%g", epochs, lr, min_frac);
+
+    std::vector<size_t> order(kFit);
+    std::iota(order.begin(), order.end(), size_t{0});
+    std::mt19937_64 rng(seed);
+    const size_t n_use = kFit - kFit % kBatch;
+
+    std::vector<double> curve;
+    double best = 0.0;
+    int best_epoch = -1;
+    bool ok = true;
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto elapsed = [&] {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    };
+    for (int epoch = 0; epoch < epochs; ++epoch)
+    {
+        train.SetEpoch(epoch, epochs);
+        RngShuffle(order, rng);
+        for (size_t start = 0; start < n_use; start += kBatch)
+        {
+            pool.Run([&](size_t wi) {
+                Worker& wk = workers[wi];
+                wk.train->ZeroGrad();
+                for (size_t b = wi; b < kBatch; b += nw)
+                {
+                    const size_t i = order[start + b];
+                    wk.core->Forward(fit.x.data() + i * kN);
+                    wk.train->Loss(fit.y.data() + i * kN, kN);
+                    wk.train->Backward();
+                }
+            });
+            train.BeginStep();
+            pool.Run([&](size_t wi) { train.StepPart(grads, wi, nw); });
+        }
+        const double score = Rmse(pool, workers, val);
+        if (!Finite(score))
+        {
+            Say("epoch=%d diverged", epoch);
+            ok = false;
+            break;
+        }
+        curve.push_back(score);
+        train.Observe(static_cast<float>(score), epoch);
+        if (best_epoch < 0 || score < best)
+        {
+            best = score;
+            best_epoch = epoch;
+        }
+        Say("epoch=%d/%d lr=%.3g val_rmse=%.6f t=%.1fs", epoch, epochs,
+            static_cast<double>(train.Lr()), score, elapsed());
+        if (stop_after && epoch + 1 >= stop_after)
+        {
+            Say("stopped early; nothing saved");
+            return 0;
+        }
+    }
+    const double seconds = elapsed();
+
+    double fit_rmse = 0.0;
+    if (ok)
+    {
+        train.RestoreBest();
+        fit_rmse = Rmse(pool, workers, fit);
+        Say("done in %.1fs  best_epoch=%d  train_rmse=%.6f  val_rmse=%.6f",
+            seconds, best_epoch, fit_rmse, best);
+    }
+
+    const fs::path tmp = json.string() + ".writing";
+    {
+        std::ofstream out(tmp, std::ios::binary);
+        out.precision(17);
+        out << "{\n \"task\": \"hadamard\",\n \"net\": \"lcn\",\n \"dim\": " << kDim
+            << ",\n \"z_max\": " << kLayers << ",\n \"gather_span\": " << kSpan
+            << ",\n \"weights\": " << weights << ",\n \"epochs\": " << epochs
+            << ",\n \"lr\": " << lr << ",\n \"lr_min_frac\": " << min_frac
+            << ",\n \"seed\": " << seed << ",\n \"batch\": " << kBatch
+            << ",\n \"threads\": " << nw << ",\n \"seconds\": " << seconds
+            << ",\n \"trained_by\": \"tune_hadamard.cpp, this repository's Core and Training\""
+            << ",\n \"status\": \"" << (ok ? "ok" : "diverged")
+            << "\",\n \"epochs_run\": " << curve.size()
+            << ",\n \"best_epoch\": " << best_epoch;
+        if (ok)
+            out << ",\n \"best_score\": " << best << ",\n \"last_score\": " << curve.back()
+                << ",\n \"fit_rmse_at_best\": " << fit_rmse;
+        else
+            out << ",\n \"best_score\": null,\n \"last_score\": null,\n \"fit_rmse_at_best\": null";
+        out << ",\n \"val_curve\": [";
+        for (size_t i = 0; i < curve.size(); ++i)
+            out << (i ? ",\n  " : "\n  ") << curve[i];
+        out << "\n ]\n}\n";
+        if (!out)
+            throw std::runtime_error("cannot write " + tmp.string());
+    }
+    fs::rename(tmp, json);
+    return 0;
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    try
+    {
+        return Main(argc, argv);
+    }
+    catch (const std::exception& e)
+    {
+        std::fprintf(stderr, "tune_hadamard: %s\n", e.what());
+        return 1;
+    }
+}
