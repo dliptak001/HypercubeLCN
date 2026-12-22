@@ -38,10 +38,10 @@ spectra. Scores are RMSE in raw counts.
 
 | Split | RMSE |
 |-------|-----:|
-| Training | 1.568 |
-| Validation | 1.607 |
+| Training | 1.525 |
+| Validation | 1.569 |
 
-Training takes **1 min 57 s**. That is all 250 epochs on
+Training takes **2 min 34 s**. That is all 350 epochs on
 eight threads of a laptop processor (Intel Core i9-13900HX),
 and it includes scoring the validation set after every epoch.
 
@@ -52,7 +52,7 @@ subtracting it from a spectrum leaves pristine peaks.
 
 A dim-12 cube does better still. It has 4096 vertices: the spectrum
 uses 2048 of them, and the other 2048 get no input and no target. It
-reaches **1.490** validation in 5 min 24 s. That experiment is
+reaches **1.477** validation in 8 min 8 s. That experiment is
 [RamanBaselineNarrowIO](../RamanBaselineNarrowIO/README.md).
 
 ### Against the fixed preprocessors
@@ -68,7 +68,7 @@ channel. Their scores are from the
 | HypercubeEtalon | readout only | 4.705 | 4.767 |
 | HypercubeCascade | readout only | 4.779 | 4.819 |
 | HypercubeWTF | readout only | 4.714 | 4.756 |
-| **HypercubeLCN** | **everything** | **1.568** | **1.607** |
+| **HypercubeLCN** | **everything** | **1.525** | **1.569** |
 
 ## The extracts
 
@@ -88,9 +88,9 @@ All of these are set in [BaselineExtractor.h](BaselineExtractor.h):
 |---------|-------|
 | Cube | dim 11, N = 2048 |
 | Placement | Gray code (`AxisGray`) |
-| Network | 6 layers (`z_max`), `gather_span` 4, seed 934791766227647176 |
+| Network | 6 layers (`z_max`), `gather_span` 4, seed 4 |
 | Weights | 540,672 (N × dim × gather_span × z_max) |
-| Training | 250 epochs, batch 24, Adam (β1 0.9, β2 0.999, ε 1e-8) |
+| Training | 350 epochs, batch 24, Adam (β1 0.9, β2 0.999, ε 1e-8) |
 | Learning rate | 0.005, falling along a cosine curve to 5 % of that over the full run |
 | Kept epoch | `restore_best` on |
 | Threads | `kThreads = 8`. `0` means half the logical CPUs. On Windows, on a processor with fast and slow cores, each thread is pinned to a fast core of its own, which keeps run times steady |

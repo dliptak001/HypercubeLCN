@@ -28,7 +28,7 @@ struct RamanSplit;
 // vertices 0 .. kN-1 (see NarrowConfig.h).
 constexpr size_t kDim = 11;
 constexpr size_t kN = size_t{1} << kDim;
-constexpr int kEpochs = 250;
+constexpr int kEpochs = 350;
 constexpr int kBatch = 24;
 constexpr uint64_t kShuffleSeed = 1;
 
@@ -56,7 +56,7 @@ inline CoreConfig MakeCoreConfig()
 {
     return CoreConfig{
         .dim = kDim,
-        .seed = 934791766227647176,
+        .seed = 4,
         .z_max = 6,
         .gather_span = 4,
     };
