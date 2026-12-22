@@ -35,7 +35,7 @@
 ///
 /// Reference run (60 epochs, batch 96, clean test; details in README.md) —
 /// DualPlaneResize + aug + zero-centered fields + striped readout:
-///   z_max 10: 99.31 % test / 99.45 % train, best epoch 59, 4.4 min @ 4 threads
+///   z_max 10: 99.32 % test / 99.50 % train, best epoch 57, 5.7 min @ 4 threads
 ///
 /// Optional test-only added noise on the input field, after the [0, 1]
 /// remap; training stays clean. The noise is close to normal (RngNormal).

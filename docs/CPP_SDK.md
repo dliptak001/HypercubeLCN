@@ -2,11 +2,15 @@
 
 HypercubeLCN is a **locally connected network on a Boolean hypercube**:
 a deep feedforward network in which each vertex is wired only to its
-neighbors on the cube, and every weight is trained.
+neighbors on the cube and to itself, and every weight is trained.
 
 Each layer has a **lookback**: a vertex reads its neighbors' values not
 only from the layer just before it, but from the last few layers. How
 many is the `gather_span` setting, from 2 to 6.
+
+Each vertex has its own weights for its neighbors' values. It also reads
+its own value from those same layers (the **self-tap**), through one
+trained number per depth and lookback step that all vertices share.
 
 The library is two classes:
 
@@ -105,7 +109,7 @@ Data locations and run notes: [examples/README.md](../examples/README.md).
 ## Quick start
 
 A complete toy regression. It compiles as shown. Built with GCC in
-Release, the printed loss falls from about 6.6 to about 0.07; the exact
+Release, the printed loss falls from about 6.8 to about 0.06; the exact
 figures depend on the compiler and its standard library.
 
 ```cpp
@@ -237,7 +241,7 @@ struct TrainingConfig {
 | `Forward(span)` | Runs one pass on an input field. Throws if the length is not N. |
 | `Forward(ptr)` | The same, from a pointer to N floats. The length is not checked. |
 | `Output()` | The result of the last `Forward`: N floats, valid until the next one. Zeros before the first. |
-| `Weights()` | All weights, as one vector of `N × dim × gather_span × z_max` floats. `Core.h` documents the order. |
+| `Weights()` | All weights, as one vector of `(N × dim + 1) × gather_span × z_max` floats: the neighbor weights, then the self-tap numbers. `Core.h` documents the order. |
 | `LoadWeights(span)`, `LoadWeights(ptr, count)` | Replaces all weights. Throws unless the count is exact. |
 | `Dim()`, `N()`, `ZMax()`, `GatherSpan()`, `Seed()` | The values the network was built with. `ZMax()` is the real depth count, never the 0 placeholder. |
 | `Config()` | The same values as a `CoreConfig`. |
@@ -479,8 +483,9 @@ the datasets described in [examples/README.md](../examples/README.md).
 | N | Vertex count, N = 2<sup>dim</sup>. |
 | vertex | A cube address, an integer 0 .. N−1. Its neighbors are the dim addresses that differ from it in one bit. |
 | field | N floats, one per vertex. Inputs, outputs and full-length targets are fields. |
-| depth, z_max | A depth is one layer: every vertex computes a new value from its neighbors. A pass runs z_max of them. |
-| lookback, gather_span | Each depth reads its neighbors' values from the last `gather_span` layers (2 to 6), not only the one before it. The input counts as one of them. |
+| depth, z_max | A depth is one layer: every vertex computes a new value from its neighbors and itself. A pass runs z_max of them. |
+| lookback, gather_span | Each depth reads values from the last `gather_span` layers (2 to 6), not only the one before it. The input counts as one of them. |
+| self-tap | Each vertex's read of its own value, from every layer in the lookback. Its weights, one number per depth and lookback step, are shared by all vertices. |
 | borrowing Core | A `Core` made by `Core::CreateBorrowing`: it has its own activations but reads another `Core`'s weights. |
 | striped target | A class target on all N vertices: vertex v belongs to class v % num_classes; +1 on the correct class's vertices, −1 on the others. |
 | short target | A class target on the first num_classes vertices only: +1 at the label, −1 elsewhere. |

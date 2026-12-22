@@ -51,8 +51,8 @@ The same task on a dim-12 cube. The spectrum uses 2048 of the 4096
 vertices. The other 2048 are free hidden units: their input is zero,
 and the loss ignores their output.
 
-It scores 1.477 validation RMSE against the baseline's 1.569, and
-trains in 8 min 8 s against 2 min 34 s.
+It scores 1.475 validation RMSE against the baseline's 1.504, and
+trains in 8 min 19 s against 3 min 8 s.
 
 The write-up and results are in
 [RamanBaselineNarrowIO/README.md](RamanBaselineNarrowIO/README.md).
@@ -73,7 +73,7 @@ the LCN:
 - **Noise sweep (optional):** scores the trained network on test images
   with increasing added noise.
 
-The recorded run scores 99.31 % test accuracy and trains in 4.4
+The recorded run scores 99.32 % test accuracy and trains in 5.7
 minutes. The write-up, the results and the data files it needs are in
 [mnist/README.md](mnist/README.md).
 
@@ -130,7 +130,7 @@ validation RMSE, not the last one.
 
 **The weight file.** Its path is `kRamanModelStem` plus `.w`, under
 `C:/HypercubeLCN/RamanModels/`. The file starts with a four-character
-tag, `LCN3`, that marks it as this format. After the tag come dim,
+tag, `LCN4`, that marks it as this format. After the tag come dim,
 `z_max`, `gather_span`, and the extractor's placement (mode and shape),
 then the weights. Loading refuses a file whose tag or any of those
 values does not match.
@@ -217,5 +217,5 @@ path; only its config and entry points are its own.
 | gather_span | The lookback: how many of the most recent layers each depth reads. |
 | free hidden units | Vertices that carry neither input nor target: fed zeros, and ignored by the loss. |
 | restore_best | Keep the weights of the epoch with the lowest validation RMSE. |
-| .w file, LCN3 | The saved weights, and the four-character tag at the start of the file. |
+| .w file, LCN4 | The saved weights, and the four-character tag at the start of the file. |
 | manifest.txt | The extractor's record of model, split and indices, read by `plot_extracted.py`. |

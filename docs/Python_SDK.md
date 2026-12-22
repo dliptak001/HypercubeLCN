@@ -2,11 +2,15 @@
 
 HypercubeLCN is a **locally connected network on a Boolean hypercube**:
 a deep feedforward network in which each vertex is wired only to its
-neighbors on the cube, and every weight is trained.
+neighbors on the cube and to itself, and every weight is trained.
 
 Each layer has a **lookback**: a vertex reads its neighbors' values not
 only from the layer just before it, but from the last few layers. How
 many is the `gather_span` setting, from 2 to 6.
+
+Each vertex has its own weights for its neighbors' values. It also reads
+its own value from those same layers (the **self-tap**), through one
+trained number per depth and lookback step that all vertices share.
 
 The package is one class, `LCN`. It runs the network, trains it, and
 saves and loads it.
@@ -278,8 +282,8 @@ yourself.
 | `dim`, `N` | The cube dimension and the vertex count, N = 2<sup>dim</sup>. |
 | `z_max` | The real depth count. A constructor 0 is already replaced by dim. |
 | `gather_span`, `seed` | As passed to the constructor. |
-| `num_weights` | N × dim × gather_span × z_max. |
-| `weights` | A copy of all weights, as a float32 array. **Settable**; the length must be `num_weights`. |
+| `num_weights` | (N × dim + 1) × gather_span × z_max. |
+| `weights` | A copy of all weights, as a float32 array: the neighbor weights, then the self-tap numbers. **Settable**; the length must be `num_weights`. |
 | `grad` | A copy of the accumulated gradient, in the same order as `weights`. |
 | `lr` | The learning rate now in effect. |
 | `has_best`, `best_epoch`, `best_metric` | Whether a best epoch has been recorded, and its epoch and score. Before any: `False`, `-1`, `inf`. |
@@ -433,13 +437,11 @@ or the weight count will not match and the assignment raises
 
 ### Files from older versions
 
-Each saved model records a pickle version; it is currently 2.
+Each saved model records a pickle version; it is currently 3.
 
 | Saved by | Loads? |
 |----------|--------|
-| 1.1.0 (pickle version 1) | No. The weight layout changed; retrain. |
-| 1.2.0 | Yes. |
-| 1.2.0 with `tanh_last=True` | No. That option no longer exists, and the weights would compute a different function. |
+| 1.4.0 or earlier (pickle version 1 or 2) | No. Those networks have no self-tap numbers; retrain. |
 | A newer release of this package | No. The error says to upgrade. |
 
 ## Dependencies
@@ -457,7 +459,8 @@ the package. Building from source needs the tools listed under
 | N | Vertex count, N = 2<sup>dim</sup>. |
 | vertex | A cube address, an integer 0 .. N−1. Its neighbors are the dim addresses that differ from it in one bit. |
 | field | N floats, one per vertex. Inputs, outputs and full-length targets are fields. |
-| depth, z_max | A depth is one layer: every vertex computes a new value from its neighbors. A pass runs z_max of them. |
-| lookback, gather_span | Each depth reads its neighbors' values from the last `gather_span` layers (2 to 6), not only the one before it. The input counts as one of them. |
+| depth, z_max | A depth is one layer: every vertex computes a new value from its neighbors and itself. A pass runs z_max of them. |
+| lookback, gather_span | Each depth reads values from the last `gather_span` layers (2 to 6), not only the one before it. The input counts as one of them. |
+| self-tap | Each vertex's read of its own value, from every layer in the lookback. Its weights, one number per depth and lookback step, are shared by all vertices. |
 | striped target | A class target on all N vertices: vertex v belongs to class v % num_classes; +1 on the correct class's vertices, −1 on the others. |
 | short target | A class target on the first num_classes vertices only: +1 at the label, −1 elsewhere. |

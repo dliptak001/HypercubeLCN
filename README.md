@@ -59,7 +59,12 @@ Here the hypercube supplies the neighborhoods. A vertex's neighbors
 are the vertices whose numbers differ from its own in one bit, and at
 every layer each vertex reads all of them. Each vertex has its own
 weights at every layer: one for each neighbor and each field it reads
-from that neighbor. No weights are shared.
+from that neighbor.
+
+A vertex also reads its own value from each of those fields. This is
+the **self-tap**. It is the one place where weights are shared: each
+layer has one trained number per field, and every vertex multiplies its
+own value by that same number.
 
 The lookback means a vertex reads not just each neighbor's newest
 value but its last few. It works like a short skip connection.
@@ -71,8 +76,9 @@ The forward pass:
    than the input.
 2. For each layer, every vertex takes each neighbor's value from each
    field in the lookback, multiplies each by its own weight, and adds
-   them up. The sum goes through tanh, and the results are written as
-   the next field.
+   them up. It adds its own value from each of those fields too, times
+   the layer's self-tap number for that field. The sum goes through
+   tanh, and the results are written as the next field.
 3. The last layer skips the tanh, so the output is not confined to
    (−1, 1). The field it writes is the output.
 
@@ -85,22 +91,23 @@ calls a layer a depth.
 
 Take an MLP of the same shape: N units per layer and the same number
 of layers. It differs from the LCN in one thing, how many units each
-unit reads. In each field an LCN vertex reads only its dim neighbors;
-a dense unit reads all N units.
+unit reads. In each field an LCN vertex reads only itself and its dim
+neighbors; a dense unit reads all N units.
 
 At dim 11 (N = 2048) with a lookback of four fields, the shape of the
 Raman baseline below:
 
 | Network | Weights per layer | Total, 6 layers | Against the LCN |
 |---------|-------------------|-----------------|-----------------|
-| LCN | N × dim × 4 = 90,112 | 540,672 | 1× |
+| LCN | N × dim × 4 + 4 = 90,116 | 540,696 | 1× |
 | Plain MLP, no lookback | N × N = 4,194,304 | 25,165,824 | 47× |
 | Dense, same 4-field lookback | N × N × 4 = 16,777,216 | 100,663,296 | 186× |
 
 The number of layers multiplies every row equally, so the ratios hold
-for any number of layers: N / (dim × 4) against the plain MLP, and
-N / dim against a dense network with the same lookback. Both grow with
-the cube.
+for any number of layers. Leaving out the 4 self-tap numbers, too few
+to matter, they are N / (dim × 4) against the plain MLP, and N / dim
+against a dense network with the same lookback. Both grow with the
+cube.
 
 The LCN also has no biases, where an MLP would add N per layer.
 
@@ -122,7 +129,7 @@ what this repository has not yet shown.
 
 **What they share.** Both work on N = 2<sup>dim</sup> positions. Both connect
 positions whose numbers differ in one bit. Both give every position
-its own weights.
+its own weights on what it reads from others.
 
 **Where they part.** A Butterfly matrix is one large matrix written as
 a product of dim sparse ones, called stages. It is a cheap stand-in
@@ -132,11 +139,12 @@ network itself.
 | | Butterfly matrix | LCN |
 |---|------------------|-----|
 | What it is | One linear map, for use as a layer's weight matrix | A whole network |
-| What one stage reads | Each position reads itself and one partner, across one bit | Each vertex reads all dim neighbors, across every bit, and not itself |
+| What one stage reads | Each position reads itself and one partner, across one bit | Each vertex reads itself and all dim neighbors, across every bit |
+| Weight on its own value | Each position has its own | One number per layer and field, shared by all vertices |
 | Between stages | Nothing. The stages multiply into a single matrix | tanh after every layer but the last |
 | Earlier stages | Not read | Read, through the lookback |
 | Routes between two positions | Exactly one | Many. Two vertices h bits apart have h! shortest routes |
-| Weights | About 2 × N × dim for the whole matrix | N × dim × lookback for each layer |
+| Weights | About 2 × N × dim for the whole matrix | N × dim × lookback for each layer, plus lookback self-tap numbers |
 
 Kaleidoscope matrices are products of Butterfly matrices and their
 transposes. Monarch matrices are products of two block-diagonal
@@ -144,7 +152,7 @@ matrices. Both are still single linear maps.
 
 **What it costs.** The LCN is the more expensive of the two. A
 Butterfly matrix at N = 2048 has about 45,000 weights. The Raman
-dim-11 network has 540,672, which is 12 times as many. The LCN is not
+dim-11 network has 540,696, which is 12 times as many. The LCN is not
 a cheaper way to do a Butterfly matrix's job. It is also CPU code,
 where Monarch matrices were designed to run well on GPUs.
 
@@ -175,13 +183,13 @@ training spectra and 2,000 validation spectra, scored as RMSE in raw
 counts.
 
 The LCN, with a dim-11 cube matched to the 2048-bin spectrum and
-every weight trained, scores **1.52 training / 1.57 validation**.
+every weight trained, scores **1.45 training / 1.50 validation**.
 
 The extract recovers not only the baseline but the spectrum's random
 noise along with it, so subtracting it from a spectrum leaves pristine
 peaks.
 
-Training takes **2 minutes 34 seconds**: all 350 epochs, on eight
+Training takes **3 minutes 8 seconds**: all 350 epochs, on eight
 threads of a laptop processor (Intel Core i9-13900HX).
 
 The figure shows four validation spectra. Grey is the raw spectrum,
@@ -199,9 +207,9 @@ vertices are both input and output. A second experiment keeps the
 the vertices. The other 2048 are fed zeros and have no target in the
 loss: free hidden units.
 
-Result: **1.42 training / 1.48 validation**, 6 % below the dim-11
-baseline. The network has 1,179,648 weights. It trains in
-**8 minutes 8 seconds** on the same eight threads. The write-up is
+Result: **1.41 training / 1.48 validation**, 2 % below the dim-11
+baseline. The network has 1,179,672 weights. It trains in
+**8 minutes 19 seconds** on the same eight threads. The write-up is
 [`examples/RamanBaselineNarrowIO/`](examples/RamanBaselineNarrowIO/README.md).
 
 
@@ -260,13 +268,14 @@ Apache 2.0 — see [LICENSE](LICENSE).
 
 | Symbol / term | Meaning |
 |---------------|---------|
-| LCN | Locally Connected Network: every unit reads a small neighborhood through its own weights. |
+| LCN | Locally Connected Network: every unit reads a small neighborhood through its own weights. Here only the self-tap numbers are shared. |
 | Boolean hypercube | The graph whose vertices are the dim-bit integers, with an edge between any two that differ in one bit. |
 | dim, N | Hypercube dimension and vertex count, N = 2<sup>dim</sup>. The Raman runs use dim 11 (N = 2048) and dim 12 (N = 4096). |
 | vertex, neighbor | One node of the cube, numbered 0 … N−1. Its neighbors are the dim vertices whose numbers differ from its own in one bit. |
 | field | N floats, one per vertex. The input, the output, and every layer's result are fields. |
-| layer, depth | One step in which every vertex reads its neighbors and writes a new value. The code calls it a depth. |
+| layer, depth | One step in which every vertex reads its neighbors and itself and writes a new value. The code calls it a depth. |
 | lookback | How many of the most recent fields each layer reads, two to six. |
+| self-tap | Each vertex's read of its own value, from every field in the lookback. Its weights, one number per layer and field, are shared by all vertices. |
 | Butterfly matrix, stage | Prior work related to this network: one large matrix written as a product of dim sparse matrices, the stages. Each stage mixes pairs of positions that differ in one bit. |
 | frozen stage, readout | In the sibling projects: an untrained hypercube stage, and the small trained layer that reads it. |
 | baseline | The slow fluorescence background under a Raman spectrum's peaks. |

@@ -66,7 +66,12 @@ Here the hypercube supplies the neighborhoods. A vertex's neighbors
 are the vertices whose numbers differ from its own in one bit, and at
 every layer each vertex reads all of them. Each vertex has its own
 weights at every layer: one for each neighbor and each field it reads
-from that neighbor. No weights are shared.
+from that neighbor.
+
+A vertex also reads its own value from each of those fields. This is
+the **self-tap**. It is the one place where weights are shared: each
+layer has one trained number per field, and every vertex multiplies its
+own value by that same number.
 
 The lookback means a vertex reads not just each neighbor's newest
 value but its last few. It works like a short skip connection.
@@ -94,7 +99,7 @@ what this repository has not yet shown.
 
 **What they share.** Both work on N = 2<sup>dim</sup> positions. Both connect
 positions whose numbers differ in one bit. Both give every position
-its own weights.
+its own weights on what it reads from others.
 
 **Where they part.** A Butterfly matrix is one large matrix written as
 a product of dim sparse ones, called stages. It is a cheap stand-in
@@ -104,11 +109,12 @@ network itself.
 | | Butterfly matrix | LCN |
 |---|------------------|-----|
 | What it is | One linear map, for use as a layer's weight matrix | A whole network |
-| What one stage reads | Each position reads itself and one partner, across one bit | Each vertex reads all dim neighbors, across every bit, and not itself |
+| What one stage reads | Each position reads itself and one partner, across one bit | Each vertex reads itself and all dim neighbors, across every bit |
+| Weight on its own value | Each position has its own | One number per layer and field, shared by all vertices |
 | Between stages | Nothing. The stages multiply into a single matrix | tanh after every layer but the last |
 | Earlier stages | Not read | Read, through the lookback |
 | Routes between two positions | Exactly one | Many. Two vertices h bits apart have h! shortest routes |
-| Weights | About 2 × N × dim for the whole matrix | N × dim × lookback for each layer |
+| Weights | About 2 × N × dim for the whole matrix | N × dim × lookback for each layer, plus lookback self-tap numbers |
 
 Kaleidoscope matrices are products of Butterfly matrices and their
 transposes. Monarch matrices are products of two block-diagonal
@@ -116,7 +122,7 @@ matrices. Both are still single linear maps.
 
 **What it costs.** The LCN is the more expensive of the two. A
 Butterfly matrix at N = 2048 has about 45,000 weights. The Raman
-dim-11 network has 540,672, which is 12 times as many. The LCN is not
+dim-11 network has 540,696, which is 12 times as many. The LCN is not
 a cheaper way to do a Butterfly matrix's job. It is also CPU code,
 where Monarch matrices were designed to run well on GPUs.
 
@@ -147,13 +153,13 @@ training spectra and 2,000 validation spectra, scored as RMSE in raw
 counts.
 
 The LCN, with a dim-11 cube matched to the 2048-bin spectrum and
-every weight trained, scores **1.52 training / 1.57 validation**.
+every weight trained, scores **1.45 training / 1.50 validation**.
 
 The extract recovers not only the baseline but the spectrum's random
 noise along with it, so subtracting it from a spectrum leaves pristine
 peaks.
 
-Training takes **2 minutes 34 seconds**: all 350 epochs, on eight
+Training takes **3 minutes 8 seconds**: all 350 epochs, on eight
 threads of a laptop processor (Intel Core i9-13900HX).
 
 The figure shows four validation spectra. Grey is the raw spectrum,
@@ -165,7 +171,7 @@ you see only blue, the extract and the true baseline agree.
 
 A second experiment runs a dim-12 cube, so that half the vertices
 carry neither input nor target (free hidden units). It scores
-**1.42 / 1.48** and trains in **8 minutes 8 seconds**. The write-ups
+**1.41 / 1.48** and trains in **8 minutes 19 seconds**. The write-ups
 are
 [examples/RamanBaseline/](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaseline/README.md) and
 [examples/RamanBaselineNarrowIO/](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaselineNarrowIO/README.md).
@@ -374,8 +380,9 @@ Apache 2.0.
 | N | Vertex count, N = 2<sup>dim</sup>. |
 | vertex | A cube address, an integer 0 .. N−1. Its neighbors are the dim addresses that differ from it in one bit. |
 | field | N floats, one per vertex. Inputs, outputs and full-length targets are fields. |
-| layer, depth, z_max | A layer is one step in which every vertex computes a new value from its neighbors. The code calls it a depth; `z_max` is how many there are. |
-| lookback, gather_span | Each depth reads its neighbors' values from the last `gather_span` layers (2 to 6), not only the one before it. The input counts as one of them. |
+| layer, depth, z_max | A layer is one step in which every vertex computes a new value from its neighbors and itself. The code calls it a depth; `z_max` is how many there are. |
+| lookback, gather_span | Each depth reads values from the last `gather_span` layers (2 to 6), not only the one before it. The input counts as one of them. |
+| self-tap | Each vertex's read of its own value, from every field in the lookback. Its weights, one number per layer and field, are shared by all vertices. |
 | Butterfly matrix, stage | Prior work related to this network: one large matrix written as a product of dim sparse matrices, the stages. Each stage mixes pairs of positions that differ in one bit. |
 | free hidden units | Vertices that carry neither input nor target: fed zeros, and ignored by the loss. |
 | short target | A target with fewer than N values. It is compared with the first vertices only. |
