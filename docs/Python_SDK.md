@@ -2,7 +2,7 @@
 
 HypercubeLCN is a **locally connected network on a Boolean hypercube**:
 a deep feedforward network in which each vertex is wired only to its
-neighbors on the cube and to itself, and every weight is trained.
+neighbors on the cube and to itself, and the weights are trained.
 
 > **REQUIRED: YOU MUST SCALE EVERY INPUT VALUE TO [−1, 1].**
 >
@@ -21,7 +21,9 @@ neighbors on the cube and to itself, and every weight is trained.
 
 Each layer has a **lookback**: a vertex reads its neighbors' values not
 only from the layer just before it, but from the last few layers. How
-many is the `gather_span` setting, from 2 to 6.
+many is the `gather_span` setting, from 2 to 6. The first few layers do
+not have that many to look back at, so some of their weights read only
+zeros, and training never changes those.
 
 Each vertex has its own weights for its neighbors' values. It also reads
 its own value from those same layers (the **self-tap**), through one
@@ -196,12 +198,20 @@ net.restore_best()
 `fit` differs from this loop in three ways:
 
 - It reshuffles the samples every epoch.
-- It drops a tail that cannot fill a batch.
-- The score it gives `observe` is the epoch's mean training loss.
+- It drops a tail that cannot fill a batch. A sample set smaller than
+  one batch is used whole.
+- The score it gives `observe` is the epoch's mean training loss. So with
+  `restore_best` on, `fit` ends on the epoch with the lowest training
+  loss. To pick the epoch by a validation score, write the loop yourself.
+
+Calling `fit` again continues from the current weights, optimizer state
+and best-epoch record, and starts the learning-rate schedule over. Call
+`reset` first to clear all of that except the weights.
 
 Three rules the loop follows, which nothing enforces:
 
-- Give the network inputs in [−1, 1] only.
+- **Scale every input to [−1, 1] yourself before `forward`.** Nothing
+  does it for you.
 - Call `zero_grad` at the start of every batch.
 - Call `set_epoch` at the start of every epoch.
 
@@ -249,7 +259,9 @@ Things to keep straight:
 - Results are repeatable for a given `T`. They differ slightly from a
   one-thread run, because the floats are summed in a different order.
 
-The C++ MNIST and Raman examples train this way.
+The C++ MNIST and Raman examples split each batch the same way. Their
+threads read the main weights directly instead of copying them, which
+this package does not offer.
 
 ## API reference
 
@@ -266,8 +278,8 @@ keyword-only.
 | `gather_span` | `int` | `3` | The lookback, **[2, 6]**: each depth reads the outputs of the last `gather_span` layers, with the input counted as one. A larger value adds weights in proportion. The Raman runs use 4. |
 | `lr` | `float` | `5e-3` | The learning rate at the start of training. Finite, > 0. |
 | `lr_min_frac` | `float` | `1.0` | The lowest learning rate, as a fraction of `lr`, **[0, 1]**. 1 means a constant rate. |
-| `lr_decay_epochs` | `int` | `0` | How many epochs the learning rate takes to fall to its lowest value. 0 means use `fit`'s `epochs`. |
-| `restore_best` | `bool` | `False` | Keep the weights of the best epoch. `fit` puts them back at the end. Turn it on for real runs. |
+| `lr_decay_epochs` | `int` | `0` | How many epochs the learning rate takes to fall to its lowest value. 0 means use `fit`'s `epochs`, or the `num_epochs` you give `set_epoch`. |
+| `restore_best` | `bool` | `False` | Keep the weights of the best epoch. `fit` puts them back at the end; it judges by training loss. Turn it on for real runs. |
 | `beta1` | `float` | `0.9` | Adam first-moment decay, **[0, 1)**. |
 | `beta2` | `float` | `0.999` | Adam second-moment decay, **[0, 1)**. |
 | `eps` | `float` | `1e-8` | Adam epsilon. Finite, > 0. |
@@ -283,7 +295,7 @@ keyword-only.
 | `backward()` | Adds this sample's gradient to the accumulated gradient. Once per `loss`. |
 | `adam()` | Takes one step with the accumulated gradient. Does not clear it. |
 | `accumulate_grad(g)` | Adds another gradient into this one. The length must match. |
-| `set_epoch(epoch, num_epochs=0)` | Sets the learning rate for this epoch. It falls along a cosine curve from `lr` to `lr × lr_min_frac`. |
+| `set_epoch(epoch, num_epochs=0)` | Sets the learning rate for this epoch. It falls along a cosine curve from `lr` to `lr × lr_min_frac`, over `lr_decay_epochs` if that is set, else over `num_epochs`. With neither, the rate stays at `lr`. |
 | `observe(metric, epoch)` | Reports an epoch's score. Lower is better. Does nothing unless `restore_best` is on. |
 | `restore_best()` | Writes the best epoch's weights back into the network. |
 | `reset()` | Clears all training state, as if just constructed. The weights are untouched. |
@@ -464,7 +476,9 @@ net2 = hl.LCN.load("model.pkl")
 - all the weights
 
 `load` rebuilds the network from the constructor arguments and puts the
-weights back.
+weights back. The optimizer state and the best-epoch record are not
+saved, so training continued from a loaded model starts the optimizer
+fresh.
 
 **Security:** `load` uses `pickle.load`. Never load a file you do not
 trust.

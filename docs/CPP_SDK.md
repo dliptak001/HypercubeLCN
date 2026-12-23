@@ -2,7 +2,7 @@
 
 HypercubeLCN is a **locally connected network on a Boolean hypercube**:
 a deep feedforward network in which each vertex is wired only to its
-neighbors on the cube and to itself, and every weight is trained.
+neighbors on the cube and to itself, and the weights are trained.
 
 > **REQUIRED: YOU MUST SCALE EVERY INPUT VALUE TO [−1, 1].**
 >
@@ -21,7 +21,9 @@ neighbors on the cube and to itself, and every weight is trained.
 
 Each layer has a **lookback**: a vertex reads its neighbors' values not
 only from the layer just before it, but from the last few layers. How
-many is the `gather_span` setting, from 2 to 6.
+many is the `gather_span` setting, from 2 to 6. The first few layers do
+not have that many to look back at, so some of their weights read only
+zeros, and training never changes those.
 
 Each vertex has its own weights for its neighbors' values. It also reads
 its own value from those same layers (the **self-tap**), through one
@@ -64,6 +66,9 @@ beside it; copy that header too if you compile the sources yourself.
 ### From your own project
 
 ```cmake
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
 add_subdirectory(path/to/HypercubeLCN EXCLUDE_FROM_ALL)
 add_executable(my_app main.cpp)
 target_link_libraries(my_app PRIVATE HypercubeLCNCore)
@@ -73,6 +78,9 @@ target_link_libraries(my_app PRIVATE HypercubeLCNCore)
 #include "Core.h"
 #include "Training.h"
 ```
+
+Your own code needs the C++23 setting too, because `Core.h` uses C++20
+features and many compilers still default to C++17.
 
 `EXCLUDE_FROM_ALL` builds only the library you link. Without it, the
 example executables build too.
@@ -87,8 +95,14 @@ toolchain on the path:
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build
+cmake --build build --config Release
+ctest --test-dir build -C Release
 ```
+
+Visual Studio picks the configuration at build time, so it needs
+`--config Release` and `-C Release`: without the first it builds Debug.
+Generators that fix the configuration up front, such as Ninja, ignore
+them.
 
 Use **Release** for real runs. With GCC or Clang, Release compiles with
 `-O3 -ffast-math`, plus `-march` as set by the `HYPERCUBE_ARCH` cache
@@ -278,7 +292,7 @@ an output confined to (−1, 1), apply `std::tanh` to `Output()` yourself.
 | `Loss(ptr)`, `Loss(ptr, count)` | The same, from a pointer to N floats or to `count` floats. |
 | `Backward()` | Adds this sample's gradient to the accumulated gradient. Once per `Loss`. |
 | `Adam()` | Takes one step with the accumulated gradient. Does not clear it. |
-| `SetEpoch(epoch, num_epochs)` | Sets the learning rate for this epoch. It falls along a cosine curve from `lr` to `lr × lr_min_frac`. |
+| `SetEpoch(epoch, num_epochs)` | Sets the learning rate for this epoch. It falls along a cosine curve from `lr` to `lr × lr_min_frac`, over `lr_decay_epochs` if that is set, else over `num_epochs`. With neither, the rate stays at `lr`. |
 | `Lr()` | The learning rate now in effect. |
 | `Observe(metric, epoch)` | Reports an epoch's score. Lower is better. Does nothing unless `restore_best` is on. |
 | `RestoreBest()` | Writes the best epoch's weights back into the `Core`. |
@@ -299,14 +313,18 @@ Build each thread's `Core` with `Core::CreateBorrowing(main)`: it reads
 the main weights directly, so no thread keeps or copies a set of its
 own. Then, for each batch:
 
-1. Each thread computes the gradient for its share of the batch, on its
-   own pair.
-2. The main `Training` adds in each thread's `Grad()` with
-   `AccumulateGrad`, in a fixed order, and takes the one `Adam` step.
+1. Each thread calls `ZeroGrad` on its own `Training`, then computes the
+   gradient for its share of the batch on its own pair.
+2. The main `Training` calls `ZeroGrad`, adds in each thread's `Grad()`
+   with `AccumulateGrad`, in a fixed order, and takes the one `Adam`
+   step. Leave out either `ZeroGrad` and the gradient of earlier batches
+   is added in again, with no error.
    To share this step across the threads too, call `BeginStep()` once
    and then `StepPart(grads, t, T)` from each thread `t` of `T`. Each
    call handles its own share of the weights, and the result is the
-   same.
+   same. `StepPart` replaces the main `ZeroGrad`, `AccumulateGrad` and
+   `Adam` calls. Call `BeginStep` before every step: see
+   [Error handling](#error-handling).
 
 A borrowing `Core` can run `Forward`, and its `Training` can run `Loss`
 and `Backward`. Neither can change the weights: `LoadWeights`, `Adam`
@@ -348,7 +366,8 @@ values push it into its flat part, where the network learns poorly.
 **Scaling is your job on the way out too.** Scale the targets to
 match the inputs before training, and convert the output back to your
 own units after `Forward`. The simplest way is one number for the whole
-data set, its largest input value by size:
+data set, its largest input value by size (needs `<algorithm>` and
+`<cmath>`):
 
 ```cpp
 float scale = 0.f;
@@ -456,8 +475,8 @@ The library throws `std::invalid_argument` for:
 - A config value out of range, from either constructor.
 - A wrong length passed to `Forward`, `Loss`, `LoadWeights`,
   `AccumulateGrad`, or `StepPart`.
-- A `StepPart` whose part is not below `parts`, with no `BeginStep`
-  before it, or given the trainer's own `Grad()`.
+- A `StepPart` whose part is not below `parts`, given the trainer's own
+  `Grad()`, or called before the first `BeginStep`.
 - A null pointer passed to a pointer overload.
 - A `Backward` out of order; see [Call order](#call-order).
 - A `LoadWeights`, `Adam`, `BeginStep`, `StepPart` or `RestoreBest` on
@@ -467,6 +486,10 @@ The library throws `std::invalid_argument` for:
 **Input values outside [−1, 1] are NOT caught.** The library never looks
 at the values. Scaling them is the caller's responsibility: see
 [Scaling your inputs](#scaling-your-inputs-required).
+
+**A `BeginStep` left out of a later step is NOT caught.** The step runs
+with the wrong step count, and `Backward` cannot tell that the weights
+changed. Call `BeginStep` once before each round of `StepPart` calls.
 
 A config too large for memory throws `std::bad_alloc` (or
 `std::length_error`) from allocation.

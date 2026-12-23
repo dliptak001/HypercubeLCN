@@ -14,7 +14,7 @@ cube's own edges and whose weights are trained.
 >
 > Scaling is the caller's responsibility, for inputs and outputs alike.
 > The library does not scale, clip or check anything. Inputs outside the
-> range raise no error; the network just learns less well.
+> range raise no error and no warning, and the network can learn poorly.
 >
 > - **Before training,** scale the inputs into [−1, 1], and scale the
 >   targets to match.
@@ -187,7 +187,7 @@ multiplication:
   20 times as many weights.
 
 The method, the charts and the training times are in the report,
-[LCN vs Butterfly](docs/LCN%20vs%20Butterfly%20Final%20Report.docx).
+[LCN vs Butterfly](docs/LCN%20vs%20Butterfly.docx).
 
 **What is not shown.** We have not run the LCN against Kaleidoscope or
 Monarch matrices.

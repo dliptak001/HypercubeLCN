@@ -51,7 +51,7 @@ class Training;
 /// caller's responsibility: scale the inputs into that range and the
 /// targets to match, and convert the output back. Nothing here scales,
 /// clips or checks the values; inputs outside the range raise no error,
-/// and the network learns less well.
+/// and the network can learn poorly.
 ///
 /// Which vertex holds which piece of the caller's data is the caller's
 /// choice: entry v of the input is vertex v, and the cube's edges are

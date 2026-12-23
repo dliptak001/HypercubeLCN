@@ -773,4 +773,4 @@ The results are written up in two documents:
 | bit-reversed | The value with number k sits at the position whose dim-bit number is k's bits read backwards. |
 | experimental log | The document that holds every score and every run. |
 | `all_runs.csv` | The table of every run, one row each. `lr` is the starting learning rate and `lr_floor` the fraction of it reached at the end. `input_range` is the largest input value after scaling. `file` is the run's own file under `results/`. |
-| final report | The short document that holds only the important metrics: `docs/LCN vs Butterfly Final Report.docx`. |
+| final report | The short document that holds only the important metrics: `docs/LCN vs Butterfly.docx`. |

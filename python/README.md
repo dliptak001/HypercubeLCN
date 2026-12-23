@@ -20,7 +20,7 @@ cube's own edges and whose weights are trained.
 >
 > Scaling is the caller's responsibility, for inputs and outputs alike.
 > The library does not scale, clip or check anything. Inputs outside the
-> range raise no error; the network just learns less well.
+> range raise no error and no warning, and the network can learn poorly.
 >
 > - **Before training,** scale the inputs into [−1, 1], and scale the
 >   targets to match.
@@ -157,7 +157,7 @@ multiplication:
   20 times as many weights.
 
 The method, the charts and the training times are in the report,
-[LCN vs Butterfly](https://github.com/dliptak001/HypercubeLCN/blob/main/docs/LCN%20vs%20Butterfly%20Final%20Report.docx).
+[LCN vs Butterfly](https://github.com/dliptak001/HypercubeLCN/blob/main/docs/LCN%20vs%20Butterfly.docx).
 
 **What is not shown.** We have not run the LCN against Kaleidoscope or
 Monarch matrices.
@@ -385,7 +385,7 @@ The data is made up to show the API. Its scores are not results.
 |-----|----------------|
 | **[docs/Python_SDK.md](https://github.com/dliptak001/HypercubeLCN/blob/main/docs/Python_SDK.md)** | The Python reference: every method, array shapes, saving and loading |
 | [docs/CPP_SDK.md](https://github.com/dliptak001/HypercubeLCN/blob/main/docs/CPP_SDK.md) | The C++ library |
-| [LCN vs Butterfly report](https://github.com/dliptak001/HypercubeLCN/blob/main/docs/LCN%20vs%20Butterfly%20Final%20Report.docx) | The LCN and Butterfly networks run side by side on three tasks (Word document) |
+| [LCN vs Butterfly report](https://github.com/dliptak001/HypercubeLCN/blob/main/docs/LCN%20vs%20Butterfly.docx) | The LCN and Butterfly networks run side by side on three tasks (Word document) |
 | [Project README](https://github.com/dliptak001/HypercubeLCN#readme) | How the network works, and the Raman results in full |
 | [examples/README.md](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/README.md) | The C++ example programs and their datasets |
 

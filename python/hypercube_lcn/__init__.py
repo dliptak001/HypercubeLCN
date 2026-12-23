@@ -23,7 +23,7 @@ REQUIRED: every input value must be in [-1, 1]. Scaling is the caller's
 responsibility: scale the inputs into that range and the targets to
 match, and convert the output of ``forward`` back to your own units.
 Nothing here scales, clips or checks the values; inputs outside the range
-raise no error, and the network learns less well.
+raise no error, and the network can learn poorly.
 
 Fields are in vertex order: entry v of an input, target, or output is
 cube vertex v, and the vertices one bit-flip from v are its neighbors.
