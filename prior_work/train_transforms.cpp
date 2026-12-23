@@ -5,17 +5,18 @@
 //
 //   python train_transforms_data.py       write the data files, once
 //   powershell -File train_transforms_build.ps1
-//   build\train_transforms.exe TASK EPOCHS LR MIN_FRAC [SEED] [STOP_AFTER]
+//   build\train_transforms.exe TASK EPOCHS LR MIN_FRAC [SEED] [STOP_AFTER] [INPUT_MAX]
 //
 // TASK is hadamard, dct, dct_reordered or dct_outputs_reordered (see
 // transforms.py). The network is the one of PROTOCOL.md, Task 2: dim 10,
 // z_max 10, lookback 4, batch 24, the same data and the same example
 // order. MIN_FRAC is the learning rate's floor, as a fraction of LR. The
-// comparison's runs are EPOCHS 100 and MIN_FRAC 0.05.
+// comparison's runs are EPOCHS 100 and MIN_FRAC 0.05, and on hadamard
+// MIN_FRAC 0.0005 and INPUT_MAX 0.25.
 //
 // The LCN needs inputs in [-1, 1]. The data files hold normal random
 // numbers, which are not, so all inputs and targets are divided by one
-// number, the largest input value. The transform is linear, so it stays
+// number, which brings the largest input value to INPUT_MAX (default 1). The transform is linear, so it stays
 // the same transform. Every RMSE is multiplied by that number again before
 // it is printed or saved: 1.0 is still the score of predicting all zeros.
 //
@@ -24,7 +25,8 @@
 // Core that borrows the main weights, and they share out the merge and
 // the Adam step. Each run writes a .txt log and a .json file under
 // results/transforms/lcn_scaled/. A run whose .json exists is not
-// repeated. STOP_AFTER ends a run early, for timing, and writes nothing.
+// repeated. STOP_AFTER ends a run early, for timing, and writes nothing;
+// 0 runs to the end.
 
 #include "Core.h"
 #include "Rng.h"
@@ -157,7 +159,8 @@ int Main(int argc, char** argv)
 {
     if (argc < 5)
     {
-        std::fprintf(stderr, "usage: train_transforms TASK EPOCHS LR MIN_FRAC [SEED] [STOP_AFTER]\n");
+        std::fprintf(stderr, "usage: train_transforms TASK EPOCHS LR MIN_FRAC [SEED] [STOP_AFTER] "
+                             "[INPUT_MAX]\n");
         return 2;
     }
     const std::string task = argv[1];
@@ -170,14 +173,20 @@ int Main(int argc, char** argv)
     const double min_frac = std::atof(argv[4]);
     const uint64_t seed = argc > 5 ? std::strtoull(argv[5], nullptr, 10) : 1;
     const int stop_after = argc > 6 ? std::atoi(argv[6]) : 0;
+    const double input_max = argc > 7 ? std::atof(argv[7]) : 1.0;
     if (epochs < 1)
         throw std::runtime_error("EPOCHS must be at least 1");
+    if (!(input_max > 0.0 && input_max <= 1.0))
+        throw std::runtime_error("INPUT_MAX must be above 0 and at most 1");
 
     const fs::path here = fs::absolute(argv[0]).parent_path().parent_path();
     const fs::path dir = here / "results" / "transforms" / "lcn_scaled";
-    char name[128];
-    std::snprintf(name, sizeof name, "%s_ep%d_lr%g_min%g_s%llu", task.c_str(), epochs,
-                  lr, min_frac, static_cast<unsigned long long>(seed));
+    char input[32] = "";
+    if (input_max != 1.0)
+        std::snprintf(input, sizeof input, "_in%g", input_max);
+    char name[160];
+    std::snprintf(name, sizeof name, "%s_ep%d_lr%g_min%g%s_s%llu", task.c_str(), epochs,
+                  lr, min_frac, input, static_cast<unsigned long long>(seed));
     const fs::path json = dir / (std::string(name) + ".json");
     if (!stop_after)
     {
@@ -195,7 +204,7 @@ int Main(int argc, char** argv)
         throw std::runtime_error("run train_transforms_data.py first: no " + data.string());
     Split fit = ReadSplit(in, kFit);
     Split val = ReadSplit(in, kVal);
-    const float scale = LargestInput(fit, val);
+    const float scale = LargestInput(fit, val) / static_cast<float>(input_max);
     Divide(fit, scale);
     Divide(val, scale);
 
