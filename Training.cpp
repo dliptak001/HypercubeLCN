@@ -100,8 +100,9 @@ void Training::Backward()
     // Stale-gradient guard: the loss seed and the activations in s_ must
     // come from the same Forward, or the gradient is wrong with no error.
     // kNoLoss also rejects a second Backward without a fresh Loss (the
-    // pass below dirties ds_, so the seed is single-use).
-    if (loss_serial_ != core_.forward_serial_)
+    // pass below dirties ds_, so the seed is single-use). A serial of 0
+    // means no Forward has run: a Loss taken then recorded that same 0.
+    if (core_.forward_serial_ == 0 || loss_serial_ != core_.forward_serial_)
         throw std::invalid_argument(
             "Training::Backward requires an unconsumed Loss against the "
             "most recent Core::Forward");

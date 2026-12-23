@@ -403,6 +403,9 @@ void CheckLossAndGuard()
     const std::vector<float> x(16, 0.5f), target(16, 0.f);
 
     CHECK(Throws([&] { train.Backward(); }), "Backward before any Forward should throw");
+    (void)train.Loss(target);
+    CHECK(Throws([&] { train.Backward(); }),
+          "Loss then Backward before any Forward should throw");
     core->Forward(x);
     CHECK(Throws([&] { train.Backward(); }), "Backward with no Loss should throw");
     (void)train.Loss(target);
