@@ -8,16 +8,17 @@
     python -I run_raman.py --seed 1 --workers 8 --only FORM@RATE ...
                                                    just the runs named
 
-The LCN is not run here. Its Raman score is the one lcn_raman prints
-(results/raman/lcn_raman_output.txt), and check_raman.py shows that the
-data path used here reproduces it.
+The LCN is not run here. Its Raman score is the one lcn_raman prints,
+and check_raman.py shows that the data path used here reproduces it.
 
 Each run writes one JSON file under results/raman/. A run whose file
-exists is not repeated. --workers sets how many separate runs go side
-by side. Seed 1 runs everything below and makes every choice. Seeds 2
-and 3 run only the three networks that are reported, at the settings
-seed 1 chose: the best single matrix, the best of all the 12-matrix
-versions, and the best 12-matrix version with no extras.
+exists is not repeated. Most finished runs are now only rows of
+results/all_runs.csv, which this program does not read, so it would make
+them again. --workers sets how many separate runs go side by side. Seed
+1 runs everything below and makes every choice. Seeds 2 and 3 run only
+the three networks that are reported, at the settings seed 1 chose: the
+best single matrix, the best of all the 12-matrix versions, and the best
+12-matrix version with no extras.
 
 A form is one way of building and feeding the network. Each form is
 searched for its learning rate:

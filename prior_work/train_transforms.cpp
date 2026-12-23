@@ -20,13 +20,14 @@
 // the same transform. Every RMSE is multiplied by that number again before
 // it is printed or saved: 1.0 is still the score of predicting all zeros.
 //
-// Every step is this repository's own Core and Training. The threads are
-// used the way lcn_raman uses them (BaselineExtractor.cpp): each has a
-// Core that borrows the main weights, and they share out the merge and
-// the Adam step. Each run writes a .txt log and a .json file under
+// Every step is this repository's own Core and Training. The threads are used
+// the way lcn_raman uses them (BaselineExtractor.cpp): each has a Core
+// that borrows the main weights, and they share out the merge and the
+// Adam step. Each run writes a .txt log and a .json file under
 // results/transforms/lcn_scaled/. A run whose .json exists is not
-// repeated. STOP_AFTER ends a run early, for timing, and writes nothing;
-// 0 runs to the end.
+// repeated. Finished runs that are only rows of results/all_runs.csv
+// would be made again. STOP_AFTER ends a run early, for timing, and
+// writes nothing; 0 runs to the end.
 
 #include "Core.h"
 #include "Rng.h"

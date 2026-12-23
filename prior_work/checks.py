@@ -134,59 +134,18 @@ def main():
 
     torch.set_default_dtype(torch.float32)
 
-    # 5. The LCN is the published package, at the version the protocol names.
-    import hypercube_lcn
-    shape = run_transforms.SHAPES['lcn'][20]
-    lcn = hypercube_lcn.LCN(run_transforms.DIM, seed=1, z_max=shape['z_max'],
-                            gather_span=shape['span'])
-    check("the LCN is hypercube-lcn 1.4.0 from PyPI",
-          hypercube_lcn.__version__ == '1.4.0' and 'site-packages' in hypercube_lcn.__file__,
-          f"{hypercube_lcn.__version__} at {hypercube_lcn.__file__}")
-    check("the LCN's weight count matches the protocol", lcn.num_weights == 409600,
-          str(lcn.num_weights))
-    shape8 = run_transforms.SHAPES['lcn'][16]
-    lcn8 = hypercube_lcn.LCN(run_transforms.DIM, seed=1, z_max=shape8['z_max'],
-                             gather_span=shape8['span'])
-    check("the 8-layer LCN's weight count matches the protocol",
-          shape8['z_max'] == 8 and lcn8.num_weights == 327680, str(lcn8.num_weights))
-
-    #    How far one input reaches. Change input 0 alone and count the
-    #    outputs that move: with 10 layers all 1024 can, with 8 layers the
-    #    11 outputs that are 9 or 10 bits away cannot.
-    rng = np.random.default_rng(7)
-    base = rng.standard_normal(lcn.N).astype(np.float32)
-    bumped = base.copy()
-    bumped[0] += 1.0
-    far = np.array([bin(v).count('1') >= 9 for v in range(lcn.N)])
-    moved10 = lcn.forward(base).copy() != lcn.forward(bumped)
-    moved8 = lcn8.forward(base).copy() != lcn8.forward(bumped)
-    check("10-layer LCN: one input reaches every output", bool(moved10.all()),
-          f"{int(moved10.sum())} of {lcn.N} outputs moved")
-    check("8-layer LCN: one input reaches all but the 11 outputs 9 or 10 bits away",
-          int(far.sum()) == 11 and not moved8[far].any() and bool(moved8[~far].all()),
-          f"{int(moved8.sum())} of {lcn.N} outputs moved")
-
-    # 6. The package's loss is half the sum of squared errors, as train.py's is.
-    x = np.linspace(-1, 1, lcn.N, dtype=np.float32)
-    target = np.zeros(lcn.N, dtype=np.float32)
-    out = lcn.forward(x).astype(np.float64)
-    got = lcn.loss(target)
-    want = 0.5 * float(out @ out)
-    check("the package's loss = half the sum of squared errors",
-          abs(got - want) <= 1e-4 * max(1.0, abs(want)), f"{got:.6f} against {want:.6f}")
-
-    # 7. Weight counts match PROTOCOL.md.
+    # 5. Weight counts match PROTOCOL.md.
     want_weights = {('butterfly', 1): 20480, ('butterfly', 20): 409600,
                     ('butterfly_skips', 20): 409600}
     bad = []
     for (net_name, units), want in want_weights.items():
-        option = run_transforms.OPTIONS.get(net_name, ('none',))[0]
+        option = run_transforms.OPTIONS[net_name][0]
         got = networks.count_weights(run_transforms.build(net_name, units, option, 1))
         if got != want or got > units * run_transforms.UNIT:
             bad.append((net_name, units, got, want))
     check("the Butterfly network's weight counts match the protocol", not bad, str(bad) if bad else "")
 
-    # 8. Both transforms are orthonormal, with one known value each.
+    # 6. Both transforms are orthonormal, with one known value each.
     n = transforms.N
     for task in transforms.TASKS:
         m = transforms.transform_matrix(task)
@@ -199,7 +158,7 @@ def main():
     h = transforms.hadamard_matrix(n)
     check("Hadamard first row is constant", np.allclose(h[0], 1 / math.sqrt(n)))
 
-    # 9. The shuffle's engine is std::mt19937_64: the C++ standard gives
+    # 7. The shuffle's engine is std::mt19937_64: the C++ standard gives
     #    the 10000th output of the default seed.
     from portable_rng import Mt19937_64, rng_shuffle
     eng = Mt19937_64(5489)
@@ -211,7 +170,7 @@ def main():
     check("shuffle gives a permutation", sorted(items) == list(range(1000))
           and items != list(range(1000)))
 
-    # 10. The Raman network (ButterflyNet): weight counts, and each form's
+    # 8. The Raman network (ButterflyNet): weight counts, and each form's
     #     output against the same sum written out with the copied multiply.
     import run_raman
     torch.set_default_dtype(torch.float64)

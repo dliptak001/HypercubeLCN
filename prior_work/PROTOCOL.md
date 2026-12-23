@@ -272,16 +272,17 @@ The transforms are run first, then Raman.
    use, must agree with the copied one in outputs and gradients.
 2. **The LCN.** Its weight count must be the one this file states, and
    its loss must be half the sum of squared errors, as the Butterfly
-   network's is.
+   network's is. Every LCN run prints its weight count, and
+   `tests/smoketest.cpp` checks the loss.
 3. **The Raman data path.** The weights `lcn_raman` saves are loaded
    into the package and scored in Python on the validation spectra.
    The score must match the one `lcn_raman` printed. That shows the
    Python scaling, placement and scoring are the example's.
    `check_raman.py` does this.
 
-Checks 2 and 3 were made on `hypercube-lcn` 1.4.0, before the
-self-tap. `checks.py` and `check_raman.py` still ask for that package
-and are to be brought up to date with the next release.
+Check 3 was made on `hypercube-lcn` 1.4.0, before the self-tap.
+`check_raman.py` still asks for that package and is to be brought up to
+date with the next release.
 
 ---
 
@@ -290,8 +291,9 @@ and are to be brought up to date with the next release.
 1. This file is committed before the first run. A change made after
    that is listed under "Changes after the first run", with the date
    and the reason.
-2. Every run writes its settings and scores to `results/`. All of
-   those files are committed, including runs that diverged.
+2. Every run writes its settings and scores to `results/`. Every run
+   has a row in `results/all_runs.csv`, including runs that diverged.
+   The files themselves are kept for the runs behind the final report.
 3. Both networks get the same data, the same loss, the same optimizer
    settings, the same number of epochs and the same batch size.
 4. A run that produces a value that is not a number is recorded as
@@ -722,6 +724,21 @@ The results are written up in two documents:
   seed is 1.537623 and their best is 1.548938. The averages, 1.533670
   and 1.557002, are only 1.5 % apart, so the final report does not claim
   a win.
+- **2026-12-23, the results are gathered into one table.** Until now
+  every run had its own file, 264 in all with the printouts. All 202
+  runs are now rows of `results/all_runs.csv`, with their settings, best
+  epoch, best score and last score. The files kept are those of the 22
+  runs behind the final report's scores, marked `yes` under `in_report`,
+  and the six timing printouts. The others were removed, and with them
+  the scores after every epoch. They are in the repository's history at
+  commit `f0a60b9`, under the names in the table's `file` column. That is
+  also where to find any file an entry above names that is no longer
+  here. The table was checked against every file before any was removed.
+- **2026-12-23, the Python LCN code is removed.** The first LCN runs on
+  the transforms, made before the self-tap, were trained from Python by
+  `lcn_package.py`. No score in the final report comes from it. That
+  file and the LCN parts of `run_transforms.py` and `checks.py` are gone
+  from here and remain in the history at commit `f0a60b9`.
 
 ---
 
@@ -755,4 +772,5 @@ The results are written up in two documents:
 | natural order, reordered | The two orders the discrete cosine transform is run in: values at their own positions, or moved as Task 2 describes. |
 | bit-reversed | The value with number k sits at the position whose dim-bit number is k's bits read backwards. |
 | experimental log | The document that holds every score and every run. |
-| final report | The short document that holds only the important metrics. |
+| `all_runs.csv` | The table of every run, one row each. `lr` is the starting learning rate and `lr_floor` the fraction of it reached at the end. `input_range` is the largest input value after scaling. `file` is the run's own file under `results/`. |
+| final report | The short document that holds only the important metrics: `docs/LCN vs Butterfly Final Report.docx`. |

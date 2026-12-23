@@ -24,7 +24,8 @@ import hypercube_lcn
 import raman
 
 WEIGHTS = Path('C:/HypercubeLCN/RamanModels/lcn11.w')
-# The last line lcn_raman prints (results/raman/lcn_raman_output.txt).
+# The last line lcn_raman printed. The validation score is the run
+# raman/lcn_raman_output.txt in results/all_runs.csv.
 PRINTED_TRAIN = 1.524916
 PRINTED_VAL = 1.569043
 

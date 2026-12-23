@@ -1,23 +1,23 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 David Charles Liptak
-"""Run Task 2 of PROTOCOL.md: the Butterfly network and the LCN on the
-two transforms.
+"""Run Task 2 of PROTOCOL.md: the Butterfly network on the two
+transforms.
 
-    python run_transforms.py --workers 8 --nets butterfly
-    python run_transforms.py --workers 4 --nets lcn
+    python run_transforms.py --workers 8
     python run_transforms.py --plan                list the missing runs only
 
 Each run writes one JSON file under results/transforms/. A run whose
 file exists is not repeated, so the program can be stopped and started
-again. --workers sets how many separate runs go side by side, --nets
-limits which networks are run, and --seed1-only leaves out the runs
-with seeds 2 and 3.
+again. Most finished runs are now only rows of results/all_runs.csv,
+which this program does not read, so it would make them again. --workers
+sets how many separate runs go side by side, --nets limits which
+networks are run, and --seed1-only leaves out the runs with seeds 2 and
+3.
 
-The LCN here is dim 10 with a lookback of 4, run at two depths: 10
-layers (z_max = dim), 409,600 weights, and 8 layers, 327,680 weights.
-The Butterfly network is a product of 20 Butterfly matrices, which is
-the 10-layer LCN's 409,600. It is also run as a single Butterfly
-matrix.
+The LCN is not run here: see train_transforms.cpp. The Butterfly network
+is a product of 20 Butterfly matrices, 409,600 weights, which is the
+LCN's count without its 40 self-tap numbers. It is also run as a single
+Butterfly matrix.
 
 For each network:
   1. seed 1 is run at three learning rates;
@@ -28,11 +28,10 @@ The Butterfly network is run with both of the authors' starting-weight
 schemes, and step 3 uses the better of the two. Choices go by the
 validation RMSE at a run's best epoch.
 
-On dct_reordered the LCN's runs are made by train_transforms.cpp, not
-here. That task has one more network, butterfly_skips: the product of 20
-Butterfly matrices with a skip connection around each. It has the same
-409,600 weights. Besides the search above it is run at three rates
-in between, 0.02, 0.03 and 0.04, with all three seeds.
+On dct_reordered there is one more network, butterfly_skips: the
+product of 20 Butterfly matrices with a skip connection around each. It
+has the same 409,600 weights. Besides the search above it is run at
+three rates in between, 0.02, 0.03 and 0.04, with all three seeds.
 """
 
 import argparse
@@ -56,15 +55,13 @@ LR_LADDER = (5e-5, 1.5e-4, 5e-4, 1.5e-3, 5e-3, 1.5e-2, 5e-2, 1.5e-1)
 LR_START = (3, 4, 5)
 
 # One Butterfly matrix: 2 * N * dim = 20,480 weights. Sizes are counted
-# in these: 20 of them is the 10-layer LCN's 409,600, and 16 of them is
-# the 8-layer LCN's 327,680.
+# in these: 20 of them is 409,600.
 UNIT = 2 * (1 << DIM) * DIM
 
 # network -> {size in Butterfly matrices: build arguments}
 SHAPES = {
     'butterfly': {1: {'blocks': 1}, 20: {'blocks': 20}},
     'butterfly_skips': {20: {'blocks': 20, 'skips': True}},
-    'lcn': {20: {'span': 4, 'z_max': 10}, 16: {'span': 4, 'z_max': 8}},
 }
 # Choices made by validation score, per network: the Butterfly network's
 # starting-weight scheme.
@@ -81,10 +78,8 @@ def build(net, units, option, seed):
     import networks
     shape = SHAPES[net][units]
     gen = torch.Generator().manual_seed(seed)
-    if net in ('butterfly', 'butterfly_skips'):
-        return networks.ButterflyLinear(DIM, shape['blocks'], option, gen,
-                                        skips=shape.get('skips', False))
-    raise ValueError(net)            # the LCN is not built here: see run_job
+    return networks.ButterflyLinear(DIM, shape['blocks'], option, gen,
+                                    skips=shape.get('skips', False))
 
 
 def result_path(job):
@@ -119,7 +114,7 @@ def cell_plan(task, net, units):
     settled it, else None.
     """
     jobs, finals = [], []
-    for option in OPTIONS.get(net, ('none',)):
+    for option in OPTIONS[net]:
         tried = set(LR_START)
         while True:
             scores = {}
@@ -154,8 +149,6 @@ def cell_plan(task, net, units):
 def all_cells():
     for task in TASKS:
         for net, by_units in SHAPES.items():
-            if net == 'lcn' and task == 'dct_reordered':
-                continue                    # see train_transforms.cpp
             if net == 'butterfly_skips' and task != 'dct_reordered':
                 continue
             for units in by_units:
@@ -181,6 +174,8 @@ def run_job(job):
     """Worker: train one network and write its result file."""
     import numpy
     import torch
+    import networks
+    import train
     import transforms
     torch.set_num_threads(1)
 
@@ -194,27 +189,13 @@ def run_job(job):
     out['batch'] = BATCH
     out['versions'] = {'torch': torch.__version__, 'numpy': numpy.__version__}
 
-    if job['net'] == 'lcn':
-        # The LCN: the published package, trained by its own code.
-        import hypercube_lcn
-        import lcn_package
-        shape = SHAPES['lcn'][job['units']]
-        net, scores = lcn_package.train_lcn(
-            data, DIM, shape['z_max'], shape['span'], job['seed'], job['lr'],
-            EPOCHS, BATCH, job['seed'])
-        out['weights'] = net.num_weights
-        out['trained_by'] = f"hypercube-lcn {hypercube_lcn.__version__}"
-        out['versions']['hypercube_lcn'] = hypercube_lcn.__version__
-    else:
-        import networks
-        import train
-        tensors = {k: (torch.from_numpy(x), torch.from_numpy(y))
-                   for k, (x, y) in data.items()}
-        model = build(job['net'], job['units'], job['option'], job['seed'])
-        scores = train.train(model, tensors, job['lr'], EPOCHS, BATCH, job['seed'])
-        out['weights'] = networks.count_weights(model)
-        out['trained_by'] = (f"torch {torch.__version__}; Butterfly multiply: the "
-                             f"authors' compiled extension, commit {networks.AUTHORS_COMMIT}")
+    tensors = {k: (torch.from_numpy(x), torch.from_numpy(y))
+               for k, (x, y) in data.items()}
+    model = build(job['net'], job['units'], job['option'], job['seed'])
+    scores = train.train(model, tensors, job['lr'], EPOCHS, BATCH, job['seed'])
+    out['weights'] = networks.count_weights(model)
+    out['trained_by'] = (f"torch {torch.__version__}; Butterfly multiply: the "
+                         f"authors' compiled extension, commit {networks.AUTHORS_COMMIT}")
     out['budget_weights'] = job['units'] * UNIT
     out.update(scores)
 

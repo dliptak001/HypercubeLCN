@@ -15,8 +15,8 @@ The multiply is the authors' own compiled routine, built from their
 repository (see PROTOCOL.md). Nothing here re-implements it. The
 starting weights come from butterfly_ref.py, which follows their code.
 
-The LCN is not in this file. It is the published hypercube-lcn package,
-trained by lcn_package.py.
+The LCN is not in this file. It is this repository's C++ library, trained
+by lcn_raman and train_transforms.cpp.
 """
 
 import glob

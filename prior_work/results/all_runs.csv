@@ -1,0 +1,203 @@
+task,network,matrices,z_max,weights,extras,version,start,order,lr,lr_floor,input_range,epochs,seed,shuffle_seed,threads,status,best_epoch,best_score,last_score,in_report,file
+raman,Butterfly,1,,45056,none,,ortho,gray,0.005,0.05,1,250,1,1,1,ok,246,4.068365630910282,4.083673059005642,yes,raman/butterfly_u1_ortho-gray_lr0.005_s1.json
+raman,Butterfly,12,,565248,bias + skips,base,ortho,natural,0.005,0.05,1,250,1,1,1,ok,241,1.5550119609482358,1.5765838588287027,yes,raman/butterfly_u12_bias-res_base_ortho-natural_lr0.005_s1.json
+raman,Butterfly,12,,565248,bias + skips,base,ortho,natural,0.005,0.05,1,250,2,2,1,ok,248,1.5489384145733072,1.5803120341870327,yes,raman/butterfly_u12_bias-res_base_ortho-natural_lr0.005_s2.json
+raman,Butterfly,12,,565248,bias + skips,base,ortho,natural,0.005,0.05,1,250,3,3,1,ok,245,1.5670553286102908,1.5829080366791837,yes,raman/butterfly_u12_bias-res_base_ortho-natural_lr0.005_s3.json
+raman,LCN,,6,540696,,,,gray,0.005,0.05,1,250,2,1,8,ok,243,1.536132,1.546570,yes,raman/lcn_raman_selftap_250epochs_seed2_output.txt
+raman,LCN,,6,540696,,,,gray,0.005,0.05,1,250,3,1,8,ok,241,1.537623,1.543782,yes,raman/lcn_raman_selftap_250epochs_seed3_output.txt
+raman,LCN,,6,540696,,,,gray,0.005,0.05,1,250,4,1,8,ok,243,1.527256,1.538269,yes,raman/lcn_raman_selftap_250epochs_seed4_output.txt
+raman,Butterfly,1,,45056,none,,ortho,gray,0.0015,0.05,1,250,1,1,1,ok,249,4.792958886215043,4.792958886215043,,raman/butterfly_u1_ortho-gray_lr0.0015_s1.json
+raman,Butterfly,1,,45056,none,,ortho,gray,0.015,0.05,1,250,1,1,1,ok,248,4.424036826759339,4.434583967109365,,raman/butterfly_u1_ortho-gray_lr0.015_s1.json
+raman,Butterfly,1,,45056,none,,ortho,natural,0.0015,0.05,1,250,1,1,1,ok,247,5.07780134300234,5.079041138750039,,raman/butterfly_u1_ortho-natural_lr0.0015_s1.json
+raman,Butterfly,1,,45056,none,,ortho,natural,0.005,0.05,1,250,1,1,1,ok,248,4.304115831153604,4.309926374440782,,raman/butterfly_u1_ortho-natural_lr0.005_s1.json
+raman,Butterfly,1,,45056,none,,ortho,natural,0.015,0.05,1,250,1,1,1,ok,246,4.666002209227565,4.693116314621746,,raman/butterfly_u1_ortho-natural_lr0.015_s1.json
+raman,Butterfly,1,,45056,none,,randn,gray,0.0015,0.05,1,250,1,1,1,ok,248,5.721943763639815,5.727179519313009,,raman/butterfly_u1_randn-gray_lr0.0015_s1.json
+raman,Butterfly,1,,45056,none,,randn,gray,0.005,0.05,1,250,1,1,1,ok,248,5.186314901964728,5.209197324973745,,raman/butterfly_u1_randn-gray_lr0.005_s1.json
+raman,Butterfly,1,,45056,none,,randn,gray,0.015,0.05,1,250,1,1,1,ok,248,4.457588858882333,4.461790087274892,,raman/butterfly_u1_randn-gray_lr0.015_s1.json
+raman,Butterfly,1,,45056,none,,randn,natural,0.0015,0.05,1,250,1,1,1,ok,247,5.046986179027528,5.047795528448676,,raman/butterfly_u1_randn-natural_lr0.0015_s1.json
+raman,Butterfly,1,,45056,none,,randn,natural,0.005,0.05,1,250,1,1,1,ok,248,4.405618132071748,4.411245963590021,,raman/butterfly_u1_randn-natural_lr0.005_s1.json
+raman,Butterfly,1,,45056,none,,randn,natural,0.015,0.05,1,250,1,1,1,ok,246,4.735108105841097,4.764687700684119,,raman/butterfly_u1_randn-natural_lr0.015_s1.json
+raman,Butterfly,12,,614400,bias + skips + norm,base,ortho,gray,0.005,0.05,1,250,1,1,1,ok,241,1.6221816272057963,1.6243680773269529,,raman/butterfly_u12_bias-res-norm_base_ortho-gray_lr0.005_s1.json
+raman,Butterfly,12,,614400,bias + skips + norm,base,ortho,natural,0.0015,0.05,1,250,1,1,1,ok,249,2.671198248937742,2.671198248937742,,raman/butterfly_u12_bias-res-norm_base_ortho-natural_lr0.0015_s1.json
+raman,Butterfly,12,,614400,bias + skips + norm,base,ortho,natural,0.005,0.05,1,250,1,1,1,ok,241,1.6519642457064803,1.672196956860102,,raman/butterfly_u12_bias-res-norm_base_ortho-natural_lr0.005_s1.json
+raman,Butterfly,12,,614400,bias + skips + norm,base,ortho,natural,0.015,0.05,1,250,1,1,1,ok,249,1.9161486448474843,1.9161486448474843,,raman/butterfly_u12_bias-res-norm_base_ortho-natural_lr0.015_s1.json
+raman,Butterfly,12,,565248,bias + skips,base,ortho,gray,0.005,0.05,1,250,1,1,1,ok,241,1.5716563896603584,1.5934642002290187,,raman/butterfly_u12_bias-res_base_ortho-gray_lr0.005_s1.json
+raman,Butterfly,12,,565248,bias + skips,base,ortho,natural,0.0015,0.05,1,250,1,1,1,ok,232,1.717461202839824,1.7184978472675287,,raman/butterfly_u12_bias-res_base_ortho-natural_lr0.0015_s1.json
+raman,Butterfly,12,,565248,bias + skips,base,ortho,natural,0.015,0.05,1,250,1,1,1,ok,247,1.811967543943139,1.8625210432215364,,raman/butterfly_u12_bias-res_base_ortho-natural_lr0.015_s1.json
+raman,Butterfly,12,,540672,none,base,ortho,natural,0.0015,0.05,1,250,1,1,1,ok,246,4.746219730922032,4.751850561469526,,raman/butterfly_u12_none_base_ortho-natural_lr0.0015_s1.json
+raman,Butterfly,12,,540672,none,base,ortho,natural,0.005,0.05,1,250,1,1,1,ok,248,4.818432374347722,4.830786477662713,,raman/butterfly_u12_none_base_ortho-natural_lr0.005_s1.json
+raman,Butterfly,12,,540672,none,base,ortho,natural,0.015,0.05,1,250,1,1,1,ok,0,32.97024416466047,100.57670205761751,,raman/butterfly_u12_none_base_ortho-natural_lr0.015_s1.json
+raman,Butterfly,12,,540672,none,base,randn,gray,0.0015,0.05,1,250,1,1,1,ok,239,4.84586583623389,4.850104819001096,,raman/butterfly_u12_none_base_randn-gray_lr0.0015_s1.json
+raman,Butterfly,12,,540672,none,base,randn,gray,0.005,0.05,1,250,1,1,1,ok,228,4.843000878475645,4.852177549962543,,raman/butterfly_u12_none_base_randn-gray_lr0.005_s1.json
+raman,Butterfly,12,,540672,none,base,randn,natural,0.0015,0.05,1,250,1,1,1,ok,232,4.856758949857554,4.864617862361444,,raman/butterfly_u12_none_base_randn-natural_lr0.0015_s1.json
+raman,Butterfly,12,,540672,none,base,randn,natural,0.005,0.05,1,250,1,1,1,ok,246,4.845505691182618,4.951722024703682,,raman/butterfly_u12_none_base_randn-natural_lr0.005_s1.json
+raman,Butterfly,12,,540672,none,base,randn,natural,0.015,0.05,1,250,1,1,1,ok,34,9.468628312879567,105.30382849836305,,raman/butterfly_u12_none_base_randn-natural_lr0.015_s1.json
+raman,LCN,,6,540696,,,,gray,0.005,0.05,1,350,2,1,8,ok,340,1.508742,1.513522,,raman/lcn_raman_selftap_seed2_output.txt
+raman,LCN,,6,540696,,,,gray,0.005,0.05,1,350,3,1,8,ok,340,1.510075,1.512716,,raman/lcn_raman_selftap_seed3_output.txt
+raman,LCN,,6,540696,,,,gray,0.005,0.05,1,350,4,1,8,ok,340,1.503891,1.505919,,raman/lcn_raman_selftap_seed4_output.txt
+raman,LCN without self-tap,,6,540672,,,,gray,0.005,0.05,1,350,4,1,1,ok,349,1.569058,1.569058,,raman/lcn_raman_1thread_output.txt
+raman,LCN without self-tap,,6,540672,,,,gray,0.005,0.05,1,250,934791766227647176,1,8,ok,241,1.607302,1.609316,,raman/lcn_raman_250epochs_output.txt
+raman,LCN without self-tap,,6,540672,,,,gray,0.005,0.05,1,350,2,1,8,ok,349,1.568752,1.568752,,raman/lcn_raman_350epochs_seed2_output.txt
+raman,LCN without self-tap,,6,540672,,,,gray,0.005,0.05,1,350,3,1,8,ok,349,1.570194,1.570194,,raman/lcn_raman_350epochs_seed3_output.txt
+raman,LCN without self-tap,,6,540672,,,,gray,0.005,0.05,1,350,4,1,8,ok,349,1.569043,1.569043,,raman/lcn_raman_output.txt
+raman,LCN without self-tap,,6,540672,,,,gray,0.005,0.05,1,250,1,1,4,ok,237,1.607070,1.610226,,raman/lcn_survey_seed1_output.txt
+raman,LCN without self-tap,,6,540672,,,,gray,0.005,0.05,1,250,2,2,4,ok,234,1.597106,1.613215,,raman/lcn_survey_seed2_output.txt
+raman,LCN without self-tap,,6,540672,,,,gray,0.005,0.05,1,250,3,3,4,ok,243,1.594746,1.606528,,raman/lcn_survey_seed3_output.txt
+raman,LCN without self-tap,,6,540672,,,,gray,0.005,0.05,1,250,4,4,4,ok,243,1.596653,1.613885,,raman/lcn_survey_seed4_output.txt
+raman,LCN without self-tap,,6,540672,,,,gray,0.005,0.05,1,250,5,5,4,ok,239,1.604564,1.614543,,raman/lcn_survey_seed5_output.txt
+dct_reordered,Butterfly,1,,20480,none,,ortho,,0.005,0.05,not scaled,100,1,1,1,ok,95,0.9345384254625122,0.9345385012425963,yes,transforms/dct_reordered/butterfly_u1_ortho_lr0.005_s1.json
+dct_reordered,Butterfly,1,,20480,none,,ortho,,0.005,0.05,not scaled,100,2,2,1,ok,93,0.934503970090265,0.9345095511336895,yes,transforms/dct_reordered/butterfly_u1_ortho_lr0.005_s2.json
+dct_reordered,Butterfly,1,,20480,none,,ortho,,0.005,0.05,not scaled,100,3,3,1,ok,95,0.9350379071049664,0.9350449273753293,yes,transforms/dct_reordered/butterfly_u1_ortho_lr0.005_s3.json
+dct_reordered,Butterfly,20,,409600,skips,,ortho,,0.04,0.05,not scaled,100,1,1,1,ok,99,0.4798618277796205,0.4798618277796205,yes,transforms/dct_reordered/butterfly_skips_u20_ortho_lr0.04_s1.json
+dct_reordered,Butterfly,20,,409600,skips,,ortho,,0.04,0.05,not scaled,100,2,2,1,ok,99,0.3914181189822588,0.3914181189822588,yes,transforms/dct_reordered/butterfly_skips_u20_ortho_lr0.04_s2.json
+dct_reordered,Butterfly,20,,409600,skips,,ortho,,0.04,0.05,not scaled,100,3,3,1,ok,98,0.162922698391381,0.16296408370395743,yes,transforms/dct_reordered/butterfly_skips_u20_ortho_lr0.04_s3.json
+dct_reordered,LCN,,10,409640,,,,,0.01,0.05,1,100,1,1,8,ok,99,0.042067964406604264,0.042067964406604264,yes,transforms/lcn_scaled/dct_reordered_ep100_lr0.01_min0.05_s1.json
+dct_reordered,LCN,,10,409640,,,,,0.01,0.05,1,100,2,2,8,ok,99,0.0423486285992565,0.0423486285992565,yes,transforms/lcn_scaled/dct_reordered_ep100_lr0.01_min0.05_s2.json
+dct_reordered,LCN,,10,409640,,,,,0.01,0.05,1,100,3,3,8,ok,99,0.038790589246485443,0.038790589246485443,yes,transforms/lcn_scaled/dct_reordered_ep100_lr0.01_min0.05_s3.json
+dct_reordered,Butterfly,1,,20480,none,,ortho,,0.0015,0.05,not scaled,100,1,1,1,ok,99,0.9399991250597516,0.9399991250597516,,transforms/dct_reordered/butterfly_u1_ortho_lr0.0015_s1.json
+dct_reordered,Butterfly,1,,20480,none,,ortho,,0.015,0.05,not scaled,100,1,1,1,ok,97,0.9346051801923064,0.9346120718591049,,transforms/dct_reordered/butterfly_u1_ortho_lr0.015_s1.json
+dct_reordered,Butterfly,1,,20480,none,,randn,,0.0015,0.05,not scaled,100,1,1,1,ok,99,0.9369940996056536,0.9369940996056536,,transforms/dct_reordered/butterfly_u1_randn_lr0.0015_s1.json
+dct_reordered,Butterfly,1,,20480,none,,randn,,0.005,0.05,not scaled,100,1,1,1,ok,95,0.934546231916627,0.9345462475867783,,transforms/dct_reordered/butterfly_u1_randn_lr0.005_s1.json
+dct_reordered,Butterfly,1,,20480,none,,randn,,0.015,0.05,not scaled,100,1,1,1,ok,99,0.9347109099450998,0.9347109099450998,,transforms/dct_reordered/butterfly_u1_randn_lr0.015_s1.json
+dct_reordered,Butterfly,20,,409600,skips,,ortho,,0.0015,0.05,not scaled,100,1,1,1,ok,99,0.8314797492613487,0.8314797492613487,,transforms/dct_reordered/butterfly_skips_u20_ortho_lr0.0015_s1.json
+dct_reordered,Butterfly,20,,409600,skips,,ortho,,0.005,0.05,not scaled,100,1,1,1,ok,98,0.8172977976335333,0.817329516188353,,transforms/dct_reordered/butterfly_skips_u20_ortho_lr0.005_s1.json
+dct_reordered,Butterfly,20,,409600,skips,,ortho,,0.015,0.05,not scaled,100,1,1,1,ok,99,0.7654512399748009,0.7654512399748009,,transforms/dct_reordered/butterfly_skips_u20_ortho_lr0.015_s1.json
+dct_reordered,Butterfly,20,,409600,skips,,ortho,,0.02,0.05,not scaled,100,1,1,1,ok,98,0.7235617677783226,0.7235633970600119,,transforms/dct_reordered/butterfly_skips_u20_ortho_lr0.02_s1.json
+dct_reordered,Butterfly,20,,409600,skips,,ortho,,0.02,0.05,not scaled,100,2,2,1,ok,99,0.7483970240600463,0.7483970240600463,,transforms/dct_reordered/butterfly_skips_u20_ortho_lr0.02_s2.json
+dct_reordered,Butterfly,20,,409600,skips,,ortho,,0.02,0.05,not scaled,100,3,3,1,ok,99,0.7292284151295103,0.7292284151295103,,transforms/dct_reordered/butterfly_skips_u20_ortho_lr0.02_s3.json
+dct_reordered,Butterfly,20,,409600,skips,,ortho,,0.03,0.05,not scaled,100,1,1,1,ok,99,0.6776415698467725,0.6776415698467725,,transforms/dct_reordered/butterfly_skips_u20_ortho_lr0.03_s1.json
+dct_reordered,Butterfly,20,,409600,skips,,ortho,,0.03,0.05,not scaled,100,2,2,1,ok,99,0.6135756109003399,0.6135756109003399,,transforms/dct_reordered/butterfly_skips_u20_ortho_lr0.03_s2.json
+dct_reordered,Butterfly,20,,409600,skips,,ortho,,0.03,0.05,not scaled,100,3,3,1,ok,99,0.7283953294791555,0.7283953294791555,,transforms/dct_reordered/butterfly_skips_u20_ortho_lr0.03_s3.json
+dct_reordered,Butterfly,20,,409600,skips,,ortho,,0.05,0.05,not scaled,100,1,1,1,ok,99,0.007833654867326158,0.007833654867326158,,transforms/dct_reordered/butterfly_skips_u20_ortho_lr0.05_s1.json
+dct_reordered,Butterfly,20,,409600,skips,,ortho,,0.05,0.05,not scaled,100,2,2,1,ok,94,0.04752836574595103,0.047617854857274156,,transforms/dct_reordered/butterfly_skips_u20_ortho_lr0.05_s2.json
+dct_reordered,Butterfly,20,,409600,skips,,ortho,,0.05,0.05,not scaled,100,3,3,1,ok,0,0.9985379652529576,1184961331206.6978,,transforms/dct_reordered/butterfly_skips_u20_ortho_lr0.05_s3.json
+dct_reordered,Butterfly,20,,409600,skips,,ortho,,0.15,0.05,not scaled,100,1,1,1,diverged,1,,,,transforms/dct_reordered/butterfly_skips_u20_ortho_lr0.15_s1.json
+dct_reordered,Butterfly,20,,409600,skips,,randn,,0.0015,0.05,not scaled,100,1,1,1,ok,99,0.8514827449630403,0.8514827449630403,,transforms/dct_reordered/butterfly_skips_u20_randn_lr0.0015_s1.json
+dct_reordered,Butterfly,20,,409600,skips,,randn,,0.005,0.05,not scaled,100,1,1,1,ok,99,0.810732178397183,0.810732178397183,,transforms/dct_reordered/butterfly_skips_u20_randn_lr0.005_s1.json
+dct_reordered,Butterfly,20,,409600,skips,,randn,,0.015,0.05,not scaled,100,1,1,1,ok,99,0.759944297731154,0.759944297731154,,transforms/dct_reordered/butterfly_skips_u20_randn_lr0.015_s1.json
+dct_reordered,Butterfly,20,,409600,skips,,randn,,0.05,0.05,not scaled,100,1,1,1,ok,99,0.2920587499832594,0.2920587499832594,,transforms/dct_reordered/butterfly_skips_u20_randn_lr0.05_s1.json
+dct_reordered,Butterfly,20,,409600,skips,,randn,,0.15,0.05,not scaled,100,1,1,1,ok,99,155480510534.87546,155480510534.87546,,transforms/dct_reordered/butterfly_skips_u20_randn_lr0.15_s1.json
+dct_reordered,Butterfly,20,,409600,none,,ortho,,0.0015,0.05,not scaled,100,1,1,1,ok,99,0.8249036634892359,0.8249036634892359,,transforms/dct_reordered/butterfly_u20_ortho_lr0.0015_s1.json
+dct_reordered,Butterfly,20,,409600,none,,ortho,,0.005,0.05,not scaled,100,1,1,1,ok,99,0.7299020066180668,0.7299020066180668,,transforms/dct_reordered/butterfly_u20_ortho_lr0.005_s1.json
+dct_reordered,Butterfly,20,,409600,none,,ortho,,0.005,0.05,not scaled,100,2,2,1,ok,99,0.7303736774163466,0.7303736774163466,,transforms/dct_reordered/butterfly_u20_ortho_lr0.005_s2.json
+dct_reordered,Butterfly,20,,409600,none,,ortho,,0.005,0.05,not scaled,100,3,3,1,ok,99,0.7311265617213368,0.7311265617213368,,transforms/dct_reordered/butterfly_u20_ortho_lr0.005_s3.json
+dct_reordered,Butterfly,20,,409600,none,,ortho,,0.015,0.05,not scaled,100,1,1,1,ok,99,0.9981929107424274,0.9981929107424274,,transforms/dct_reordered/butterfly_u20_ortho_lr0.015_s1.json
+dct_reordered,Butterfly,20,,409600,none,,randn,,0.0005,0.05,not scaled,100,1,1,1,ok,99,0.9787140178957456,0.9787140178957456,,transforms/dct_reordered/butterfly_u20_randn_lr0.0005_s1.json
+dct_reordered,Butterfly,20,,409600,none,,randn,,0.0015,0.05,not scaled,100,1,1,1,ok,99,0.9529844378428676,0.9529844378428676,,transforms/dct_reordered/butterfly_u20_randn_lr0.0015_s1.json
+dct_reordered,Butterfly,20,,409600,none,,randn,,0.005,0.05,not scaled,100,1,1,1,ok,98,0.9986691941007257,0.9986696846661416,,transforms/dct_reordered/butterfly_u20_randn_lr0.005_s1.json
+dct_reordered,Butterfly,20,,409600,none,,randn,,0.015,0.05,not scaled,100,1,1,1,ok,0,0.9996467887935329,319.35238215072275,,transforms/dct_reordered/butterfly_u20_randn_lr0.015_s1.json
+dct_reordered,LCN,,10,409640,,,,,0.005,0.05,1,100,1,1,8,ok,99,0.059292354542957275,0.059292354542957275,,transforms/lcn_scaled/dct_reordered_ep100_lr0.005_min0.05_s1.json
+dct_reordered,LCN,,10,409640,,,,,0.015,0.05,1,100,1,1,8,ok,99,0.046080543427259694,0.046080543427259694,,transforms/lcn_scaled/dct_reordered_ep100_lr0.015_min0.05_s1.json
+dct_reordered,LCN,,10,409640,,,,,0.02,0.05,1,100,1,1,8,ok,99,0.051721352599271825,0.051721352599271825,,transforms/lcn_scaled/dct_reordered_ep100_lr0.02_min0.05_s1.json
+dct_reordered,LCN,,10,409640,,,,,0.03,0.05,1,100,1,1,8,ok,99,0.06492665211073025,0.06492665211073025,,transforms/lcn_scaled/dct_reordered_ep100_lr0.03_min0.05_s1.json
+dct_reordered,LCN,,10,409640,,,,,0.005,0.05,not scaled,100,1,1,8,ok,99,0.07941078342388012,0.07941078342388012,,transforms/lcn_selftap/dct_reordered_ep100_lr0.005_min0.05_s1.json
+dct_reordered,LCN,,10,409640,,,,,0.015,0.05,not scaled,100,1,1,8,ok,99,0.08290215882756449,0.08290215882756449,,transforms/lcn_selftap/dct_reordered_ep100_lr0.015_min0.05_s1.json
+dct_reordered,LCN,,10,409640,,,,,0.01,0.05,not scaled,100,1,1,8,ok,99,0.07308682519175745,0.07308682519175745,,transforms/lcn_selftap/dct_reordered_ep100_lr0.01_min0.05_s1.json
+dct_reordered,LCN,,10,409640,,,,,0.01,0.05,not scaled,100,2,2,8,ok,99,0.07509126632562566,0.07509126632562566,,transforms/lcn_selftap/dct_reordered_ep100_lr0.01_min0.05_s2.json
+dct_reordered,LCN,,10,409640,,,,,0.01,0.05,not scaled,100,3,3,8,ok,99,0.0725400615663997,0.0725400615663997,,transforms/lcn_selftap/dct_reordered_ep100_lr0.01_min0.05_s3.json
+dct_reordered,LCN,,10,409640,,,,,0.02,0.05,not scaled,100,1,1,8,ok,99,0.688044938845379,0.688044938845379,,transforms/lcn_selftap/dct_reordered_ep100_lr0.02_min0.05_s1.json
+dct_reordered,LCN,,10,409640,,,,,0.03,0.05,not scaled,100,1,1,8,ok,96,0.9702963509680695,0.9704514288575946,,transforms/lcn_selftap/dct_reordered_ep100_lr0.03_min0.05_s1.json
+dct_outputs_reordered,LCN,,10,409640,,,,,0.005,0.05,not scaled,100,1,1,8,ok,99,0.08780945064978482,0.08780945064978482,,transforms/lcn_selftap/dct_outputs_reordered_ep100_lr0.005_min0.05_s1.json
+dct_outputs_reordered,LCN,,10,409640,,,,,0.015,0.05,not scaled,100,1,1,8,ok,99,0.10044548949773209,0.10044548949773209,,transforms/lcn_selftap/dct_outputs_reordered_ep100_lr0.015_min0.05_s1.json
+dct_outputs_reordered,LCN,,10,409640,,,,,0.01,0.05,not scaled,100,1,1,8,ok,99,0.09053090664015367,0.09053090664015367,,transforms/lcn_selftap/dct_outputs_reordered_ep100_lr0.01_min0.05_s1.json
+dct_outputs_reordered,LCN,,10,409640,,,,,0.02,0.05,not scaled,100,1,1,8,ok,3,0.8384743407871071,0.8428104880667618,,transforms/lcn_selftap/dct_outputs_reordered_ep100_lr0.02_min0.05_s1.json
+dct_outputs_reordered,LCN,,10,409640,,,,,0.03,0.05,not scaled,100,1,1,8,ok,97,0.9765596369155003,0.9767282851904712,,transforms/lcn_selftap/dct_outputs_reordered_ep100_lr0.03_min0.05_s1.json
+dct,Butterfly,1,,20480,none,,ortho,,0.0015,0.05,not scaled,100,1,1,1,ok,99,0.9863267958021165,0.9863267958021165,,transforms/dct/butterfly_u1_ortho_lr0.0015_s1.json
+dct,Butterfly,1,,20480,none,,ortho,,0.005,0.05,not scaled,100,1,1,1,ok,99,0.9830707346149482,0.9830707346149482,,transforms/dct/butterfly_u1_ortho_lr0.005_s1.json
+dct,Butterfly,1,,20480,none,,ortho,,0.015,0.05,not scaled,100,1,1,1,ok,95,0.9807804279197274,0.9807839025981367,,transforms/dct/butterfly_u1_ortho_lr0.015_s1.json
+dct,Butterfly,1,,20480,none,,ortho,,0.05,0.05,not scaled,100,1,1,1,ok,97,0.9802151205629076,0.9802368034998838,,transforms/dct/butterfly_u1_ortho_lr0.05_s1.json
+dct,Butterfly,1,,20480,none,,ortho,,0.15,0.05,not scaled,100,1,1,1,ok,97,0.9820868902373106,0.9821790297079561,,transforms/dct/butterfly_u1_ortho_lr0.15_s1.json
+dct,Butterfly,1,,20480,none,,randn,,0.0015,0.05,not scaled,100,1,1,1,ok,99,0.9857855650816636,0.9857855650816636,,transforms/dct/butterfly_u1_randn_lr0.0015_s1.json
+dct,Butterfly,1,,20480,none,,randn,,0.005,0.05,not scaled,100,1,1,1,ok,98,0.9809594626307055,0.9809600674124727,,transforms/dct/butterfly_u1_randn_lr0.005_s1.json
+dct,Butterfly,1,,20480,none,,randn,,0.015,0.05,not scaled,100,1,1,1,ok,97,0.980131873894453,0.9801333584248895,,transforms/dct/butterfly_u1_randn_lr0.015_s1.json
+dct,Butterfly,1,,20480,none,,randn,,0.015,0.05,not scaled,100,2,2,1,ok,95,0.9810083161422204,0.9810228891981888,,transforms/dct/butterfly_u1_randn_lr0.015_s2.json
+dct,Butterfly,1,,20480,none,,randn,,0.015,0.05,not scaled,100,3,3,1,ok,95,0.9804898020928792,0.980503159395645,,transforms/dct/butterfly_u1_randn_lr0.015_s3.json
+dct,Butterfly,1,,20480,none,,randn,,0.05,0.05,not scaled,100,1,1,1,ok,98,0.9810056420538313,0.9810159981709379,,transforms/dct/butterfly_u1_randn_lr0.05_s1.json
+dct,Butterfly,20,,409600,none,,ortho,,0.0015,0.05,not scaled,100,1,1,1,ok,99,0.8235099550428272,0.8235099550428272,,transforms/dct/butterfly_u20_ortho_lr0.0015_s1.json
+dct,Butterfly,20,,409600,none,,ortho,,0.005,0.05,not scaled,100,1,1,1,ok,99,0.7657918812651409,0.7657918812651409,,transforms/dct/butterfly_u20_ortho_lr0.005_s1.json
+dct,Butterfly,20,,409600,none,,ortho,,0.005,0.05,not scaled,100,2,2,1,ok,99,0.7674751827695107,0.7674751827695107,,transforms/dct/butterfly_u20_ortho_lr0.005_s2.json
+dct,Butterfly,20,,409600,none,,ortho,,0.005,0.05,not scaled,100,3,3,1,ok,99,0.7606532921044603,0.7606532921044603,,transforms/dct/butterfly_u20_ortho_lr0.005_s3.json
+dct,Butterfly,20,,409600,none,,ortho,,0.015,0.05,not scaled,100,1,1,1,ok,99,0.998231977776153,0.998231977776153,,transforms/dct/butterfly_u20_ortho_lr0.015_s1.json
+dct,Butterfly,20,,409600,none,,randn,,0.0015,0.05,not scaled,100,1,1,1,ok,99,0.9576088744196349,0.9576088744196349,,transforms/dct/butterfly_u20_randn_lr0.0015_s1.json
+dct,Butterfly,20,,409600,none,,randn,,0.005,0.05,not scaled,100,1,1,1,ok,99,0.9956347571864638,0.9956347571864638,,transforms/dct/butterfly_u20_randn_lr0.005_s1.json
+dct,Butterfly,20,,409600,none,,randn,,0.015,0.05,not scaled,100,1,1,1,ok,99,0.9564688557581371,0.9564688557581371,,transforms/dct/butterfly_u20_randn_lr0.015_s1.json
+dct,Butterfly,20,,409600,none,,randn,,0.05,0.05,not scaled,100,1,1,1,ok,23,0.9890130787058679,2085829965582.042,,transforms/dct/butterfly_u20_randn_lr0.05_s1.json
+dct,LCN,,10,409640,,,,,0.0015,0.05,not scaled,100,1,1,8,ok,99,0.6503756900564069,0.6503756900564069,,transforms/lcn_selftap/dct_ep100_lr0.0015_min0.05_s1.json
+dct,LCN,,10,409640,,,,,0.005,0.05,not scaled,100,1,1,8,ok,99,0.6051533733932983,0.6051533733932983,,transforms/lcn_selftap/dct_ep100_lr0.005_min0.05_s1.json
+dct,LCN,,10,409640,,,,,0.015,0.05,not scaled,100,1,1,8,ok,99,0.3182485241104887,0.3182485241104887,,transforms/lcn_selftap/dct_ep100_lr0.015_min0.05_s1.json
+dct,LCN,,10,409640,,,,,0.015,0.05,not scaled,100,2,2,8,ok,99,0.317693337937085,0.317693337937085,,transforms/lcn_selftap/dct_ep100_lr0.015_min0.05_s2.json
+dct,LCN,,10,409640,,,,,0.015,0.05,not scaled,100,3,3,8,ok,99,0.32479566865227094,0.32479566865227094,,transforms/lcn_selftap/dct_ep100_lr0.015_min0.05_s3.json
+dct,LCN,,10,409640,,,,,0.01,0.05,not scaled,100,1,1,8,ok,99,0.35581732248963066,0.35581732248963066,,transforms/lcn_selftap/dct_ep100_lr0.01_min0.05_s1.json
+dct,LCN,,10,409640,,,,,0.02,0.05,not scaled,100,1,1,8,ok,0,0.9449394416491277,0.9579258800727414,,transforms/lcn_selftap/dct_ep100_lr0.02_min0.05_s1.json
+dct,LCN,,10,409640,,,,,0.03,0.05,not scaled,100,1,1,8,ok,97,0.9832292934265231,0.9834285482009716,,transforms/lcn_selftap/dct_ep100_lr0.03_min0.05_s1.json
+dct,LCN,,10,409640,,,,,0.05,0.05,not scaled,100,1,1,8,ok,97,0.9961046184786984,0.9962305847667493,,transforms/lcn_selftap/dct_ep100_lr0.05_min0.05_s1.json
+dct,LCN without self-tap,,8,327680,,,,,0.0015,0.05,not scaled,100,1,1,1,ok,99,0.7357171336665335,0.7357171336665335,,transforms/dct/lcn_u16_none_lr0.0015_s1.json
+dct,LCN without self-tap,,8,327680,,,,,0.005,0.05,not scaled,100,1,1,1,ok,99,0.6992774823995644,0.6992774823995644,,transforms/dct/lcn_u16_none_lr0.005_s1.json
+dct,LCN without self-tap,,8,327680,,,,,0.015,0.05,not scaled,100,1,1,1,ok,99,0.517258592785828,0.517258592785828,,transforms/dct/lcn_u16_none_lr0.015_s1.json
+dct,LCN without self-tap,,8,327680,,,,,0.015,0.05,not scaled,100,2,2,1,ok,99,0.5048371541450453,0.5048371541450453,,transforms/dct/lcn_u16_none_lr0.015_s2.json
+dct,LCN without self-tap,,8,327680,,,,,0.015,0.05,not scaled,100,3,3,1,ok,99,0.5078747734482795,0.5078747734482795,,transforms/dct/lcn_u16_none_lr0.015_s3.json
+dct,LCN without self-tap,,8,327680,,,,,0.05,0.05,not scaled,100,1,1,1,ok,98,0.9886429089257727,0.9887949455977059,,transforms/dct/lcn_u16_none_lr0.05_s1.json
+dct,LCN without self-tap,,10,409600,,,,,0.0015,0.05,not scaled,100,1,1,1,ok,99,0.6512002172512421,0.6512002172512421,,transforms/dct/lcn_u20_none_lr0.0015_s1.json
+dct,LCN without self-tap,,10,409600,,,,,0.005,0.05,not scaled,100,1,1,1,ok,99,0.6059040815793222,0.6059040815793222,,transforms/dct/lcn_u20_none_lr0.005_s1.json
+dct,LCN without self-tap,,10,409600,,,,,0.015,0.05,not scaled,100,1,1,1,ok,99,0.32768830001034926,0.32768830001034926,,transforms/dct/lcn_u20_none_lr0.015_s1.json
+dct,LCN without self-tap,,10,409600,,,,,0.015,0.05,not scaled,100,2,2,1,ok,99,0.33351385172377673,0.33351385172377673,,transforms/dct/lcn_u20_none_lr0.015_s2.json
+dct,LCN without self-tap,,10,409600,,,,,0.015,0.05,not scaled,100,3,3,1,ok,99,0.3179187447042934,0.3179187447042934,,transforms/dct/lcn_u20_none_lr0.015_s3.json
+dct,LCN without self-tap,,10,409600,,,,,0.05,0.05,not scaled,100,1,1,1,ok,99,0.9961628842082136,0.9961628842082136,,transforms/dct/lcn_u20_none_lr0.05_s1.json
+hadamard,Butterfly,1,,20480,none,,ortho,,0.0015,0.05,not scaled,100,1,1,1,ok,22,1.3375281498764283e-07,8.572210802459043e-05,yes,transforms/hadamard/butterfly_u1_ortho_lr0.0015_s1.json
+hadamard,Butterfly,1,,20480,none,,ortho,,0.0015,0.05,not scaled,100,2,2,1,ok,22,1.3401456579281724e-07,0.00010193761076917557,yes,transforms/hadamard/butterfly_u1_ortho_lr0.0015_s2.json
+hadamard,Butterfly,1,,20480,none,,ortho,,0.0015,0.05,not scaled,100,3,3,1,ok,22,1.3352569638921297e-07,9.652308802985956e-05,yes,transforms/hadamard/butterfly_u1_ortho_lr0.0015_s3.json
+hadamard,LCN,,10,409640,,,,,0.015,0.0005,0.25,100,1,1,8,ok,99,0.011401581074172317,0.011401581074172317,yes,transforms/lcn_scaled/hadamard_ep100_lr0.015_min0.0005_in0.25_s1.json
+hadamard,LCN,,10,409640,,,,,0.015,0.0005,0.25,100,2,2,8,ok,99,0.009490252815781395,0.009490252815781395,yes,transforms/lcn_scaled/hadamard_ep100_lr0.015_min0.0005_in0.25_s2.json
+hadamard,LCN,,10,409640,,,,,0.015,0.0005,0.25,100,3,3,8,ok,99,0.011462606989875264,0.011462606989875264,yes,transforms/lcn_scaled/hadamard_ep100_lr0.015_min0.0005_in0.25_s3.json
+hadamard,Butterfly,1,,20480,none,,ortho,,0.0005,0.05,not scaled,100,1,1,1,ok,37,1.375589996045398e-07,2.779428391750597e-05,,transforms/hadamard/butterfly_u1_ortho_lr0.0005_s1.json
+hadamard,Butterfly,1,,20480,none,,ortho,,0.005,0.05,not scaled,100,1,1,1,ok,11,1.3414243435294012e-07,0.0003252067762030188,,transforms/hadamard/butterfly_u1_ortho_lr0.005_s1.json
+hadamard,Butterfly,1,,20480,none,,ortho,,0.015,0.05,not scaled,100,1,1,1,ok,3,1.3712571289184075e-07,0.0008617629360980831,,transforms/hadamard/butterfly_u1_ortho_lr0.015_s1.json
+hadamard,Butterfly,1,,20480,none,,randn,,0.00015,0.05,not scaled,100,1,1,1,ok,99,0.052326922713752874,0.052326922713752874,,transforms/hadamard/butterfly_u1_randn_lr0.00015_s1.json
+hadamard,Butterfly,1,,20480,none,,randn,,0.0005,0.05,not scaled,100,1,1,1,ok,98,3.361704914011454e-05,3.3756034240577055e-05,,transforms/hadamard/butterfly_u1_randn_lr0.0005_s1.json
+hadamard,Butterfly,1,,20480,none,,randn,,0.0015,0.05,not scaled,100,1,1,1,ok,97,0.00010476927016349832,0.00011181035700653568,,transforms/hadamard/butterfly_u1_randn_lr0.0015_s1.json
+hadamard,Butterfly,1,,20480,none,,randn,,0.005,0.05,not scaled,100,1,1,1,ok,97,0.0002818461246992527,0.00032030701424989156,,transforms/hadamard/butterfly_u1_randn_lr0.005_s1.json
+hadamard,Butterfly,1,,20480,none,,randn,,0.015,0.05,not scaled,100,1,1,1,ok,97,0.0009057792588092875,0.0009367115560982215,,transforms/hadamard/butterfly_u1_randn_lr0.015_s1.json
+hadamard,Butterfly,20,,409600,none,,ortho,,0.0015,0.05,not scaled,100,1,1,1,ok,99,0.7403529458559183,0.7403529458559183,,transforms/hadamard/butterfly_u20_ortho_lr0.0015_s1.json
+hadamard,Butterfly,20,,409600,none,,ortho,,0.005,0.05,not scaled,100,1,1,1,ok,99,0.7273952624155905,0.7273952624155905,,transforms/hadamard/butterfly_u20_ortho_lr0.005_s1.json
+hadamard,Butterfly,20,,409600,none,,ortho,,0.005,0.05,not scaled,100,2,2,1,ok,99,0.7280053221760532,0.7280053221760532,,transforms/hadamard/butterfly_u20_ortho_lr0.005_s2.json
+hadamard,Butterfly,20,,409600,none,,ortho,,0.005,0.05,not scaled,100,3,3,1,ok,99,0.726922854143667,0.726922854143667,,transforms/hadamard/butterfly_u20_ortho_lr0.005_s3.json
+hadamard,Butterfly,20,,409600,none,,ortho,,0.015,0.05,not scaled,100,1,1,1,ok,99,0.9975707242405423,0.9975707242405423,,transforms/hadamard/butterfly_u20_ortho_lr0.015_s1.json
+hadamard,Butterfly,20,,409600,none,,randn,,0.0005,0.05,not scaled,100,1,1,1,ok,99,0.9628527014654907,0.9628527014654907,,transforms/hadamard/butterfly_u20_randn_lr0.0005_s1.json
+hadamard,Butterfly,20,,409600,none,,randn,,0.0015,0.05,not scaled,100,1,1,1,ok,99,0.9405875097960787,0.9405875097960787,,transforms/hadamard/butterfly_u20_randn_lr0.0015_s1.json
+hadamard,Butterfly,20,,409600,none,,randn,,0.005,0.05,not scaled,100,1,1,1,ok,99,0.9957734865580051,0.9957734865580051,,transforms/hadamard/butterfly_u20_randn_lr0.005_s1.json
+hadamard,Butterfly,20,,409600,none,,randn,,0.015,0.05,not scaled,100,1,1,1,ok,99,0.9670332068534137,0.9670332068534137,,transforms/hadamard/butterfly_u20_randn_lr0.015_s1.json
+hadamard,LCN,,10,409640,,,,,0.0015,0.05,1,100,1,1,8,ok,99,0.048214095411371054,0.048214095411371054,,transforms/lcn_scaled/hadamard_ep100_lr0.0015_min0.05_s1.json
+hadamard,LCN,,10,409640,,,,,0.005,0.05,1,100,1,1,8,ok,99,0.028469987589690996,0.028469987589690996,,transforms/lcn_scaled/hadamard_ep100_lr0.005_min0.05_s1.json
+hadamard,LCN,,10,409640,,,,,0.015,0.05,1,100,1,1,8,ok,99,0.01791398680002309,0.01791398680002309,,transforms/lcn_scaled/hadamard_ep100_lr0.015_min0.05_s1.json
+hadamard,LCN,,10,409640,,,,,0.015,0.05,1,100,2,2,8,ok,98,0.01976692418616234,0.020019411802007225,,transforms/lcn_scaled/hadamard_ep100_lr0.015_min0.05_s2.json
+hadamard,LCN,,10,409640,,,,,0.015,0.05,1,100,3,3,8,ok,98,0.022356455877653312,0.022461242920238322,,transforms/lcn_scaled/hadamard_ep100_lr0.015_min0.05_s3.json
+hadamard,LCN,,10,409640,,,,,0.05,0.05,1,100,1,1,8,ok,1,0.2141157707040934,1.0246283237669072,,transforms/lcn_scaled/hadamard_ep100_lr0.05_min0.05_s1.json
+hadamard,LCN,,10,409640,,,,,0.0015,0.05,not scaled,100,1,1,8,ok,99,0.0474230436782419,0.0474230436782419,,transforms/lcn_selftap/hadamard_ep100_lr0.0015_min0.05_s1.json
+hadamard,LCN,,10,409640,,,,,0.005,0.05,not scaled,100,1,1,8,ok,99,0.03155690195948648,0.03155690195948648,,transforms/lcn_selftap/hadamard_ep100_lr0.005_min0.05_s1.json
+hadamard,LCN,,10,409640,,,,,0.015,0.05,not scaled,100,1,1,8,ok,99,0.025937477263341398,0.025937477263341398,,transforms/lcn_selftap/hadamard_ep100_lr0.015_min0.05_s1.json
+hadamard,LCN,,10,409640,,,,,0.015,0.05,not scaled,100,2,2,8,ok,99,0.0286666972641405,0.0286666972641405,,transforms/lcn_selftap/hadamard_ep100_lr0.015_min0.05_s2.json
+hadamard,LCN,,10,409640,,,,,0.015,0.05,not scaled,100,3,3,8,ok,99,0.030176069457002894,0.030176069457002894,,transforms/lcn_selftap/hadamard_ep100_lr0.015_min0.05_s3.json
+hadamard,LCN,,10,409640,,,,,0.05,0.05,not scaled,100,1,1,8,ok,99,0.9457785918354767,0.9457785918354767,,transforms/lcn_selftap/hadamard_ep100_lr0.05_min0.05_s1.json
+hadamard,LCN,,10,409640,,,,,0.015,0.05,not scaled,200,1,1,8,ok,199,0.023284063972921123,0.023284063972921123,,transforms/lcn_selftap/hadamard_ep200_lr0.015_min0.05_s1.json
+hadamard,LCN,,10,409640,,,,,0.015,0.05,not scaled,200,2,2,8,ok,197,0.023996279137119218,0.024567681769230826,,transforms/lcn_selftap/hadamard_ep200_lr0.015_min0.05_s2.json
+hadamard,LCN,,10,409640,,,,,0.015,0.05,not scaled,200,3,3,8,ok,197,0.026822348907038433,0.026994729714722658,,transforms/lcn_selftap/hadamard_ep200_lr0.015_min0.05_s3.json
+hadamard,LCN,,10,409640,,,,,0.015,0.05,not scaled,300,1,1,8,ok,296,0.02205819915514116,0.022270467481802354,,transforms/lcn_selftap/hadamard_ep300_lr0.015_min0.05_s1.json
+hadamard,LCN,,10,409640,,,,,0.015,0.05,not scaled,300,2,2,8,ok,292,0.022168416641580396,0.022591077434919452,,transforms/lcn_selftap/hadamard_ep300_lr0.015_min0.05_s2.json
+hadamard,LCN,,10,409640,,,,,0.015,0.05,not scaled,300,3,3,8,ok,297,0.023338871126445806,0.0235844844070132,,transforms/lcn_selftap/hadamard_ep300_lr0.015_min0.05_s3.json
+hadamard,LCN without self-tap,,8,327680,,,,,0.0015,0.05,not scaled,100,1,1,1,ok,99,0.1700006420608773,0.1700006420608773,,transforms/hadamard/lcn_u16_none_lr0.0015_s1.json
+hadamard,LCN without self-tap,,8,327680,,,,,0.005,0.05,not scaled,100,1,1,1,ok,99,0.1538532132149511,0.1538532132149511,,transforms/hadamard/lcn_u16_none_lr0.005_s1.json
+hadamard,LCN without self-tap,,8,327680,,,,,0.005,0.05,not scaled,100,2,2,1,ok,99,0.1533677418643485,0.1533677418643485,,transforms/hadamard/lcn_u16_none_lr0.005_s2.json
+hadamard,LCN without self-tap,,8,327680,,,,,0.005,0.05,not scaled,100,3,3,1,ok,99,0.15295787039575545,0.15295787039575545,,transforms/hadamard/lcn_u16_none_lr0.005_s3.json
+hadamard,LCN without self-tap,,8,327680,,,,,0.015,0.05,not scaled,100,1,1,1,ok,99,0.16308716459804537,0.16308716459804537,,transforms/hadamard/lcn_u16_none_lr0.015_s1.json
+hadamard,LCN without self-tap,,10,409600,,,,,0.0015,0.05,not scaled,100,1,1,1,ok,99,0.07625397164979236,0.07625397164979236,,transforms/hadamard/lcn_u20_none_lr0.0015_s1.json
+hadamard,LCN without self-tap,,10,409600,,,,,0.005,0.05,not scaled,100,1,1,1,ok,99,0.05864825485021261,0.05864825485021261,,transforms/hadamard/lcn_u20_none_lr0.005_s1.json
+hadamard,LCN without self-tap,,10,409600,,,,,0.005,0.05,not scaled,100,2,2,1,ok,99,0.05826048327715315,0.05826048327715315,,transforms/hadamard/lcn_u20_none_lr0.005_s2.json
+hadamard,LCN without self-tap,,10,409600,,,,,0.005,0.05,not scaled,100,3,3,1,ok,99,0.05806177616503236,0.05806177616503236,,transforms/hadamard/lcn_u20_none_lr0.005_s3.json
+hadamard,LCN without self-tap,,10,409600,,,,,0.015,0.05,not scaled,100,1,1,1,ok,99,0.0668432188496312,0.0668432188496312,,transforms/hadamard/lcn_u20_none_lr0.015_s1.json
+hadamard,LCN without self-tap,,10,409600,,,,,0.00125,0,not scaled,1000,1,1,8,ok,998,0.03605887778678768,0.03605887778678768,,transforms/hadamard_tuning/lcn_cpp_ep1000_lr0.00125_min0_s1.json
+hadamard,LCN without self-tap,,10,409600,,,,,0.0025,0,not scaled,1000,1,1,8,ok,997,0.03513890673396963,0.035138907834250194,,transforms/hadamard_tuning/lcn_cpp_ep1000_lr0.0025_min0_s1.json
+hadamard,LCN without self-tap,,10,409600,,,,,0.005,0,not scaled,1000,1,1,8,ok,998,0.03671989987196228,0.03671989987196228,,transforms/hadamard_tuning/lcn_cpp_ep1000_lr0.005_min0_s1.json
+hadamard,LCN without self-tap,,10,409600,,,,,0.0025,0,not scaled,300,1,1,8,ok,298,0.04386527410149121,0.04386527410149121,,transforms/hadamard_tuning/lcn_cpp_ep300_lr0.0025_min0_s1.json
+hadamard,LCN without self-tap,,10,409600,,,,,0.005,0,not scaled,300,1,1,8,ok,298,0.04358773734528722,0.04358773734528722,,transforms/hadamard_tuning/lcn_cpp_ep300_lr0.005_min0_s1.json
+hadamard,LCN without self-tap,,10,409600,,,,,0.01,0,not scaled,300,1,1,8,ok,298,0.04601118928312818,0.04601118928312818,,transforms/hadamard_tuning/lcn_cpp_ep300_lr0.01_min0_s1.json
+hadamard,LCN without self-tap,,10,409600,,,,,0.005,0.05,not scaled,300,1,1,8,ok,297,0.04667365031719983,0.046748869963639236,,transforms/hadamard_tuning/lcn_ep300_lr0.005_min0.05_s1.json

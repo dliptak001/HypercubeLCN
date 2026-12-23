@@ -2,9 +2,9 @@
 # Copyright 2026 David Charles Liptak
 """One training run of the Butterfly network, in PyTorch.
 
-The LCN is trained by its own package (lcn_package.py). Loss,
-optimizer, learning-rate curve, data order and best-epoch rule here
-follow lcn_raman (BaselineExtractor.cpp, Training.cpp):
+The LCN is trained by this repository's C++ library. Loss, optimizer,
+learning-rate curve, data order and best-epoch rule here follow
+lcn_raman (BaselineExtractor.cpp, Training.cpp):
   - loss: half the sum of squared errors over the batch;
   - Adam, beta1 0.9, beta2 0.999, eps 1e-8;
   - learning rate on a cosine curve from lr to 5 % of lr, set per epoch;
