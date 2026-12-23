@@ -14,10 +14,15 @@
 
 name: Build wheels
 
+# A push to main that changes only the paths ignored below starts no build:
+# nothing in the wheels, the C++ programs or the source package comes from them.
+# Tag pushes are not subject to path filters, so a release always builds.
+
 on:
   push:
     branches: [main]
     tags: ["v*"]
+    paths-ignore: ["prior_work/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:
