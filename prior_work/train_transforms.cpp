@@ -13,11 +13,17 @@
 // order. MIN_FRAC is the learning rate's floor, as a fraction of LR. The
 // comparison's runs are EPOCHS 100 and MIN_FRAC 0.05.
 //
+// The LCN needs inputs in [-1, 1]. The data files hold normal random
+// numbers, which are not, so all inputs and targets are divided by one
+// number, the largest input value. The transform is linear, so it stays
+// the same transform. Every RMSE is multiplied by that number again before
+// it is printed or saved: 1.0 is still the score of predicting all zeros.
+//
 // Every step is this repository's own Core and Training. The threads are
 // used the way lcn_raman uses them (BaselineExtractor.cpp): each has a
 // Core that borrows the main weights, and they share out the merge and
 // the Adam step. Each run writes a .txt log and a .json file under
-// results/transforms/lcn_selftap/. A run whose .json exists is not
+// results/transforms/lcn_scaled/. A run whose .json exists is not
 // repeated. STOP_AFTER ends a run early, for timing, and writes nothing.
 
 #include "Core.h"
@@ -25,6 +31,7 @@
 #include "Training.h"
 #include "worker_pool.h"
 
+#include <algorithm>
 #include <bit>
 #include <chrono>
 #include <cmath>
@@ -96,6 +103,23 @@ Split ReadSplit(std::ifstream& in, size_t count)
     return s;
 }
 
+// Largest input value, by size, over both splits.
+float LargestInput(const Split& a, const Split& b)
+{
+    float m = 0.0f;
+    for (const Split* s : {&a, &b})
+        for (const float v : s->x)
+            m = std::max(m, std::fabs(v));
+    return m;
+}
+
+void Divide(Split& s, float by)
+{
+    for (std::vector<float>* part : {&s.x, &s.y})
+        for (float& v : *part)
+            v /= by;
+}
+
 struct Worker
 {
     std::unique_ptr<Core> core; // borrows the main Core's weights
@@ -103,7 +127,9 @@ struct Worker
     double sse = 0.0;
 };
 
-double Rmse(lcn_ex::WorkerPool& pool, std::vector<Worker>& workers, const Split& s)
+// In the data's own units: scale is what the data was divided by.
+double Rmse(lcn_ex::WorkerPool& pool, std::vector<Worker>& workers, const Split& s,
+            double scale)
 {
     pool.Run([&](size_t wi) {
         Worker& wk = workers[wi];
@@ -124,7 +150,7 @@ double Rmse(lcn_ex::WorkerPool& pool, std::vector<Worker>& workers, const Split&
     double sse = 0.0;
     for (const Worker& wk : workers)
         sse += wk.sse;
-    return std::sqrt(sse / static_cast<double>(s.count * kN));
+    return scale * std::sqrt(sse / static_cast<double>(s.count * kN));
 }
 
 int Main(int argc, char** argv)
@@ -148,7 +174,7 @@ int Main(int argc, char** argv)
         throw std::runtime_error("EPOCHS must be at least 1");
 
     const fs::path here = fs::absolute(argv[0]).parent_path().parent_path();
-    const fs::path dir = here / "results" / "transforms" / "lcn_selftap";
+    const fs::path dir = here / "results" / "transforms" / "lcn_scaled";
     char name[128];
     std::snprintf(name, sizeof name, "%s_ep%d_lr%g_min%g_s%llu", task.c_str(), epochs,
                   lr, min_frac, static_cast<unsigned long long>(seed));
@@ -167,8 +193,11 @@ int Main(int argc, char** argv)
     std::ifstream in(data, std::ios::binary);
     if (!in)
         throw std::runtime_error("run train_transforms_data.py first: no " + data.string());
-    const Split fit = ReadSplit(in, kFit);
-    const Split val = ReadSplit(in, kVal);
+    Split fit = ReadSplit(in, kFit);
+    Split val = ReadSplit(in, kVal);
+    const float scale = LargestInput(fit, val);
+    Divide(fit, scale);
+    Divide(val, scale);
 
     auto core = Core::Create(CoreConfig{
         .dim = kDim, .seed = seed, .z_max = kLayers, .gather_span = kSpan});
@@ -193,6 +222,8 @@ int Main(int argc, char** argv)
         core->Dim(), core->ZMax(), core->GatherSpan(), weights,
         static_cast<unsigned long long>(seed), kBatch, nw, pool.Pinned());
     Say("task=%s epochs=%d lr=%g lr_min_frac=%g", task.c_str(), epochs, lr, min_frac);
+    Say("inputs and targets divided by %.6f; largest input now %.6f",
+        static_cast<double>(scale), static_cast<double>(LargestInput(fit, val)));
 
     std::vector<size_t> order(kFit);
     std::iota(order.begin(), order.end(), size_t{0});
@@ -227,7 +258,7 @@ int Main(int argc, char** argv)
             train.BeginStep();
             pool.Run([&](size_t wi) { train.StepPart(grads, wi, nw); });
         }
-        const double score = Rmse(pool, workers, val);
+        const double score = Rmse(pool, workers, val, scale);
         if (!Finite(score))
         {
             Say("epoch=%d diverged", epoch);
@@ -255,7 +286,7 @@ int Main(int argc, char** argv)
     if (ok)
     {
         train.RestoreBest();
-        fit_rmse = Rmse(pool, workers, fit);
+        fit_rmse = Rmse(pool, workers, fit, scale);
         Say("done in %.1fs  best_epoch=%d  train_rmse=%.6f  val_rmse=%.6f",
             seconds, best_epoch, fit_rmse, best);
     }
@@ -268,6 +299,7 @@ int Main(int argc, char** argv)
             << ",\n \"z_max\": " << kLayers << ",\n \"gather_span\": " << kSpan
             << ",\n \"weights\": " << weights << ",\n \"epochs\": " << epochs
             << ",\n \"lr\": " << lr << ",\n \"lr_min_frac\": " << min_frac
+            << ",\n \"divided_by\": " << scale
             << ",\n \"seed\": " << seed << ",\n \"batch\": " << kBatch
             << ",\n \"threads\": " << nw << ",\n \"seconds\": " << seconds
             << ",\n \"trained_by\": \"train_transforms.cpp, this repository's Core and Training\""

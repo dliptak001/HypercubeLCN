@@ -192,7 +192,10 @@ The input is a vector of normal random numbers and the target is its
 transform. Both transforms are scaled so the target is the same size
 as the input, which makes 1.0 the RMSE of predicting all zeros. There
 are 10,000 training vectors and 2,000 validation vectors, from one
-fixed data seed. Every run trains for 100 epochs. Batch, optimizer,
+fixed data seed. The LCN needs its inputs in [−1, 1], so its trainer
+divides all inputs and targets by one number, the largest input value
+(6.322683), and multiplies the RMSE by it again. The Butterfly network
+is linear on this task, so its scores are the same either way. Every run trains for 100 epochs. Batch, optimizer,
 learning-rate curve and scoring are as in Task 1.
 
 ### The LCN for this task
@@ -571,6 +574,72 @@ The results are written up in two documents:
   The entry above gives the wide gap as the reason for not trying finer
   rates; with skips that reason no longer held. Nothing else that might
   steady the training at 0.05 was tried.
+- **2026-12-23, only a learning rate that trains reliably is
+  compared, and 0.04 is added.** This is for the reordered discrete
+  cosine transform. A setting that blows up with one seed in three says
+  more about an unfinished search for the learning rate than about the
+  network. The setting compared is now the one with the best three-seed
+  average among the learning rates that train reliably, meaning that all
+  three seeds end below an RMSE of 1.0, the score of predicting all
+  zeros. The rule is the same for both networks; the LCN's setting, 0.01,
+  meets it. The 20 matrices with skips are run at 0.04 as well, with all
+  three seeds, because 0.03 trains reliably and 0.05 does not.
+
+  This was decided with every score above known, and it favors the LCN:
+  it sets aside the 0.05 runs, two of which score better than the LCN.
+  The final report therefore says in its text what happened at 0.05. It
+  was decided before any score at 0.04 was known.
+- **2026-12-23, the Walsh-Hadamard LCN is tried with more epochs.** Its
+  best epoch at 100 was the last one, so it was run at 200 and 300 with
+  nothing else changed:
+
+  | Epochs | Seeds 1, 2, 3 | Average |
+  |--------|---------------|---------|
+  | 100 | 0.025937, 0.028667, 0.030176 | 0.028260 |
+  | 200 | 0.023284, 0.023996, 0.026822 | 0.024701 |
+  | 300 | 0.022058, 0.022168, 0.023339 | 0.022522 |
+
+  The comparison stays at 100 epochs, where both networks train equally
+  long. The result is the same at 300: one Butterfly matrix is exact.
+- **2026-12-23, the LCN's transform scores are redone with its inputs in
+  [−1, 1].** The LCN requires that range, and it is the caller's job to
+  scale to it. The transform runs had not done so: their inputs are
+  normal random numbers, from −6.3 to 5.7, and about 32 % of them lie
+  outside it. That was a mistake in the test setup, found after every
+  score above was known. Raman was scaled from the start.
+
+  All inputs and targets are now divided by 6.322683, the largest input
+  value, and every RMSE is given at full size, so 1.0 is still the score
+  of predicting all zeros. Nothing else changed. The learning rate was
+  searched again with seed 1:
+
+  | Learning rate | Walsh-Hadamard | Cosine, reordered |
+  |---------------|----------------|-------------------|
+  | 0.0015 | 0.048214 | not run |
+  | 0.005 | 0.028470 | 0.059292 |
+  | 0.01 | not run | 0.042068 |
+  | 0.015 | 0.017914 | 0.046081 |
+  | 0.02 | not run | 0.051721 |
+  | 0.03 | not run | 0.064927 |
+  | 0.05 | 0.214116 | not run |
+
+  The best rates are the ones found before. The LCN's scores are now:
+
+  | Task | Seeds 1, 2, 3 | Average | Average, not scaled |
+  |------|---------------|---------|---------------------|
+  | Walsh-Hadamard, 0.015 | 0.017914, 0.019767, 0.022356 | 0.020012 | 0.028260 |
+  | Cosine, reordered, 0.01 | 0.042068, 0.042349, 0.038791 | 0.041069 | 0.073573 |
+
+  These replace the LCN's transform scores in every entry above, which
+  were all made without scaling, the runs at 200 and 300 epochs
+  included. The scaled runs are in `results/transforms/lcn_scaled/`.
+
+  The Butterfly network was not run again. Its transform networks have
+  no tanh, so dividing the data by one number should change nothing.
+  That was checked with seed 1 on the reordered cosine transform: one
+  matrix (6 epochs) and 20 matrices with skips (2,400 examples,
+  4 epochs) gave the same scores with and without the division, to
+  within one part in a million.
 
 ---
 

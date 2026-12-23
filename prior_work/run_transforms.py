@@ -31,8 +31,8 @@ validation RMSE at a run's best epoch.
 On dct_reordered the LCN's runs are made by train_transforms.cpp, not
 here. That task has one more network, butterfly_skips: the product of 20
 Butterfly matrices with a skip connection around each. It has the same
-409,600 weights. Besides the search above it is run at two rates in
-between, 0.02 and 0.03, with all three seeds.
+409,600 weights. Besides the search above it is run at three rates
+in between, 0.02, 0.03 and 0.04, with all three seeds.
 """
 
 import argparse
@@ -73,7 +73,7 @@ TASKS = ('hadamard', 'dct', 'dct_reordered')
 # Runs added by hand, outside the learning-rate search.
 ADDED = [{'task': 'dct_reordered', 'net': 'butterfly_skips', 'units': 20,
           'option': 'ortho', 'lr': lr, 'seed': seed}
-         for seed in SEEDS for lr in (0.02, 0.03)]
+         for seed in SEEDS for lr in (0.02, 0.03, 0.04)]
 
 
 def build(net, units, option, seed):
