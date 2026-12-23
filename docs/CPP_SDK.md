@@ -4,19 +4,20 @@ HypercubeLCN is a **locally connected network on a Boolean hypercube**:
 a deep feedforward network in which each vertex is wired only to its
 neighbors on the cube and to itself, and every weight is trained.
 
-> **REQUIRED: every input value must be in the range [−1, 1].**
+> **REQUIRED: YOU MUST SCALE EVERY INPUT VALUE TO [−1, 1].**
 >
-> Scaling is the caller's responsibility, for inputs and outputs alike.
-> The library does not scale, clip or check anything. Inputs outside the
-> range raise no error; the network just learns less well.
+> **This is the caller's responsibility. The library does not do it for
+> you.** It does not scale, clip or check anything. Inputs outside the
+> range raise no error and no warning. The network can then learn poorly,
+> with nothing to tell you why.
 >
 > - **Before training,** scale the inputs into [−1, 1], and scale the
 >   targets to match.
+> - **Before every forward pass on new data,** scale it the same way as
+>   the training data. It must also land in [−1, 1].
 > - **After a forward pass,** convert the output back to your own units.
-> - **New data** must be scaled the same way as the training data, and
->   must also land in [−1, 1].
 >
-> How to do it: [Input data layout](#input-data-layout).
+> How to do it: [Scaling your inputs](#scaling-your-inputs-required).
 
 Each layer has a **lookback**: a vertex reads its neighbors' values not
 only from the layer just before it, but from the last few layers. How
@@ -43,6 +44,7 @@ Worked programs: **[examples/README.md](../examples/README.md)**.
 - [Quick start](#quick-start)
 - [API reference](#api-reference)
 - [Input data layout](#input-data-layout)
+  - [**Scaling your inputs (required)**](#scaling-your-inputs-required)
 - [Error handling](#error-handling)
 - [Model persistence](#model-persistence)
 - [Dependencies](#dependencies)
@@ -183,7 +185,8 @@ int main() {
 
 Three rules the program follows, which nothing enforces:
 
-- Give the network inputs in [−1, 1] only.
+- **Scale every input to [−1, 1] yourself before `Forward`.** Nothing
+  does it for you.
 - Call `ZeroGrad` at the start of every batch.
 - Call `SetEpoch` at the start of every epoch.
 
@@ -206,6 +209,7 @@ train.RestoreBest();
 ### Using the trained network
 
 ```cpp
+// x MUST already be in [-1, 1], scaled by you as the training data was
 core->Forward(std::span<const float>{x});
 const std::vector<float>& prediction = core->Output();
 ```
@@ -254,7 +258,7 @@ struct TrainingConfig {
 | `Core::Create(cfg)` | Builds a network and returns a `unique_ptr<Core>`. Throws on a bad config. |
 | `Core::CreateBorrowing(owner)` | Builds a network of the same shape that reads `owner`'s weights instead of holding its own. `owner` must outlive it. See [Data-parallel training](#data-parallel-training). |
 | `Forward(span)` | Runs one pass on an input field. **Every value must be in [−1, 1]**; this is not checked. Throws if the length is not N. |
-| `Forward(ptr)` | The same, from a pointer to N floats. The length is not checked. |
+| `Forward(ptr)` | The same, from a pointer to N floats. **Every value must be in [−1, 1]**. Neither the values nor the length is checked. |
 | `Output()` | The result of the last `Forward`: N floats, valid until the next one. Zeros before the first. |
 | `Weights()` | All weights, as one vector of `(N × dim + 1) × gather_span × z_max` floats: the neighbor weights, then the self-tap numbers. `Core.h` documents the order. |
 | `LoadWeights(span)`, `LoadWeights(ptr, count)` | Replaces all weights. Throws unless the count is exact. |
@@ -332,14 +336,16 @@ job. You choose which vertex holds which piece, and that choice decides
 which values are neighbors. `examples/common/` has optional helpers for
 it.
 
-**Input range: [−1, 1], REQUIRED.** Every input value must be in this
-range, and putting it there is the caller's job. The library does not
-scale, clip or check the values, so an input outside the range raises no
-error. The reason for the range is the tanh that every depth but the
-last applies: large values push it into its flat part, where the network
-learns poorly.
+### Scaling your inputs (required)
 
-**Scaling is the caller's job on the way out too.** Scale the targets to
+**Every input value must be in [−1, 1], and putting it there is your
+job.** The library does not scale, clip or check the values, so an input
+outside the range raises no error. This holds for every sample you train
+on, every validation sample, and every new sample you run. The reason
+for the range is the tanh that every depth but the last applies: large
+values push it into its flat part, where the network learns poorly.
+
+**Scaling is your job on the way out too.** Scale the targets to
 match the inputs before training, and convert the output back to your
 own units after `Forward`. The simplest way is one number for the whole
 data set, its largest input value by size:
@@ -361,6 +367,8 @@ If you cannot be sure it will, scale each sample by its own values. The
 Raman example does that: it maps each spectrum to [−1, 1] by the
 spectrum's own minimum and maximum, scales the target with the same two
 numbers, and uses them to convert the output back to counts.
+
+### Outputs and targets
 
 **Output.** N numbers, in the same order: number `v` comes from
 vertex `v`, in the units you scaled the targets to.
@@ -456,8 +464,9 @@ The library throws `std::invalid_argument` for:
   a `Core` that borrows its weights.
 - A `Backward` after the weights have changed with no `Forward` since.
 
-**Input values outside [−1, 1] are not caught.** The library never looks
-at the values. See [Input data layout](#input-data-layout).
+**Input values outside [−1, 1] are NOT caught.** The library never looks
+at the values. Scaling them is the caller's responsibility: see
+[Scaling your inputs](#scaling-your-inputs-required).
 
 A config too large for memory throws `std::bad_alloc` (or
 `std::length_error`) from allocation.

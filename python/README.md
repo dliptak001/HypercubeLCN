@@ -107,7 +107,7 @@ well-known family of trainable structured matrices is built on it:
 
 Anyone who knows that work will see the LCN as a relative of it, and
 it is one. This section says what the two share, where they part, and
-what this repository has not yet shown.
+how they compare when run side by side.
 
 **What they share.** Both work on N = 2<sup>dim</sup> positions. Both connect
 positions whose numbers differ in one bit. Both give every position
@@ -144,11 +144,23 @@ once per matrix, after all dim stages. The LCN applies one after every
 stage, mixes every bit at every stage, and lets each stage read the
 ones before it.
 
-**What is not shown here.** This repository has no comparison against
-a Butterfly or Monarch network of the same weight count. The results
-below show what the LCN does. They do not show that it does better
-than those methods. A comparison at matched weight count is the
-experiment that would settle it.
+**How they compare.** We ran the LCN against Butterfly networks on
+three tasks, using the Butterfly authors' own code for the matrix
+multiplication:
+
+- **Raman baselines**: a tie, at about the same weight count.
+- **Discrete cosine transform**: a clear win for the LCN, at about the
+  same weight count. Its average error was 0.041, against 0.345. The
+  values were reordered to suit the hypercube wiring.
+- **Walsh-Hadamard transform**: a clear win for the Butterfly. A single
+  matrix learned the exact answer. The LCN's error was about 1 %, with
+  20 times as many weights.
+
+The method, the charts and the training times are in the report,
+[LCN vs Butterfly](https://github.com/dliptak001/HypercubeLCN/blob/main/docs/LCN%20vs%20Butterfly%20Final%20Report.docx).
+
+**What is not shown.** We have not run the LCN against Kaleidoscope or
+Monarch matrices.
 
 ---
 
@@ -373,6 +385,7 @@ The data is made up to show the API. Its scores are not results.
 |-----|----------------|
 | **[docs/Python_SDK.md](https://github.com/dliptak001/HypercubeLCN/blob/main/docs/Python_SDK.md)** | The Python reference: every method, array shapes, saving and loading |
 | [docs/CPP_SDK.md](https://github.com/dliptak001/HypercubeLCN/blob/main/docs/CPP_SDK.md) | The C++ library |
+| [LCN vs Butterfly report](https://github.com/dliptak001/HypercubeLCN/blob/main/docs/LCN%20vs%20Butterfly%20Final%20Report.docx) | The LCN and Butterfly networks run side by side on three tasks (Word document) |
 | [Project README](https://github.com/dliptak001/HypercubeLCN#readme) | How the network works, and the Raman results in full |
 | [examples/README.md](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/README.md) | The C++ example programs and their datasets |
 

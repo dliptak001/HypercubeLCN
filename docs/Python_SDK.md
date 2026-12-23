@@ -4,19 +4,20 @@ HypercubeLCN is a **locally connected network on a Boolean hypercube**:
 a deep feedforward network in which each vertex is wired only to its
 neighbors on the cube and to itself, and every weight is trained.
 
-> **REQUIRED: every input value must be in the range [−1, 1].**
+> **REQUIRED: YOU MUST SCALE EVERY INPUT VALUE TO [−1, 1].**
 >
-> Scaling is the caller's responsibility, for inputs and outputs alike.
-> The library does not scale, clip or check anything. Inputs outside the
-> range raise no error; the network just learns less well.
+> **This is the caller's responsibility. The package does not do it for
+> you.** It does not scale, clip or check anything. Inputs outside the
+> range raise no error and no warning. The network can then learn poorly,
+> with nothing to tell you why.
 >
 > - **Before training,** scale the inputs into [−1, 1], and scale the
 >   targets to match.
+> - **Before every forward pass on new data,** scale it the same way as
+>   the training data. It must also land in [−1, 1].
 > - **After a forward pass,** convert the output back to your own units.
-> - **New data** must be scaled the same way as the training data, and
->   must also land in [−1, 1].
 >
-> How to do it: [Input data layout](#input-data-layout).
+> How to do it: [Scaling your inputs](#scaling-your-inputs-required).
 
 Each layer has a **lookback**: a vertex reads its neighbors' values not
 only from the layer just before it, but from the last few layers. How
@@ -38,6 +39,7 @@ Package overview: **[python/README.md](../python/README.md)**.
 - [Quick start](#quick-start)
 - [API reference](#api-reference)
 - [Input data layout](#input-data-layout)
+  - [**Scaling your inputs (required)**](#scaling-your-inputs-required)
 - [Error handling](#error-handling)
 - [Model persistence](#model-persistence)
 - [Dependencies](#dependencies)
@@ -168,13 +170,14 @@ net = hl.LCN(dim=dim, gather_span=3,
              lr=1e-2, lr_min_frac=0.05, restore_best=True)
 net.fit(fields, targets, epochs=40, batch_size=16, verbose=True)
 
-prediction = net.forward(fields[0])   # (N,) float32
+prediction = net.forward(fields[0])   # (N,) float32; new inputs MUST be in [-1, 1] too
 ```
 
 ### Writing the loop yourself
 
 `fit` runs the loop below. Write it yourself when you want your own
-metric, a validation set, or early stopping:
+metric, a validation set, or early stopping. `fields` here, and any
+validation inputs you add, must already be scaled to [−1, 1] by you:
 
 ```python
 for epoch in range(epochs):
@@ -312,14 +315,16 @@ Getting your data (an image, a spectrum) into those N numbers is your
 job. You choose which vertex holds which piece, and that choice decides
 which values are neighbors.
 
-**Input range: [−1, 1], REQUIRED.** Every input value must be in this
-range, and putting it there is the caller's job. The library does not
-scale, clip or check the values, so an input outside the range raises no
-error. The reason for the range is the tanh that every depth but the
-last applies: large values push it into its flat part, where the network
-learns poorly.
+### Scaling your inputs (required)
 
-**Scaling is the caller's job on the way out too.** Scale the targets to
+**Every input value must be in [−1, 1], and putting it there is your
+job.** The package does not scale, clip or check the values, so an input
+outside the range raises no error. This holds for every sample you train
+on, every validation sample, and every new sample you run. The reason
+for the range is the tanh that every depth but the last applies: large
+values push it into its flat part, where the network learns poorly.
+
+**Scaling is your job on the way out too.** Scale the targets to
 match the inputs before training, and convert the output back to your
 own units after `forward`. The simplest way is one number for the whole
 data set, its largest input value by size:
@@ -335,6 +340,8 @@ If you cannot be sure it will, scale each sample by its own values. The
 Raman example does that: it maps each spectrum to [−1, 1] by the
 spectrum's own minimum and maximum, scales the target with the same two
 numbers, and uses them to convert the output back to counts.
+
+### Outputs and targets
 
 **Output.** N numbers, in the same order: number `v` comes from
 vertex `v`, in the units you scaled the targets to.
@@ -418,8 +425,9 @@ Bad input raises `ValueError`:
 - An empty sample set, or `epochs` / `batch_size` below 1.
 - A `backward` out of order; see [Call order](#call-order).
 
-**Input values outside [−1, 1] are not caught.** The package never looks
-at the values. See [Input data layout](#input-data-layout).
+**Input values outside [−1, 1] are NOT caught.** The package never looks
+at the values. Scaling them is the caller's responsibility: see
+[Scaling your inputs](#scaling-your-inputs-required).
 
 Other exception types:
 
