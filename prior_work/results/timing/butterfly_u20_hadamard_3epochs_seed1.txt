@@ -1,0 +1,4 @@
+epoch 0 score 0.999638 t 20.0
+epoch 1 score 0.999632 t 38.9
+epoch 2 score 0.999631 t 58.1
+{"job": {"task": "hadamard", "net": "butterfly", "units": 20, "option": "ortho", "lr": 0.005, "seed": 1}, "seconds": 58.09177860012278, "best": 0.9996311650210117}

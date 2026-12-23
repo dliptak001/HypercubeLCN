@@ -297,8 +297,8 @@ and are to be brought up to date with the next release.
 4. A run that produces a value that is not a number is recorded as
    diverged and cannot be chosen.
 5. Speed is not part of the question, and no run time counts for or
-   against either network. One timing is recorded, in the change log
-   under 2026-12-22.
+   against either network. Timings are recorded in the change log,
+   under 2026-12-22 and 2026-12-23.
 
 ---
 
@@ -691,6 +691,32 @@ The results are written up in two documents:
   also why the Butterfly network was not tuned further here. The LCN's
   scores on Raman and the cosine transform keep the 5 % floor. The runs
   are the files with `_in0.25` in `results/transforms/lcn_scaled/`.
+- **2026-12-23, training times.** The final report now has a chart of
+  training times, so six networks were timed, one at a time on the same
+  laptop (Intel Core i9-13900HX), with the settings of their reported
+  scores. No verdict in this file depends on them.
+
+  | Task | Network | Threads | Timed | Full training |
+  |------|---------|---------|-------|---------------|
+  | Raman, 250 epochs | LCN, dim 11, z_max 6 | 8 | all 250 epochs | 1 min 49 s |
+  | | Butterfly, 12 matrices, bias and skips | 1 | 3 epochs, 79.9 s | 1 h 51 min |
+  | Cosine, reordered, 100 epochs | LCN, dim 10, z_max 10 | 8 | all 100 epochs | 38.7 s |
+  | | Butterfly, 20 matrices with skips | 1 | 3 epochs, 60.8 s | 33 min 45 s |
+  | Walsh-Hadamard, 100 epochs | LCN, dim 10, z_max 10 | 8 | all 100 epochs | 35.1 s |
+  | | Butterfly, 20 matrices | 1 | 3 epochs, 58.1 s | 32 min 16 s |
+
+  The LCN was 61, 52 and 55 times faster. The Butterfly network's full
+  times are the time per epoch multiplied by the number of epochs. On
+  Raman that agrees with the 1 h 50 min measured for full runs on
+  2026-12-22. All times include scoring the validation set after every
+  epoch and leave out loading the data. Every thread was pinned to a
+  fast core. One thread is the faster setting for the Butterfly network
+  on Raman; eight were not tried on the transforms. On Walsh-Hadamard
+  the reported Butterfly network is the single matrix. It was not
+  timed; the 20 matrices, at the LCN's weight count, were timed in its
+  place, at 0.005. The three LCN runs gave the same scores as before to
+  every printed digit, and so did the Butterfly network's first epochs.
+  The printouts are in `results/timing/`.
 
 ---
 

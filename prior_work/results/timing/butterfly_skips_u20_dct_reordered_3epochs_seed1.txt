@@ -1,0 +1,4 @@
+epoch 0 score 0.997237 t 20.9
+epoch 1 score 0.981628 t 41.0
+epoch 2 score 0.956158 t 60.8
+{"job": {"task": "dct_reordered", "net": "butterfly_skips", "units": 20, "option": "ortho", "lr": 0.04, "seed": 1}, "seconds": 60.751680199988186, "best": 0.9561577543753172}

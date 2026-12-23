@@ -1,0 +1,4 @@
+epoch 0 score 49.783227 t 27.9
+epoch 1 score 39.184560 t 54.1
+epoch 2 score 36.807837 t 79.9
+{"job": {"task": "raman", "net": "butterfly", "units": 12, "extras": "bias-res", "variant": "base", "init": "ortho", "order": "natural", "lr": 0.005, "seed": 1}, "seconds": 79.93737699999474, "best": 36.80783709652891}
