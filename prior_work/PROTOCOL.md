@@ -228,6 +228,12 @@ why that size is run too. It is tried with both of the authors'
 starting-weight schemes, random normal and random orthogonal, and the
 better is kept.
 
+On the reordered discrete cosine transform the 20 matrices are also run
+with skips. With h a matrix's input and B the matrix, each step is then
+`(h + B h) / √2` in place of `B h`, around all 20 matrices. It has the
+same 409,600 weights and is still a linear network. There is no bias:
+the transform has no constant part for one to learn.
+
 ### Learning rate and seeds
 
 Nothing was tuned for this task before, so here both networks get the
@@ -240,7 +246,9 @@ more seeds) and 5 for the LCN. 42 in all.
 
 The reordered discrete cosine transform differs in one way. The
 Butterfly network gets the search above, but the LCN is run with seed 1
-at 0.005, 0.01, 0.015, 0.02 and 0.03, a finer set of rates.
+at 0.005, 0.01, 0.015, 0.02 and 0.03, a finer set of rates. The
+20 matrices with skips get the Butterfly search and then two more rates,
+0.02 and 0.03, with all three seeds.
 
 The transforms are run first, then Raman.
 
@@ -521,6 +529,48 @@ The results are written up in two documents:
   given the finer rates because the gap was already this wide. The
   runs were made outside this directory with the task named `dct`; in
   the copies kept in `results/` only that name was changed.
+- **2026-12-23, the 20 Butterfly matrices are also run with skips on
+  the reordered discrete cosine transform.** On the Raman task the
+  Butterfly network had been given skips and here it had not, although
+  bias and skips had helped it there. This was added after every score
+  above was known.
+
+  The skip is divided by √2 because the plain form, `h + B h`, made the
+  untrained network's output 650 to 1,000 times too large. In a short
+  trial (2,400 examples, 8 epochs) the plain form stayed at an RMSE of
+  12 or more, the divided form reached 0.95 and no skips gave 1.00.
+
+  The search with seed 1:
+
+  | Learning rate | Orthogonal start | Random normal start |
+  |---------------|------------------|---------------------|
+  | 0.0015 | 0.831480 | 0.851483 |
+  | 0.005 | 0.817298 | 0.810732 |
+  | 0.015 | 0.765451 | 0.759944 |
+  | 0.05 | 0.007834 | 0.292059 |
+  | 0.15 | diverged | blew up |
+
+  The best setting is the orthogonal start at 0.05. With seed 3 that
+  setting blew up before the tenth epoch and did not recover. Two rates
+  between 0.015 and 0.05 were then run with all three seeds, to see
+  whether a lower rate trains reliably and still scores well:
+
+  | Learning rate | Seeds 1, 2, 3 | Average |
+  |---------------|---------------|---------|
+  | 0.02 | 0.723562, 0.748397, 0.729228 | 0.733729 |
+  | 0.03 | 0.677642, 0.613576, 0.728395 | 0.673204 |
+  | 0.05 | 0.007834, 0.047528, 0.998538 | 0.351300 |
+  | LCN, for comparison | 0.073087, 0.075091, 0.072540 | 0.073573 |
+
+  The lower rates train reliably but score far worse, so 0.05 stays the
+  setting compared. Its 0.998538 is the score after the first epoch,
+  before the run blew up. At 0.05 the Butterfly network scores better
+  than the LCN with two seeds and fails with the third. By the rule in
+  this file that is **no clear difference**. It replaces the LCN's win
+  over the 20 matrices without skips as the result for this transform.
+  The entry above gives the wide gap as the reason for not trying finer
+  rates; with skips that reason no longer held. Nothing else that might
+  steady the training at 0.05 was tried.
 
 ---
 
@@ -542,6 +592,8 @@ The results are written up in two documents:
 | lookback | How many of the most recent fields an LCN layer reads. |
 | `z_max` | The number of layers in an LCN. It does not set the input size; dim does. On the transforms the LCN is run at dim 10, z_max 10, with lookback 4. |
 | self-tap | The numbers with which an LCN layer reads each vertex's own value: one trained number per layer and field read, shared by all vertices. |
+| skips | Adding a matrix's input to its output, also called residual connections. On the transforms the sum is divided by √2. |
+| diverged, blew up | A diverged run produced a value that is not a number. A run that blew up kept finite values, but its error became enormous. |
 | extras | What is added to the 12-matrix Butterfly network on the Raman task: a bias, residual connections, layer normalization. |
 | version | One way of building and feeding the Butterfly network on the Raman task: a set of extras, a starting-weight scheme and an input order. |
 | pair | A Butterfly matrix times a transposed-order one, used as one unit. |

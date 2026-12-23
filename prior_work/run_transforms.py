@@ -28,8 +28,11 @@ The Butterfly network is run with both of the authors' starting-weight
 schemes, and step 3 uses the better of the two. Choices go by the
 validation RMSE at a run's best epoch.
 
-On dct_reordered only the Butterfly network is run here. The LCN's runs
-on it are made by train_transforms.cpp.
+On dct_reordered the LCN's runs are made by train_transforms.cpp, not
+here. That task has one more network, butterfly_skips: the product of 20
+Butterfly matrices with a skip connection around each. It has the same
+409,600 weights. Besides the search above it is run at two rates in
+between, 0.02 and 0.03, with all three seeds.
 """
 
 import argparse
@@ -60,12 +63,17 @@ UNIT = 2 * (1 << DIM) * DIM
 # network -> {size in Butterfly matrices: build arguments}
 SHAPES = {
     'butterfly': {1: {'blocks': 1}, 20: {'blocks': 20}},
+    'butterfly_skips': {20: {'blocks': 20, 'skips': True}},
     'lcn': {20: {'span': 4, 'z_max': 10}, 16: {'span': 4, 'z_max': 8}},
 }
 # Choices made by validation score, per network: the Butterfly network's
 # starting-weight scheme.
-OPTIONS = {'butterfly': ('randn', 'ortho')}
+OPTIONS = {'butterfly': ('randn', 'ortho'), 'butterfly_skips': ('randn', 'ortho')}
 TASKS = ('hadamard', 'dct', 'dct_reordered')
+# Runs added by hand, outside the learning-rate search.
+ADDED = [{'task': 'dct_reordered', 'net': 'butterfly_skips', 'units': 20,
+          'option': 'ortho', 'lr': lr, 'seed': seed}
+         for seed in SEEDS for lr in (0.02, 0.03)]
 
 
 def build(net, units, option, seed):
@@ -73,8 +81,9 @@ def build(net, units, option, seed):
     import networks
     shape = SHAPES[net][units]
     gen = torch.Generator().manual_seed(seed)
-    if net == 'butterfly':
-        return networks.ButterflyLinear(DIM, shape['blocks'], option, gen)
+    if net in ('butterfly', 'butterfly_skips'):
+        return networks.ButterflyLinear(DIM, shape['blocks'], option, gen,
+                                        skips=shape.get('skips', False))
     raise ValueError(net)            # the LCN is not built here: see run_job
 
 
@@ -147,6 +156,8 @@ def all_cells():
         for net, by_units in SHAPES.items():
             if net == 'lcn' and task == 'dct_reordered':
                 continue                    # see train_transforms.cpp
+            if net == 'butterfly_skips' and task != 'dct_reordered':
+                continue
             for units in by_units:
                 yield task, net, units
 
@@ -156,6 +167,8 @@ def pending_jobs(nets=None, seed1_only=False):
     for cell in all_cells():
         if nets is None or cell[1] in nets:
             jobs += cell_plan(*cell)[0]
+    jobs += [j for j in ADDED
+             if (nets is None or j['net'] in nets) and load_result(j) is None]
     if seed1_only:
         jobs = [j for j in jobs if j['seed'] == SEEDS[0]]
     return jobs
@@ -214,7 +227,7 @@ def run_job(job):
 
 
 def describe(job):
-    return (f"{job['task']:8s} {job['net']:10s} u{job['units']:<2d} "
+    return (f"{job['task']:8s} {job['net']:15s} u{job['units']:<2d} "
             f"{job['option']:5s} lr={job['lr']:<7g} seed={job['seed']}")
 
 

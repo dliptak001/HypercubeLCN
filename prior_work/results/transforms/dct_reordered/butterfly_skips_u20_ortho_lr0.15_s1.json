@@ -1,0 +1,26 @@
+{
+ "task": "dct_reordered",
+ "net": "butterfly_skips",
+ "units": 20,
+ "option": "ortho",
+ "lr": 0.15,
+ "seed": 1,
+ "epochs": 100,
+ "batch": 24,
+ "versions": {
+  "torch": "2.14.1+cpu",
+  "numpy": "2.2.6"
+ },
+ "weights": 409600,
+ "trained_by": "torch 2.14.1+cpu; Butterfly multiply: the authors' compiled extension, commit 7217b5d93bc78e1229fed3761bcc70d943f604b7",
+ "budget_weights": 409600,
+ "status": "diverged",
+ "epochs_run": 2,
+ "val_curve": [
+  0.9962809906838493,
+  0.994790191841326
+ ],
+ "best_epoch": 1,
+ "best_score": null,
+ "last_score": null
+}

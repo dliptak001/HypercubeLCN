@@ -114,6 +114,24 @@ def main():
     err = (net(x) - want).abs().max().item()
     check("the Butterfly network = the copied routine", err < 1e-12, f"max error {err:.1e}")
 
+    #    With skips: each block's matrix written out by the copied routine,
+    #    M = (I + B) / sqrt(2), and their product. Gradients by autograd
+    #    through that product.
+    net = networks.ButterflyLinear(6, 4, 'randn', gen, skips=True).double()
+    tw = net.twiddle.detach().clone().requires_grad_(True)
+    eye = torch.eye(64, dtype=torch.float64)
+    want = x
+    for k in range(4):
+        b = butterfly_multiply_torch(tw[:, k:k + 1], eye.unsqueeze(1), k % 2 == 0).squeeze(1)
+        want = want @ ((eye + b) / math.sqrt(2))
+    got = net(x)
+    (got ** 2).sum().backward()
+    (want ** 2).sum().backward()
+    err = max((got - want).abs().max().item() / want.abs().max().item(),
+              (net.twiddle.grad - tw.grad).abs().max().item() / tw.grad.abs().max().item())
+    check("the Butterfly network with skips = its matrices multiplied out", err < 1e-12,
+          f"largest relative difference, outputs and gradients {err:.1e}")
+
     torch.set_default_dtype(torch.float32)
 
     # 5. The LCN is the published package, at the version the protocol names.
@@ -158,7 +176,8 @@ def main():
           abs(got - want) <= 1e-4 * max(1.0, abs(want)), f"{got:.6f} against {want:.6f}")
 
     # 7. Weight counts match PROTOCOL.md.
-    want_weights = {('butterfly', 1): 20480, ('butterfly', 20): 409600}
+    want_weights = {('butterfly', 1): 20480, ('butterfly', 20): 409600,
+                    ('butterfly_skips', 20): 409600}
     bad = []
     for (net_name, units), want in want_weights.items():
         option = run_transforms.OPTIONS.get(net_name, ('none',))[0]

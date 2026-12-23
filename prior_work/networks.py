@@ -6,7 +6,8 @@ Each maps a batch of fields, shape (batch, N), to a batch of fields.
 N = 2^dim.
 
   ButterflyLinear  a product of Butterfly blocks, no tanh, no bias
-                   (the transform task, and one matrix on Raman)
+                   (the transform task, and one matrix on Raman);
+                   on the transform task also with skips
   ButterflyNet     Butterfly matrices with an activation between them
                    (the weight-matched network on Raman)
 
@@ -20,6 +21,7 @@ trained by lcn_package.py.
 
 import glob
 import importlib.util
+import math
 import os
 
 import torch
@@ -64,17 +66,31 @@ class ButterflyLinear(nn.Module):
     blocks = 1 is one Butterfly matrix. With more, the blocks alternate
     between rising and falling bit order, which is how the authors'
     routine builds a Kaleidoscope-style product.
-    Weights: blocks * 2 * N * dim.
+    Weights: blocks * 2 * N * dim, with or without skips.
+
+    With skips=True each block B maps h to (h + B h) / sqrt(2). The
+    division keeps h the same size from block to block. Without it, 20
+    blocks make the untrained network's output 650 to 1,000 times too
+    large, because there is no tanh here to hold it.
     """
 
-    def __init__(self, dim, blocks, init, generator):
+    def __init__(self, dim, blocks, init, generator, skips=False):
         super().__init__()
         n = 1 << dim
         shape = (1, blocks, dim, n // 2, 2, 2)
         self.twiddle = nn.Parameter(butterfly_init(shape, init, generator))
+        self.skips = skips
 
     def forward(self, x):
-        return butterfly_multiply(self.twiddle, x)
+        if not self.skips:
+            return butterfly_multiply(self.twiddle, x)
+        h = x
+        for k in range(self.twiddle.shape[1]):
+            # Rising order for blocks 0, 2, ..., falling for the rest, as
+            # in the authors' product.
+            u = butterfly_multiply(self.twiddle[:, k:k + 1], h, k % 2 == 0)
+            h = (h + u) * math.sqrt(0.5)
+        return h
 
 
 class ButterflyNet(nn.Module):
