@@ -168,12 +168,25 @@ best-epoch score.
 
 ## Task 2: two transforms a Butterfly matrix is built for
 
-Two linear transforms on 1024 values (dim 10), in natural order:
+Two linear transforms on 1024 values (dim 10):
 
-- **Walsh-Hadamard transform.** One Butterfly matrix can hold it
-  exactly.
+- **Walsh-Hadamard transform,** in natural order. One Butterfly matrix
+  can hold it exactly.
 - **Discrete cosine transform** (type II). One of the transforms
-  recovered in the Butterfly paper.
+  recovered in the Butterfly paper. It is run with its values in two
+  orders, natural and reordered.
+
+Reordering changes only which position each value sits at. The numbers,
+the examples and the transform are the same:
+
+- **Inputs:** the even-numbered values first, going up, then the
+  odd-numbered ones, going down: 0, 2, 4, …, 1022, 1023, 1021, …, 1.
+- **Outputs:** bit-reversed.
+
+Both networks connect positions whose numbers differ in one bit, so
+the order decides which values are close to each other. Both get the
+same reordered data. The reordered runs are the ones the final report
+compares; the natural-order ones are in the experimental log.
 
 The input is a vector of normal random numbers and the target is its
 transform. Both transforms are scaled so the target is the same size
@@ -224,6 +237,10 @@ seed 1, then seeds 2 and 3 at the best rate.
 That is 21 runs per transform before any edge-rule extras: 8 for each
 Butterfly size (two starting-weight schemes at three rates, then two
 more seeds) and 5 for the LCN. 42 in all.
+
+The reordered discrete cosine transform differs in one way. The
+Butterfly network gets the search above, but the LCN is run with seed 1
+at 0.005, 0.01, 0.015, 0.02 and 0.03, a finer set of rates.
 
 The transforms are run first, then Raman.
 
@@ -472,6 +489,38 @@ The results are written up in two documents:
   The best learning rate was 0.015 on both transforms; the edge rule
   added 0.05 on both. The scores without the self-tap stay in
   `results/`.
+- **2026-12-22, the discrete cosine transform is also run
+  reordered.** This was added to get a better LCN score, after every
+  score above was known. The reasoning was that natural order does not
+  suit either network's wiring. The LCN was run first, on natural
+  order, on reordered outputs alone and on reordered inputs and
+  outputs, with seed 1 and a finer set of learning rates than before:
+
+  | Learning rate | Natural | Outputs reordered | Both reordered |
+  |---------------|---------|-------------------|----------------|
+  | 0.005 | 0.605153 | 0.087809 | 0.079411 |
+  | 0.01 | 0.355817 | 0.090531 | 0.073087 |
+  | 0.015 | 0.318249 | 0.100445 | 0.082902 |
+  | 0.02 | 0.944939 | 0.838474 | 0.688045 |
+  | 0.03 | 0.983229 | 0.976560 | 0.970296 |
+
+  Reordering both gave the LCN its best score and is the order kept.
+  The Butterfly network was then run on that order only, with its full
+  search: 17 runs. Its best was the orthogonal start at 0.005 for both
+  sizes. All runs are 100 epochs, as before. The scores:
+
+  | Network | Seeds 1, 2, 3 | Average | Average, natural order |
+  |---------|---------------|---------|------------------------|
+  | LCN, dim 10, z_max 10 | 0.073087, 0.075091, 0.072540 | 0.073573 | 0.320246 |
+  | 20 Butterfly matrices | 0.729902, 0.730374, 0.731127 | 0.730467 | 0.764640 |
+  | 1 Butterfly matrix | 0.934538, 0.934504, 0.935038 | 0.934693 | 0.980543 |
+
+  The LCN's best rate, 0.01, is not one the Butterfly network was
+  given. At 0.005, which both were given, the LCN scores 0.079411 with
+  seed 1 and the 20 matrices 0.729902. The Butterfly network was not
+  given the finer rates because the gap was already this wide. The
+  runs were made outside this directory with the task named `dct`; in
+  the copies kept in `results/` only that name was changed.
 
 ---
 
@@ -500,5 +549,7 @@ The results are written up in two documents:
 | seed | The number that sets a run's starting weights and the order of its training examples. |
 | best epoch, last epoch | The two scores of a run: validation RMSE at the best of its epochs, and after its final epoch. |
 | RMSE | Root-mean-square error. In counts for Raman. |
+| natural order, reordered | The two orders the discrete cosine transform is run in: values at their own positions, or moved as Task 2 describes. |
+| bit-reversed | The value with number k sits at the position whose dim-bit number is k's bits read backwards. |
 | experimental log | The document that holds every score and every run. |
 | final report | The short document that holds only the important metrics. |

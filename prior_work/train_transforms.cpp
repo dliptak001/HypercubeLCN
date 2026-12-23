@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 David Charles Liptak
 //
-// Train the LCN on one of the two transforms, one run at a time.
+// Train the LCN on one of the transforms, one run at a time.
 //
 //   python train_transforms_data.py       write the data files, once
 //   powershell -File train_transforms_build.ps1
 //   build\train_transforms.exe TASK EPOCHS LR MIN_FRAC [SEED] [STOP_AFTER]
 //
-// TASK is hadamard or dct. The network is the one of PROTOCOL.md, Task 2:
-// dim 10, z_max 10, lookback 4, batch 24, the same data and the same
-// example order. MIN_FRAC is the learning rate's floor, as a fraction of
-// LR. The comparison's runs are EPOCHS 100 and MIN_FRAC 0.05.
+// TASK is hadamard, dct, dct_reordered or dct_outputs_reordered (see
+// transforms.py). The network is the one of PROTOCOL.md, Task 2: dim 10,
+// z_max 10, lookback 4, batch 24, the same data and the same example
+// order. MIN_FRAC is the learning rate's floor, as a fraction of LR. The
+// comparison's runs are EPOCHS 100 and MIN_FRAC 0.05.
 //
 // Every step is this repository's own Core and Training. The threads are
 // used the way lcn_raman uses them (BaselineExtractor.cpp): each has a
@@ -130,12 +131,14 @@ int Main(int argc, char** argv)
 {
     if (argc < 5)
     {
-        std::fprintf(stderr, "usage: train_transforms hadamard|dct EPOCHS LR MIN_FRAC [SEED] [STOP_AFTER]\n");
+        std::fprintf(stderr, "usage: train_transforms TASK EPOCHS LR MIN_FRAC [SEED] [STOP_AFTER]\n");
         return 2;
     }
     const std::string task = argv[1];
-    if (task != "hadamard" && task != "dct")
-        throw std::runtime_error("TASK must be hadamard or dct");
+    if (task != "hadamard" && task != "dct" && task != "dct_reordered"
+        && task != "dct_outputs_reordered")
+        throw std::runtime_error(
+            "TASK must be hadamard, dct, dct_reordered or dct_outputs_reordered");
     const int epochs = std::atoi(argv[2]);
     const double lr = std::atof(argv[3]);
     const double min_frac = std::atof(argv[4]);

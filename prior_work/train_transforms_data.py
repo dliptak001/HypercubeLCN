@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 David Charles Liptak
-"""Write the two transforms' data for train_transforms.cpp.
+"""Write the transforms' data for train_transforms.cpp.
 
 The arrays are transforms.make_data(task), the ones the comparison
 trains on, as raw float32: training inputs, training targets,

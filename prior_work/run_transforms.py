@@ -27,6 +27,9 @@ For each network:
 The Butterfly network is run with both of the authors' starting-weight
 schemes, and step 3 uses the better of the two. Choices go by the
 validation RMSE at a run's best epoch.
+
+On dct_reordered only the Butterfly network is run here. The LCN's runs
+on it are made by train_transforms.cpp.
 """
 
 import argparse
@@ -62,7 +65,7 @@ SHAPES = {
 # Choices made by validation score, per network: the Butterfly network's
 # starting-weight scheme.
 OPTIONS = {'butterfly': ('randn', 'ortho')}
-TASKS = ('hadamard', 'dct')
+TASKS = ('hadamard', 'dct', 'dct_reordered')
 
 
 def build(net, units, option, seed):
@@ -142,6 +145,8 @@ def cell_plan(task, net, units):
 def all_cells():
     for task in TASKS:
         for net, by_units in SHAPES.items():
+            if net == 'lcn' and task == 'dct_reordered':
+                continue                    # see train_transforms.cpp
             for units in by_units:
                 yield task, net, units
 
