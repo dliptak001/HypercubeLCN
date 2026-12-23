@@ -316,8 +316,8 @@ The results are written up in two documents:
 - The **experimental log** has one table per task with every score,
   and a list of every run. Where this file says a score is listed or
   reported, it means there.
-- The **final report** gives only the metrics that matter most, and
-  points to the log for the rest.
+- The **final report** gives only the metrics that matter most. The
+  rest is left to this file and the log.
 
 ---
 
@@ -593,8 +593,8 @@ The results are written up in two documents:
 
   This was decided with every score above known, and it favors the LCN:
   it sets aside the 0.05 runs, two of which score better than the LCN.
-  The final report therefore says in its text what happened at 0.05. It
-  was decided before any score at 0.04 was known.
+  What happened at 0.05 is recorded in this file and not in the final
+  report. The rule was decided before any score at 0.04 was known.
 - **2026-12-23, the Walsh-Hadamard LCN is tried with more epochs.** Its
   best epoch at 100 was the last one, so it was run at 200 and 300 with
   nothing else changed:
@@ -717,6 +717,11 @@ The results are written up in two documents:
   place, at 0.005. The three LCN runs gave the same scores as before to
   every printed digit, and so did the Butterfly network's first epochs.
   The printouts are in `results/timing/`.
+- **2026-12-23, the final report calls Raman a tie.** By the rule in
+  this file the LCN beats the 12 matrices with bias and skips: its worst
+  seed is 1.537623 and their best is 1.548938. The averages, 1.533670
+  and 1.557002, are only 1.5 % apart, so the final report does not claim
+  a win.
 
 ---
 
