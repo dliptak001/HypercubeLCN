@@ -64,7 +64,9 @@ jobs:
   # compiler, then runs the tests through CTest: the smoke test of Core and
   # Training, and the test of the examples' grid-placement helper. Each
   # test is stopped and fails if it runs longer than 2 minutes; the whole
-  # job, build included, is stopped at 20.
+  # job, build included, is stopped at 20. Apple-silicon macOS 15 is left to
+  # the wheels job, which compiles and tests Core and Training there: GitHub
+  # is often short of those machines, and one missing fails the whole build.
   cpp_tests:
     name: C++ programs on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -78,8 +80,6 @@ jobs:
           - os: ubuntu-24.04-arm
             arch: none
           - os: windows-latest
-            arch: none
-          - os: macos-15
             arch: none
           - os: macos-26
             arch: none
@@ -137,6 +137,21 @@ jobs:
       id-token: write
       contents: write
     steps:
+      - uses: actions/checkout@v6
+
+      # The release page shows this version's section of ChangeLog.md. This
+      # step comes before the upload to PyPI, which cannot be undone, so a
+      # tag with no section stops the job with nothing published.
+      - name: Take the release notes from ChangeLog.md
+        run: |
+          awk -v head="## $GITHUB_REF_NAME " '
+            index($0, "## ") == 1 { on = (index($0, head) == 1); next }
+            on' ChangeLog.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::ChangeLog.md has no section for $GITHUB_REF_NAME"
+            exit 1
+          fi
+
       - uses: actions/download-artifact@v8
         with:
           path: dist
@@ -151,4 +166,5 @@ jobs:
         with:
           name: HypercubeLCN ${{ github.ref_name }}
           files: dist/*
+          body_path: ${{ runner.temp }}/notes.md
           generate_release_notes: true

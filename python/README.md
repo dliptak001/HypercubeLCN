@@ -54,7 +54,7 @@ HypercubeWTF, and HypercubeCascade all put a *frozen random*
 hypercube stage in front of a small trained readout, and the point of
 those experiments is how far fixed dynamics can carry a thin
 classifier. This project asks instead: can the hypercube do better
-when every weight in it is trained?
+when its own weights are trained?
 
 ---
 
@@ -177,7 +177,7 @@ training spectra and 2,000 validation spectra, scored as RMSE in raw
 counts.
 
 The LCN, with a dim-11 cube matched to the 2048-bin spectrum and
-every weight trained, scores **1.45 training / 1.50 validation**.
+trained weights, scores **1.45 training / 1.50 validation**.
 
 The extract recovers not only the baseline but the spectrum's random
 noise along with it, so subtracting it from a spectrum leaves pristine
@@ -398,7 +398,7 @@ The data is made up to show the API. Its scores are not results.
 - **[HypercubeESN](https://github.com/dliptak001/HypercubeESN)**: echo-state / reservoir computing on streams.
 - **[HypercubeEtalon](https://github.com/dliptak001/HypercubeEtalon)**: frozen etalon transit + thin readout.
 - **[HypercubeHopfield](https://github.com/dliptak001/HypercubeHopfield)**: Hopfield-style dynamics on the cube.
-- **[HypercubeLCN](https://github.com/dliptak001/HypercubeLCN)**: the locally connected net, every weight trained.
+- **[HypercubeLCN](https://github.com/dliptak001/HypercubeLCN)**: the locally connected net, with trained weights.
 - **[HypercubeWorldModel](https://github.com/dliptak001/HypercubeWorldModel)**: frozen WTF encoder + trained LCN predictor and decoder.
 - **[HypercubeWTF](https://github.com/dliptak001/HypercubeWTF)**: frozen reservoir orbit + thin readout.
 

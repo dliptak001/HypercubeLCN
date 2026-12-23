@@ -40,7 +40,7 @@ py::array_t<float> vector_to_array(const std::vector<float>& v)
 PYBIND11_MODULE(_core, m)
 {
     m.doc() = "HypercubeLCN: a locally connected network on a Boolean "
-              "hypercube, every weight trained";
+              "hypercube, with trained weights";
 #ifndef HYPERCUBE_LCN_VERSION
 #  error "HYPERCUBE_LCN_VERSION must be set by CMake from hypercube_lcn/_version.py"
 #endif

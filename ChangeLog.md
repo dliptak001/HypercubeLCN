@@ -1,5 +1,41 @@
 # HypercubeLCN - Change Log
 
+## v1.5.0 (Dec 23, 2026)
+Each vertex now reads its own value as well as its neighbors'. On the Raman task at dim 11, with the same settings and seed, that takes the validation error from 1.569 to 1.504. This release also has the first side-by-side comparison with Butterfly networks. **Models saved by 1.4.0 or earlier do not load; retrain them.**
+
+### The network
+- Add the self-tap: at every depth, a vertex also adds its own value from each field in the lookback, times one trained number that all vertices share. There is one such number per depth and tap. It is always on, and there is no new setting.
+- The gain depends on the network. At dim 12, where the spectrum fills only half the cube, the same change takes the Raman validation error only from 1.477 to 1.475.
+- The cost is `gather_span * z_max` extra weights (24 in the Raman networks, on top of 540,672) and some speed: the same MNIST run takes 5.7 min, was 4.4.
+- A seed gives the same neighbor weights as in 1.4.0. The self-tap numbers are drawn after them.
+
+### What you need to change
+- Retrain saved models. The Python package refuses older pickles, and the Raman examples refuse older `.w` files, each with a message that says to retrain.
+- If you size or index the weights yourself, the count is now `(N * dim + 1) * gather_span * z_max`. The neighbor weights keep their places, and the self-tap numbers follow them. `Training::Grad()` has the same layout.
+- Scale every input value to [-1, 1] before you pass it in. The docs did not say so before, and the quick starts broke the rule. The library does not check the values. Both SDK guides now show how to scale the inputs and targets, and how to convert the output back.
+- The macOS wheels need macOS 15 or later (was 13). On an older macOS, pip compiles the source package.
+
+### Fixes
+- `Training::Backward` throws if no `Forward` has run. Calling `Loss` and then `Backward` on a new network used to give a zero gradient and no error.
+- Release builds with Visual Studio use its own flags, `/O2 /fp:fast`. They were given GCC's.
+
+### Comparison with Butterfly networks
+- Add a report, `docs/LCN vs Butterfly.docx`: the LCN against networks built from Butterfly matrices (Dao et al., 2019), using those authors' own code for the matrix multiplication.
+- Raman baselines: a tie, at about the same weight count.
+- Discrete cosine transform, reordered to suit the hypercube: a clear win for the LCN, with an average error of 0.041 against 0.345 at about the same weight count.
+- Walsh-Hadamard transform: a clear win for the Butterfly. One matrix learns the exact answer; the LCN's error is about 1 %, with 20 times the weights.
+- Add `prior_work/`: the protocol, the code and a table of all 202 runs.
+
+### Examples
+- Raman: 6 layers (was 8), 350 epochs (was 100), 8 threads (was 4) and a new seed. Validation RMSE is 1.504 at dim 11 (was 1.641) and 1.475 at dim 12 (was 1.519), with a quarter fewer weights.
+- MNIST: 99.32 % test accuracy (was 99.31 %), with the same settings.
+- Raman: `plot_extracted.py` also draws each spectrum with its extracted baseline removed.
+
+### Tests and docs
+- Add a C++ smoke test of Core and Training. CI builds the library, the examples and the tests on Linux (x86 and ARM), Windows and macOS (Intel and Apple silicon), and nothing is published unless they pass.
+- C++ guide: the recipe for your own CMake project now sets C++23, without which it did not compile on compilers that default to an older standard. The multi-thread steps now include `ZeroGrad`.
+- Python guide: say how `fit` picks its best epoch, what a second `fit` carries over, and that `save` leaves out the optimizer state.
+
 ## v1.4.0 (Dec 20, 2026)
 - Make the random numbers portable: a seed gives the same starting weights on every compiler and platform. The new `Rng.h` takes the bits of `std::mt19937_64` directly; the standard library's distributions and `std::shuffle` give different numbers on GCC, Clang and MSVC.
 - Change the starting weights for every seed. Each weight is close to normal (the sum of twelve uniform integers) and never beyond 6 standard deviations, with standard deviation `1 / sqrt(dim * gather_span)` as before. Saved models hold their weights and are not affected.
