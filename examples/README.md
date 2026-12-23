@@ -98,8 +98,9 @@ The four Raman programs read it from that path, which is
 Each `.data.txt` is one spectrum: 2048 comma-separated floats on one
 line. The matching `.label.txt` is its true baseline.
 
-**Normalization.** Each spectrum is scaled to `[-1, 1]` using its own
-minimum and maximum. Its label is scaled with the same two numbers (the
+**Normalization.** An LCN **requires** every input value to be in
+`[-1, 1]`, and scaling is the caller's job. Here each spectrum is scaled
+to that range using its own minimum and maximum. Its label is scaled with the same two numbers (the
 spectrum's, not the label's own), so a prediction converts straight
 back to real counts.
 

@@ -16,6 +16,18 @@ HypercubeLCN is a **Locally Connected Network** on a Boolean
 hypercube: a deep feedforward network whose connectivity is the
 cube's own edges and whose weights are trained.
 
+> **REQUIRED: every input value must be in the range [−1, 1].**
+>
+> Scaling is the caller's responsibility, for inputs and outputs alike.
+> The library does not scale, clip or check anything. Inputs outside the
+> range raise no error; the network just learns less well.
+>
+> - **Before training,** scale the inputs into [−1, 1], and scale the
+>   targets to match.
+> - **After a forward pass,** convert the output back to your own units.
+> - **New data** must be scaled the same way as the training data, and
+>   must also land in [−1, 1].
+
 Each layer has a **lookback**: a vertex reads its neighbors' values
 not only from the layer just before it, but from the last few layers
 (two to six).
@@ -240,11 +252,22 @@ which values are neighbors.
 
 | Array | Shape |
 |-------|-------|
-| `fields` | `(count, N)` |
+| `fields` | `(count, N)`. **Every value must be in [−1, 1].** |
 | `targets` | `(count, N)`, or `(count, k)` with k below N. A shorter target is compared with the first k vertices only. |
 
+**You must scale your data yourself.** `LCN` does not scale, clip or
+check it. Scale the inputs into [−1, 1] and the targets to match, and
+convert the output of `forward` back to your own units:
+
+```python
+scale = np.abs(fields).max()
+net.fit(fields / scale, targets / scale, epochs=40, batch_size=16)
+out = net.forward(x / scale) * scale     # back in your own units
+```
+
 A toy regression: each target value is the mean of the input at that
-vertex and at its neighbor across bit 0.
+vertex and at its neighbor across bit 0. Its inputs are made in the
+range [−1, 1], so it needs no scaling.
 
 ```python
 import numpy as np
@@ -253,7 +276,7 @@ import hypercube_lcn as hl
 dim = 6
 N = 2**dim
 rng = np.random.default_rng(0)
-fields = rng.standard_normal((256, N)).astype(np.float32)
+fields = rng.uniform(-1, 1, (256, N)).astype(np.float32)
 targets = 0.5 * (fields + fields[:, np.arange(N) ^ 1])
 
 net = hl.LCN(dim=dim, gather_span=3,
@@ -304,6 +327,8 @@ net.restore_best()
   and `set_epoch` are the same calls as the C++ library's.
 - **Sizes.** dim 4 to 24, with N = 2<sup>dim</sup> values per sample; `z_max`
   depths (default: dim); lookback `gather_span` 2 to 6.
+- **Inputs in [−1, 1], required.** You scale the inputs and targets, and
+  convert the outputs back. Nothing is scaled or checked for you.
 - **Short targets.** A target shorter than N is compared with the first
   vertices only. The loss ignores the rest of the output.
 - **Unbounded output.** The last depth writes its sum without tanh.

@@ -47,6 +47,12 @@ class Training;
 /// the output is not confined to (-1, 1). For a confined output, apply
 /// tanh to @ref Output yourself.
 ///
+/// REQUIRED: every input value must be in [-1, 1]. Scaling is the
+/// caller's responsibility: scale the inputs into that range and the
+/// targets to match, and convert the output back. Nothing here scales,
+/// clips or checks the values; inputs outside the range raise no error,
+/// and the network learns less well.
+///
 /// Which vertex holds which piece of the caller's data is the caller's
 /// choice: entry v of the input is vertex v, and the cube's edges are
 /// the only locality the network has.
@@ -101,15 +107,16 @@ public:
 
     /// @brief Run the forward pass on one length-N input field.
     ///
-    /// Entry v of the field is the input to vertex v. The result is
-    /// available from @ref Output until the next Forward. A
+    /// Every value MUST be in [-1, 1]. The caller scales it; the range is
+    /// not checked. Entry v of the field is the input to vertex v. The
+    /// result is available from @ref Output until the next Forward. A
     /// Training::Loss taken before this call no longer counts: a new
     /// Training::Loss must follow before the next Training::Backward.
     /// @throws std::invalid_argument if @p input_field is not length N.
     void Forward(std::span<const float> input_field);
 
     /// @brief Pointer form of @ref Forward. @p input_field must point at
-    /// N floats; the length cannot be checked.
+    /// N floats, all in [-1, 1]; neither is checked.
     /// @throws std::invalid_argument if @p input_field is null.
     void Forward(const float* input_field);
 

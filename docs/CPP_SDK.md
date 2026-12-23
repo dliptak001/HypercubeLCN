@@ -4,6 +4,20 @@ HypercubeLCN is a **locally connected network on a Boolean hypercube**:
 a deep feedforward network in which each vertex is wired only to its
 neighbors on the cube and to itself, and every weight is trained.
 
+> **REQUIRED: every input value must be in the range [−1, 1].**
+>
+> Scaling is the caller's responsibility, for inputs and outputs alike.
+> The library does not scale, clip or check anything. Inputs outside the
+> range raise no error; the network just learns less well.
+>
+> - **Before training,** scale the inputs into [−1, 1], and scale the
+>   targets to match.
+> - **After a forward pass,** convert the output back to your own units.
+> - **New data** must be scaled the same way as the training data, and
+>   must also land in [−1, 1].
+>
+> How to do it: [Input data layout](#input-data-layout).
+
 Each layer has a **lookback**: a vertex reads its neighbors' values not
 only from the layer just before it, but from the last few layers. How
 many is the `gather_span` setting, from 2 to 6.
@@ -109,7 +123,7 @@ Data locations and run notes: [examples/README.md](../examples/README.md).
 ## Quick start
 
 A complete toy regression. It compiles as shown. Built with GCC in
-Release, the printed loss falls from about 6.8 to about 0.06; the exact
+Release, the printed loss falls from about 2.5 to about 0.01; the exact
 figures depend on the compiler and its standard library.
 
 ```cpp
@@ -135,7 +149,7 @@ int main() {
     // Toy task: each target is the mean of the input at that vertex and
     // at its neighbor across bit 0 (v ^ 1).
     std::mt19937 rng(0);
-    std::normal_distribution<float> dist(0.f, 1.f);
+    std::uniform_real_distribution<float> dist(-1.f, 1.f); // inputs MUST be in [-1, 1]
     const int count = 256;
     std::vector<float> fields(count * N), targets(count * N);
     for (auto& f : fields)
@@ -167,8 +181,9 @@ int main() {
 }
 ```
 
-Two rules the program follows, which nothing enforces:
+Three rules the program follows, which nothing enforces:
 
+- Give the network inputs in [−1, 1] only.
 - Call `ZeroGrad` at the start of every batch.
 - Call `SetEpoch` at the start of every epoch.
 
@@ -238,7 +253,7 @@ struct TrainingConfig {
 |--------|--------------|
 | `Core::Create(cfg)` | Builds a network and returns a `unique_ptr<Core>`. Throws on a bad config. |
 | `Core::CreateBorrowing(owner)` | Builds a network of the same shape that reads `owner`'s weights instead of holding its own. `owner` must outlive it. See [Data-parallel training](#data-parallel-training). |
-| `Forward(span)` | Runs one pass on an input field. Throws if the length is not N. |
+| `Forward(span)` | Runs one pass on an input field. **Every value must be in [−1, 1]**; this is not checked. Throws if the length is not N. |
 | `Forward(ptr)` | The same, from a pointer to N floats. The length is not checked. |
 | `Output()` | The result of the last `Forward`: N floats, valid until the next one. Zeros before the first. |
 | `Weights()` | All weights, as one vector of `(N × dim + 1) × gather_span × z_max` floats: the neighbor weights, then the self-tap numbers. `Core.h` documents the order. |
@@ -317,8 +332,38 @@ job. You choose which vertex holds which piece, and that choice decides
 which values are neighbors. `examples/common/` has optional helpers for
 it.
 
+**Input range: [−1, 1], REQUIRED.** Every input value must be in this
+range, and putting it there is the caller's job. The library does not
+scale, clip or check the values, so an input outside the range raises no
+error. The reason for the range is the tanh that every depth but the
+last applies: large values push it into its flat part, where the network
+learns poorly.
+
+**Scaling is the caller's job on the way out too.** Scale the targets to
+match the inputs before training, and convert the output back to your
+own units after `Forward`. The simplest way is one number for the whole
+data set, its largest input value by size:
+
+```cpp
+float scale = 0.f;
+for (float f : fields)
+    scale = std::max(scale, std::abs(f));
+for (float& f : fields)  f /= scale;
+for (float& t : targets) t /= scale;
+// ... train, then for a new sample x already divided by scale:
+core->Forward(std::span<const float>{x});
+std::vector<float> out = core->Output();
+for (float& o : out) o *= scale;         // back in your own units
+```
+
+New data must be divided by the same number and still land in [−1, 1].
+If you cannot be sure it will, scale each sample by its own values. The
+Raman example does that: it maps each spectrum to [−1, 1] by the
+spectrum's own minimum and maximum, scales the target with the same two
+numbers, and uses them to convert the output back to counts.
+
 **Output.** N numbers, in the same order: number `v` comes from
-vertex `v`.
+vertex `v`, in the units you scaled the targets to.
 
 **Target.** What you want the output to be. It can be one of two lengths:
 
@@ -410,6 +455,9 @@ The library throws `std::invalid_argument` for:
 - A `LoadWeights`, `Adam`, `BeginStep`, `StepPart` or `RestoreBest` on
   a `Core` that borrows its weights.
 - A `Backward` after the weights have changed with no `Forward` since.
+
+**Input values outside [−1, 1] are not caught.** The library never looks
+at the values. See [Input data layout](#input-data-layout).
 
 A config too large for memory throws `std::bad_alloc` (or
 `std::length_error`) from allocation.

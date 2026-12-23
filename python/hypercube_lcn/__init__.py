@@ -12,11 +12,18 @@ Quick start::
     import numpy as np
     import hypercube_lcn as hl
 
-    # fields: (num_samples, N) float32, targets: (num_samples, N) float32
+    # fields: (num_samples, N) float32, every value in [-1, 1]
+    # targets: (num_samples, N) float32, scaled to match
     net = hl.LCN(dim=11, gather_span=4,
                  lr=5e-3, lr_min_frac=0.05, restore_best=True)
     net.fit(fields_train, targets_train, epochs=30, batch_size=48)
     baseline = net.forward(fields_test[0])   # (N,)
+
+REQUIRED: every input value must be in [-1, 1]. Scaling is the caller's
+responsibility: scale the inputs into that range and the targets to
+match, and convert the output of ``forward`` back to your own units.
+Nothing here scales, clips or checks the values; inputs outside the range
+raise no error, and the network learns less well.
 
 Fields are in vertex order: entry v of an input, target, or output is
 cube vertex v, and the vertices one bit-flip from v are its neighbors.
@@ -57,6 +64,10 @@ class LCN:
     unused vertices). Targets may be narrower than N — then only vertices
     ``0 .. width-1`` carry loss and the rest of the cube is free hidden
     units.
+
+    Every input value must be in [-1, 1]. The caller scales the inputs and
+    targets and converts the outputs back; nothing is scaled or checked
+    here.
 
     Typical lifecycle: construct, :meth:`fit`, :meth:`forward`, or drive a
     custom loop with :meth:`zero_grad` / :meth:`loss` / :meth:`backward` /
@@ -165,13 +176,14 @@ class LCN:
         Parameters
         ----------
         x : ndarray
-            Length-N field (or shape that ravel-flattens to N). Converted
-            to float32.
+            Length-N field (or shape that ravel-flattens to N). Every value
+            must be in [-1, 1]; this is not checked. Converted to float32.
 
         Returns
         -------
         ndarray
-            Length-N float32 output field (a copy).
+            Length-N float32 output field (a copy), in the units the
+            targets were scaled to.
         """
         self._core.forward(_to_float32(np.ravel(x)))
         return self._core.output()
@@ -202,9 +214,11 @@ class LCN:
         Parameters
         ----------
         fields : ndarray
-            Shape ``(count, N)`` float32 input fields, count >= 1.
+            Shape ``(count, N)`` float32 input fields, count >= 1. Every
+            value must be in [-1, 1]; this is not checked.
         targets : ndarray
-            Shape ``(count, width)`` with width <= N. width == N is
+            Shape ``(count, width)`` with width <= N, scaled by the caller
+            to match the inputs. width == N is
             full-field regression; with a smaller width the loss covers
             vertices ``0 .. width-1`` only, and the rest are free hidden
             vertices.

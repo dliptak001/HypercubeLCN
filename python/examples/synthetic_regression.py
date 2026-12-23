@@ -4,6 +4,9 @@ The task: given a random input field, predict at every vertex the average
 of that vertex and its axis-0 cube neighbor (v XOR 1) — local structure an
 LCN picks up quickly. Prints the train loss falling and a held-out MSE at
 the end.
+
+An LCN's inputs MUST be in [-1, 1]. These are made in that range; your own
+data you must scale yourself.
 """
 
 import numpy as np
@@ -19,7 +22,7 @@ net = hl.LCN(dim=DIM, gather_span=3,
 n = net.N
 
 def make_set(count):
-    x = rng.standard_normal((count, n)).astype(np.float32)
+    x = rng.uniform(-1, 1, (count, n)).astype(np.float32)
     # target: average of each vertex with its axis-0 neighbor
     y = 0.5 * (x + x[:, np.arange(n) ^ 1])
     return x, y.astype(np.float32)

@@ -4,6 +4,20 @@ HypercubeLCN is a **locally connected network on a Boolean hypercube**:
 a deep feedforward network in which each vertex is wired only to its
 neighbors on the cube and to itself, and every weight is trained.
 
+> **REQUIRED: every input value must be in the range [−1, 1].**
+>
+> Scaling is the caller's responsibility, for inputs and outputs alike.
+> The library does not scale, clip or check anything. Inputs outside the
+> range raise no error; the network just learns less well.
+>
+> - **Before training,** scale the inputs into [−1, 1], and scale the
+>   targets to match.
+> - **After a forward pass,** convert the output back to your own units.
+> - **New data** must be scaled the same way as the training data, and
+>   must also land in [−1, 1].
+>
+> How to do it: [Input data layout](#input-data-layout).
+
 Each layer has a **lookback**: a vertex reads its neighbors' values not
 only from the layer just before it, but from the last few layers. How
 many is the `gather_span` setting, from 2 to 6.
@@ -147,7 +161,7 @@ import hypercube_lcn as hl
 dim = 6
 N = 1 << dim
 rng = np.random.default_rng(0)
-fields = rng.standard_normal((256, N)).astype(np.float32)
+fields = rng.uniform(-1, 1, (256, N)).astype(np.float32)   # MUST be in [-1, 1]
 targets = (0.5 * (fields + fields[:, np.arange(N) ^ 1])).astype(np.float32)
 
 net = hl.LCN(dim=dim, gather_span=3,
@@ -182,8 +196,9 @@ net.restore_best()
 - It drops a tail that cannot fill a batch.
 - The score it gives `observe` is the epoch's mean training loss.
 
-Two rules the loop follows, which nothing enforces:
+Three rules the loop follows, which nothing enforces:
 
+- Give the network inputs in [−1, 1] only.
 - Call `zero_grad` at the start of every batch.
 - Call `set_epoch` at the start of every epoch.
 
@@ -258,8 +273,8 @@ keyword-only.
 
 | Method | What it does |
 |--------|--------------|
-| `forward(x)` | Runs one pass and returns the output: N float32 values, as a new array. |
-| `fit(fields, targets, *, epochs, batch_size=32, shuffle_seed=1, verbose=False)` | Trains on the whole sample set: shuffles, batches, and sets the learning rate each epoch. Ends on the best epoch if `restore_best` is on. Returns `self`. |
+| `forward(x)` | Runs one pass on `x`, whose values **must all be in [−1, 1]** (not checked), and returns the output: N float32 values, as a new array. |
+| `fit(fields, targets, *, epochs, batch_size=32, shuffle_seed=1, verbose=False)` | Trains on the whole sample set. **Every value in `fields` must be in [−1, 1]**; this is not checked. It shuffles, batches, and sets the learning rate each epoch. Ends on the best epoch if `restore_best` is on. Returns `self`. |
 | `zero_grad()` | Clears the accumulated gradient. Call it at the start of each batch. |
 | `loss(target)` | Returns 0.5 × the sum of squared error against the last `forward`. A target shorter than N is compared with the first vertices only. |
 | `backward()` | Adds this sample's gradient to the accumulated gradient. Once per `loss`. |
@@ -297,8 +312,32 @@ Getting your data (an image, a spectrum) into those N numbers is your
 job. You choose which vertex holds which piece, and that choice decides
 which values are neighbors.
 
+**Input range: [−1, 1], REQUIRED.** Every input value must be in this
+range, and putting it there is the caller's job. The library does not
+scale, clip or check the values, so an input outside the range raises no
+error. The reason for the range is the tanh that every depth but the
+last applies: large values push it into its flat part, where the network
+learns poorly.
+
+**Scaling is the caller's job on the way out too.** Scale the targets to
+match the inputs before training, and convert the output back to your
+own units after `forward`. The simplest way is one number for the whole
+data set, its largest input value by size:
+
+```python
+scale = np.abs(fields).max()
+net.fit(fields / scale, targets / scale, epochs=40, batch_size=16)
+out = net.forward(x / scale) * scale     # back in your own units
+```
+
+New data must be divided by the same number and still land in [−1, 1].
+If you cannot be sure it will, scale each sample by its own values. The
+Raman example does that: it maps each spectrum to [−1, 1] by the
+spectrum's own minimum and maximum, scales the target with the same two
+numbers, and uses them to convert the output back to counts.
+
 **Output.** N numbers, in the same order: number `v` comes from
-vertex `v`.
+vertex `v`, in the units you scaled the targets to.
 
 **Target.** What you want the output to be. It can be one of two lengths:
 
@@ -378,6 +417,9 @@ Bad input raises `ValueError`:
   `accumulate_grad`, or an assignment to `weights`.
 - An empty sample set, or `epochs` / `batch_size` below 1.
 - A `backward` out of order; see [Call order](#call-order).
+
+**Input values outside [−1, 1] are not caught.** The package never looks
+at the values. See [Input data layout](#input-data-layout).
 
 Other exception types:
 

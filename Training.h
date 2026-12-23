@@ -70,6 +70,9 @@ public:
     /// half the sum of squared errors. Also records the output errors,
     /// which @ref Backward starts from (the loss seed).
     ///
+    /// The caller scales the targets to match the inputs, which must be in
+    /// [-1, 1] (see @ref Core), and converts the output back.
+    ///
     /// Entry v of @p target is the target for vertex v. A target shorter
     /// than N covers vertices 0 .. target.size()-1 only; the remaining
     /// vertices are free hidden units, unconstrained by the loss.

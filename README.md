@@ -10,6 +10,18 @@ HypercubeLCN is a **Locally Connected Network** on a Boolean
 hypercube: a deep feedforward network whose connectivity is the
 cube's own edges and whose weights are trained.
 
+> **REQUIRED: every input value must be in the range [−1, 1].**
+>
+> Scaling is the caller's responsibility, for inputs and outputs alike.
+> The library does not scale, clip or check anything. Inputs outside the
+> range raise no error; the network just learns less well.
+>
+> - **Before training,** scale the inputs into [−1, 1], and scale the
+>   targets to match.
+> - **After a forward pass,** convert the output back to your own units.
+> - **New data** must be scaled the same way as the training data, and
+>   must also land in [−1, 1].
+
 Each layer has a **lookback**: a vertex reads its neighbors' values
 not only from the layer just before it, but from the last few layers
 (two to six).
@@ -247,6 +259,7 @@ pip install hypercube-lcn
 ```python
 import hypercube_lcn as hl
 
+# fields MUST be scaled to [-1, 1] by you, and targets to match
 net = hl.LCN(dim=11, gather_span=4, lr=5e-3, lr_min_frac=0.05)
 net.fit(fields, targets, epochs=30, batch_size=48)  # (count, 2048) float32 each
 out = net.forward(fields[0])                         # (2048,)

@@ -71,7 +71,8 @@ PYBIND11_MODULE(_core, m)
             self.Forward(static_cast<const float*>(buf.ptr));
         }, py::arg("x"),
            "Run the forward pass on one length-N field (entry v is vertex "
-           "v). Read the result with output().")
+           "v). Every value must be in [-1, 1]; this is not checked. Read "
+           "the result with output().")
 
         .def("output", [](const Core& self) {
             return vector_to_array(self.Output());

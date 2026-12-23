@@ -10,6 +10,9 @@ installed package.
 The task: each target value is the mean of the input at that vertex and
 at its neighbor across bit 0.
 
+The inputs are made in the range [−1, 1], which an LCN **requires**. Your
+own data you must scale yourself, and convert the outputs back.
+
 The data is made up to show the API. Its scores are not results.
 
 ## How to run
