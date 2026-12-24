@@ -10,18 +10,6 @@ HypercubeLCN is a **Locally Connected Network** on a Boolean
 hypercube: a deep feedforward network whose connectivity is the
 cube's own edges and whose weights are trained.
 
-> **REQUIRED: every input value must be in the range [−1, 1].**
->
-> Scaling is the caller's responsibility, for inputs and outputs alike.
-> The library does not scale, clip or check anything. Inputs outside the
-> range raise no error and no warning, and the network can learn poorly.
->
-> - **Before training,** scale the inputs into [−1, 1], and scale the
->   targets to match.
-> - **After a forward pass,** convert the output back to your own units.
-> - **New data** must be scaled the same way as the training data, and
->   must also land in [−1, 1].
-
 Each layer has a **lookback**: a vertex reads its neighbors' values
 not only from the layer just before it, but from the last few layers
 (two to six).
