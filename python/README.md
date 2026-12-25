@@ -165,13 +165,13 @@ training spectra and 2,000 validation spectra, scored as RMSE in raw
 counts.
 
 The LCN, with a dim-11 cube matched to the 2048-bin spectrum and
-trained weights, scores **1.45 training / 1.50 validation**.
+trained weights, scores **1.42 training / 1.48 validation**.
 
 The extract recovers not only the baseline but the spectrum's random
 noise along with it, so subtracting it from a spectrum leaves pristine
 peaks.
 
-Training takes **3 minutes 8 seconds**: all 350 epochs, on eight
+Training takes **2 minutes 13 seconds**: all 350 epochs, on eight
 threads of a laptop processor (Intel Core i9-13900HX).
 
 The figure shows four validation spectra. Grey is the raw spectrum,
@@ -183,7 +183,7 @@ you see only blue, the extract and the true baseline agree.
 
 A second experiment runs a dim-12 cube, so that half the vertices
 carry neither input nor target (free hidden units). It scores
-**1.41 / 1.48** and trains in **8 minutes 19 seconds**. The write-ups
+**1.38 / 1.45** and trains in **7 minutes 42 seconds**. The write-ups
 are
 [examples/RamanBaseline/](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaseline/README.md) and
 [examples/RamanBaselineNarrowIO/](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaselineNarrowIO/README.md).

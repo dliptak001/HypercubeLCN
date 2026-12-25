@@ -38,7 +38,7 @@ is the `AxisGray` mode of [common/Embedding.h](common/Embedding.h).
 in `MakeCoreConfig()`, `MakeTrainConfig()` and `MakeGridConfig()`:
 
 - `z_max = 6`, `gather_span = 4`
-- learning rate `5e-3`, falling to 5 % of that
+- learning rate `5e-3`, falling to 1 % of that
 - `restore_best` on
 - `kEpochs = 350`, `kBatch = 24`
 
@@ -51,8 +51,8 @@ The same task on a dim-12 cube. The spectrum uses 2048 of the 4096
 vertices. The other 2048 are free hidden units: their input is zero,
 and the loss ignores their output.
 
-It scores 1.475 validation RMSE against the baseline's 1.504, and
-trains in 8 min 19 s against 3 min 8 s.
+It scores 1.451 validation RMSE against the baseline's 1.477, and
+trains in 7 min 42 s against 2 min 13 s.
 
 The write-up and results are in
 [RamanBaselineNarrowIO/README.md](RamanBaselineNarrowIO/README.md).

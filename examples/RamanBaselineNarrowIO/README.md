@@ -9,9 +9,9 @@ neither. "Narrow IO" means the input and output use only part of the
 cube. The question is whether those extra vertices train, and whether
 they help.
 
-They do, a little: validation RMSE falls from 1.504 to 1.475, a 2 %
+They do, a little: validation RMSE falls from 1.477 to 1.451, a 2 %
 improvement, for about twice the weights.
-Training takes 8 min 19 s.
+Training takes 7 min 42 s.
 
 ## How the example works
 
@@ -44,8 +44,8 @@ spectra. Scores are RMSE in raw counts.
 
 | Cube | Vertices carrying the spectrum | Training | Validation | Training time |
 |------|--------------------------------|---------:|-----------:|--------------:|
-| dim 11, N = 2048 | all 2048 | 1.447 | 1.504 | 3 min 8 s |
-| **dim 12, N = 4096** | **2048 of 4096** | **1.414** | **1.475** | **8 min 19 s** |
+| dim 11, N = 2048 | all 2048 | 1.418 | 1.477 | 2 min 13 s |
+| **dim 12, N = 4096** | **2048 of 4096** | **1.383** | **1.451** | **7 min 42 s** |
 
 The times are for all 350 epochs on
 eight threads of a laptop processor (Intel Core i9-13900HX),
@@ -79,7 +79,7 @@ the baseline's settings and changes the cube and the layout:
 | Placement | Gray code (`AxisGray`): row 0 lands on vertices 0 to 2047, row 1 on 2048 to 4095 |
 | Network | 6 layers (`z_max`), `gather_span` 4, the baseline's seed |
 | Weights | 1,179,672 ((N × dim + 1) × gather_span × z_max) |
-| Training | As the baseline: 350 epochs, batch 24, learning rate 0.005 falling to 5 % of that, `restore_best` on, 8 threads |
+| Training | As the baseline: 350 epochs, batch 24, learning rate 0.005 falling to 1 % of that, `restore_best` on, 8 threads |
 | Model file | `C:/HypercubeLCN/RamanModels/narrow12.w` |
 | Extract folder | `C:/HypercubeLCN/RamanModels/extracted_narrow` |
 

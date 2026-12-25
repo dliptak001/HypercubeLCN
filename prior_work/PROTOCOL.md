@@ -83,9 +83,10 @@ and maximum, and laid on the cube in Gray-code order.
 
 ### The LCN on this task is fixed
 
-The LCN is the one `lcn_raman` trains. Only its number of epochs is
-different, 250 where the example has 350, so that both networks train
-for the same number:
+The LCN is the one `lcn_raman` trained when these runs were made. Only
+its number of epochs is different, 250 where the example has 350, so
+that both networks train for the same number. The example's learning
+rate now falls to 1 % of its start, not the 5 % used here:
 
 | Setting | Value |
 |---------|-------|

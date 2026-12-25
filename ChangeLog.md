@@ -1,5 +1,10 @@
 # HypercubeLCN - Change Log
 
+## Unreleased
+
+### Examples
+- Raman: the learning rate now falls to 1 % of its starting value (`lr_min_frac` 0.01, was 0.05). Validation RMSE is 1.477 at dim 11 (was 1.504) and 1.451 at dim 12 (was 1.475), with the same networks and seed. The run times and figures are updated to match.
+
 ## v1.5.0 (Dec 23, 2026)
 Each vertex now reads its own value as well as its neighbors'. On the Raman task at dim 11, with the same settings and seed, that takes the validation error from 1.569 to 1.504. This release also has the first side-by-side comparison with Butterfly networks. **Models saved by 1.4.0 or earlier do not load; retrain them.**
 

@@ -103,7 +103,7 @@ inline TrainingConfig MakeTrainConfig()
 {
     return TrainingConfig{
         .lr = 5e-3f,
-        .lr_min_frac = 0.05f, // 1 = constant.
+        .lr_min_frac = 0.01f, // 1 = constant.
         .lr_decay_epochs = 0, // 0 = the num_epochs Train passes (kEpochs)
         .restore_best = true,
         .beta1 = 0.9f,
