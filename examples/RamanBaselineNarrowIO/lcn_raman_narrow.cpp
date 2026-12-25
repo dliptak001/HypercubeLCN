@@ -17,7 +17,8 @@
 #include <string>
 #include <vector>
 
-// Train the dim-12 narrow-IO model (MakeNarrowCoreConfig) on the Raman set, save it, and report RMSE in raw counts.
+// Train the dim-12 narrow-IO model (MakeNarrowCoreConfig) on the Raman set,
+// save it, and report RMSE in raw counts.
 //
 // Each epoch scores the first kEval validation spectra; that RMSE is the
 // restore-best metric. With kEval = kTestSamples the final val_rmse is on

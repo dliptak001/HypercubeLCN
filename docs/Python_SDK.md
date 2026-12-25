@@ -226,9 +226,6 @@ net = hl.LCN(dim=11, gather_span=4, threads=4)
 - **Small cubes use fewer.** A cube of dim 8 or less runs on one thread,
   and larger ones on at most N / 128. `net.threads` says how many are in
   use.
-- **`pin_threads=True`** matters on Windows, on a processor that mixes
-  fast and slow cores. It ties each thread to a fast core of its own, so
-  run times stay steady. Leave it off if several networks run at once.
 
 Python's global interpreter lock is released while the network works, so
 your other Python threads keep running. One network must not be used from
@@ -247,6 +244,9 @@ optimizer. On top of that come:
   each sample
 - with `restore_best`, 4 more bytes for each weight, once there is a best
   epoch to keep
+
+A network that only runs `forward` needs the 4 bytes for each weight, plus
+the fields of up to 16 samples.
 
 ## API reference
 
@@ -269,7 +269,6 @@ keyword-only.
 | `beta2` | `float` | `0.999` | Adam second-moment decay, **[0, 1)**. |
 | `eps` | `float` | `1e-8` | Adam epsilon. Finite, > 0. |
 | `threads` | `int` | `1` | Threads to train and run on. 0 means half the logical processors. See [Threads](#threads). |
-| `pin_threads` | `bool` | `False` | On Windows, tie each thread to a fast core of its own. |
 
 ### Methods
 
@@ -283,7 +282,7 @@ keyword-only.
 | `observe(metric, epoch)` | Reports an epoch's score. Lower is better. Does nothing unless `restore_best` is on. |
 | `restore_best()` | Writes the best epoch's weights back into the network. |
 | `reset()` | Clears all training state, as if just constructed. The weights are untouched. |
-| `save(path)`, `LCN.load(path)` | Saves and loads a model; see [Model persistence](#model-persistence). |
+| `save(path)`, `LCN.load(path, *, threads=None)` | Saves and loads a model; see [Model persistence](#model-persistence). |
 
 The output of `forward` is unbounded: the last depth writes its sum
 without tanh. For an output confined to (−1, 1), apply `np.tanh` to it
@@ -452,6 +451,13 @@ weights back. The optimizer state and the best-epoch record are not
 saved, so training continued from a loaded model starts the optimizer
 fresh.
 
+A loaded network runs on the number of threads it was saved with. On a
+machine with fewer processors, say how many to use instead:
+
+```python
+net2 = hl.LCN.load("model.pkl", threads=2)
+```
+
 **Security:** `load` uses `pickle.load`. Never load a file you do not
 trust.
 
@@ -477,7 +483,7 @@ Each saved model records a pickle version; it is currently 4.
 
 | Saved by | Loads? |
 |----------|--------|
-| 1.5.0 (pickle version 3) | Yes. It runs on one thread, the default. |
+| 1.5.0 (pickle version 3) | Yes. It runs on one thread unless you give `load` another number. |
 | 1.4.0 or earlier (pickle version 1 or 2) | No. Those networks have no self-tap numbers; retrain. |
 | A newer release of this package | No. The error says to upgrade. |
 

@@ -106,11 +106,6 @@ class LCN:
         logical processors. Results are the same for any number. A small
         cube uses fewer than asked for: dim 8 or less runs on one, and
         larger ones on at most N / 128. Default: 1.
-    pin_threads : bool
-        On Windows, on a processor that mixes fast and slow cores, tie
-        each thread to a fast core of its own, for steady run times. It
-        takes the same cores every time, so leave it off if several
-        networks run at once. No effect elsewhere. Default: False.
 
     Notes
     -----
@@ -118,7 +113,8 @@ class LCN:
     threads.
 
     Training needs 12 bytes per weight in all, plus the batch's own
-    fields: about (z_max + gather_span + 2) * N floats per sample.
+    fields: about (z_max + gather_span + 2) * N floats per sample. A
+    network that only runs :meth:`forward` needs 4 bytes per weight.
 
     The gradient is a **sum** over the batch (not a mean). Adam divides
     each step by the gradient's own running magnitude, so the batch-size
@@ -140,7 +136,6 @@ class LCN:
         beta2: float = 0.999,
         eps: float = 1e-8,
         threads: int = 1,
-        pin_threads: bool = False,
     ):
         # Any integer type (a NumPy integer included), but not a float or
         # a bool; stored as a plain int so the pickled config stays plain.
@@ -166,11 +161,10 @@ class LCN:
             "beta2": beta2,
             "eps": eps,
             "threads": threads,
-            "pin_threads": pin_threads,
         }
         self._core = _Core(
             dim=dim, seed=seed, z_max=z_max, gather_span=gather_span,
-            threads=threads, pin_threads=pin_threads,
+            threads=threads,
         )
         self._train = _Training(
             self._core, lr=lr, lr_min_frac=lr_min_frac,
@@ -248,13 +242,12 @@ class LCN:
         """Train on a sample set, batch by batch.
 
         Runs ``epochs`` passes: shuffle, then one :meth:`step` per batch.
-        With ``restore_best``
-        each epoch's mean training loss is observed and the best weights
-        are restored at the end; that is the training loss, so for model
-        selection on held-out data drive :meth:`observe` yourself. Calling
-        fit again continues from the current weights and Adam state, with
-        the schedule and shuffle restarted (use :meth:`reset` first for a
-        fresh optimizer).
+        With ``restore_best`` each epoch's mean training loss is observed
+        and the best weights are restored at the end; that is the training
+        loss, so for model selection on held-out data drive :meth:`observe`
+        yourself. Calling fit again continues from the current weights and
+        Adam state, with the schedule and shuffle restarted (use
+        :meth:`reset` first for a fresh optimizer).
 
         Parameters
         ----------
@@ -263,10 +256,9 @@ class LCN:
             value must be in [-1, 1]; this is not checked.
         targets : ndarray
             Shape ``(count, width)`` with width <= N, scaled by the caller
-            to match the inputs. width == N is
-            full-field regression; with a smaller width the loss covers
-            vertices ``0 .. width-1`` only, and the rest are free hidden
-            vertices.
+            to match the inputs. width == N is full-field regression; with
+            a smaller width the loss covers vertices ``0 .. width-1`` only,
+            and the rest are free hidden vertices.
         epochs : int
             Number of passes over the set.
         batch_size : int
@@ -515,8 +507,11 @@ class LCN:
             pickle.dump(self, f, protocol=pickle.HIGHEST_PROTOCOL)
 
     @classmethod
-    def load(cls, path) -> "LCN":
+    def load(cls, path, *, threads: int | None = None) -> "LCN":
         """Load a model saved by :meth:`save`.
+
+        ``threads`` replaces the number of threads the model was saved
+        with; None keeps it. It changes the speed, not the results.
 
         .. warning::
 
@@ -526,4 +521,11 @@ class LCN:
             obj = pickle.load(f)
         if not isinstance(obj, cls):
             raise TypeError(f"Expected LCN, got {type(obj).__name__}")
+        if threads is not None:
+            ctor = dict(obj._ctor, threads=threads)
+            weights = obj._core.weights()
+            # let go of the first network before the second is built
+            obj._core = obj._train = None
+            obj.__init__(**ctor)
+            obj._core.load_weights(weights)
         return obj

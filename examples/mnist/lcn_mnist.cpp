@@ -13,8 +13,9 @@
 ///
 /// The 10-class one-hot target is striped across the whole output field:
 /// vertex v carries the target for class v % kClasses (+1 for the labeled
-/// class, -1 otherwise), so all kN outputs train. The predicted class is the argmax of the per-class
-/// means of the output over each class's ~kN/kClasses replica vertices.
+/// class, -1 otherwise), so all kN outputs train. The predicted class is
+/// the argmax of the per-class means of the output over each class's
+/// ~kN/kClasses replica vertices.
 ///
 /// The network trains and scores on kThreads threads of the library's own
 /// (CoreConfig::threads). Augmentation is seeded per (epoch, sample), so
@@ -30,7 +31,8 @@
 ///
 /// Reference run (60 epochs, batch 96, clean test; details in README.md) —
 /// DualPlaneResize + aug + zero-centered fields + striped readout:
-///   z_max 10: 99.24 % test / 99.49 % train, best epoch 58, 4.9 min @ 4 threads
+///   z_max 10: 99.24 % test / 99.49 % train, best epoch 58, 4.9 min on 4
+///   threads plus the side thread
 ///
 /// Optional test-only added noise on the input field, after the [0, 1]
 /// remap; training stays clean. The noise is close to normal (RngNormal).

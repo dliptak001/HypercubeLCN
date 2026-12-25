@@ -480,8 +480,10 @@ The library throws `std::invalid_argument` for:
 at the values. Scaling them is the caller's responsibility: see
 [Scaling your inputs](#scaling-your-inputs-required).
 
-A config too large for memory throws `std::bad_alloc` (or
-`std::length_error`) from allocation.
+A network too large for memory throws `std::bad_alloc` (or
+`std::length_error`) from `Core::Create`. If the network fits but training
+it does not, the first `Step` throws `std::bad_alloc`, and the weights stay
+as they were.
 
 If the system cannot start the threads, `Core::Create` throws
 `std::system_error`.

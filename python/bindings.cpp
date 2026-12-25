@@ -52,23 +52,20 @@ PYBIND11_MODULE(_core, m)
 
     py::class_<Core>(m, "_Core")
         .def(py::init([](size_t dim, uint64_t seed, size_t z_max,
-                         size_t gather_span, size_t threads,
-                         bool pin_threads) {
+                         size_t gather_span, size_t threads) {
             CoreConfig cfg;
             cfg.dim         = dim;
             cfg.seed        = seed;
             cfg.z_max       = z_max;
             cfg.gather_span = gather_span;
             cfg.threads     = threads;
-            cfg.pin_threads = pin_threads;
             return Core::Create(cfg);
         }),
             py::arg("dim"),
             py::arg("seed")        = 934791766227647176ULL,
             py::arg("z_max")       = 0ULL,
             py::arg("gather_span") = 3ULL,
-            py::arg("threads")     = 1ULL,
-            py::arg("pin_threads") = false)
+            py::arg("threads")     = 1ULL)
 
         .def("forward", [](Core& self, FloatArray inputs) {
             const auto in = view(inputs);
@@ -101,7 +98,6 @@ PYBIND11_MODULE(_core, m)
         .def_property_readonly("z_max", &Core::ZMax)
         .def_property_readonly("gather_span", &Core::GatherSpan)
         .def_property_readonly("threads", &Core::Threads)
-        .def_property_readonly("pinned_threads", &Core::PinnedThreads)
         .def_property_readonly("num_weights", [](const Core& self) {
             return self.Weights().size();
         });

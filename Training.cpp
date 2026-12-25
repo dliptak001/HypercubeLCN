@@ -54,9 +54,6 @@ Training::Training(Core& core, const TrainingConfig& cfg)
         throw std::invalid_argument("Training::Training beta2 must be [0..1)");
     if (!FiniteBits(cfg.eps) || !(cfg.eps > 0.f))
         throw std::invalid_argument("Training::Training eps must be finite and > 0");
-
-    m_.Assign(core_.w_.size());
-    v_.Assign(core_.w_.size());
 }
 
 float Training::Step(std::span<const float> inputs, std::span<const float> targets)
@@ -70,7 +67,6 @@ float Training::Gradient(std::span<const float> inputs,
     if (grad.size() != core_.w_.size())
         throw std::invalid_argument(
             "Training::Gradient grad must be Core::Weights().size() long");
-    std::ranges::fill(grad, 0.f);
     return Run(inputs, targets, grad.data());
 }
 
@@ -90,6 +86,13 @@ float Training::Run(std::span<const float> inputs,
             "input field");
     const size_t width = targets.size() / count;
 
+    // Everything that can run out of memory comes first, so that a call
+    // that fails has changed neither the weights nor the step count.
+    if (grad == nullptr && v_.size() == 0)
+    {
+        m_.Assign(core_.w_.size());
+        v_.Assign(core_.w_.size());
+    }
     if (count > room_)
     {
         room_ = 0;
@@ -100,11 +103,18 @@ float Training::Run(std::span<const float> inputs,
     const size_t groups = sh.Groups();
     const size_t per_group = sh.z_max * sh.span + 1;
     sums_.assign(groups * per_group, 0.0);
-    if (grad == nullptr)
+    const size_t selves = per_group - 1; // self-tap numbers
+    std::vector<float> self_grad(selves);
+    if (grad != nullptr)
     {
-        ++t_;
-        bc1_ = 1.f - std::pow(cfg_.beta1, static_cast<float>(t_));
-        bc2_ = 1.f - std::pow(cfg_.beta2, static_cast<float>(t_));
+        // the taps that always read zero are skipped below
+        std::fill_n(grad, core_.w_.size(), 0.f);
+    }
+    else
+    {
+        const auto step = static_cast<float>(t_ + 1);
+        bc1_ = 1.f - std::pow(cfg_.beta1, step);
+        bc2_ = 1.f - std::pow(cfg_.beta2, step);
     }
 
     lcn::Workers& workers = *core_.workers_;
@@ -135,8 +145,6 @@ float Training::Run(std::span<const float> inputs,
 
     // Add up the groups, in group order. The self-taps get their step last:
     // all vertices share them.
-    const size_t selves = per_group - 1;
-    std::vector<float> self_grad(selves);
     double loss = 0.0;
     for (size_t j = 0; j < per_group; ++j)
     {
@@ -152,7 +160,10 @@ float Training::Run(std::span<const float> inputs,
     if (grad != nullptr)
         std::ranges::copy(self_grad, grad + at);
     else
+    {
         Adam(at, self_grad.data(), selves);
+        ++t_;
+    }
     return static_cast<float>(loss);
 }
 

@@ -1,13 +1,15 @@
 # HypercubeLCN - Change Log
 
-## Unreleased
+## v2.0.0 (Dec 25, 2026)
 Training now takes a whole batch in one call, and the library does its own threading. Training takes 12 bytes of memory for each weight, whatever the number of threads, plus the fields of the batch. It used to take 16 bytes plus 4 more for each thread when several shared the work. **Code that calls the trainer needs changes; saved models still load.**
 
 ### Training
 - `Training::Step` takes a batch of inputs and targets, updates the weights and returns the loss. The threads share the work by splitting the vertices, not the examples, so no thread needs a gradient of its own.
 - The result is the same, bit for bit, for any number of threads.
-- Set the number of threads in `CoreConfig` with `threads` (1 by default). `pin_threads` ties each thread to a fast core on Windows processors that have fast and slow cores. In Python they are arguments of `LCN`.
+- Set the number of threads in `CoreConfig` with `threads` (1 by default). In Python it is an argument of `LCN`. In C++, `pin_threads` also ties each thread to a fast core on Windows processors that have fast and slow cores.
 - `Core::Forward` also takes many fields at once and runs them on the same threads.
+- A network that only runs forward takes 4 bytes of memory for each weight. In Python it used to take 16, because the trainer's memory came with it.
+- Python: `LCN.load(path, threads=2)` loads a model onto a number of threads other than the one it was saved with.
 
 ### What you need to change
 - C++: replace the loop of `Forward`, `Loss`, `Backward` and `Adam` with one call to `Training::Step`. `Training::Gradient` gives the gradient of a batch and changes nothing. `ZeroGrad`, `Loss`, `Backward`, `Adam`, `AccumulateGrad`, `BeginStep`, `StepPart`, `Grad` and `Core::CreateBorrowing` are gone, and so are the versions that take pointers.
@@ -19,7 +21,7 @@ Training now takes a whole batch in one call, and the library does its own threa
 
 ### Examples
 - The examples no longer run threads of their own for the network; `worker_pool.h` is gone. The MNIST example prepares the next batch of images on one side thread.
-- Run times, with the same settings and threads: Raman at dim 12 takes 4 min 3 s (was 7 min 42 s), Raman at dim 11 takes 2 min 16 s (was 2 min 13 s), and MNIST takes 4.9 min (was 5.7).
+- Run times, with the same settings and threads: Raman at dim 12 takes 4 min 3 s (was 7 min 42 s), Raman at dim 11 takes 2 min 16 s (was 2 min 13 s), and MNIST, now with the side thread, takes 4.9 min (was 5.7).
 - MNIST: 99.24 % test accuracy (was 99.32 %), with the same settings and seed. The new trainer leaves the Raman scores as they were.
 - Raman: the learning rate now falls to 1 % of its starting value (`lr_min_frac` 0.01, was 0.05). Validation RMSE is 1.477 at dim 11 (was 1.504) and 1.451 at dim 12 (was 1.475), with the same networks and seed. The run times and figures are updated to match.
 

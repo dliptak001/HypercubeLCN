@@ -113,8 +113,8 @@ void Core::Forward(std::span<const float> inputs, std::span<float> outputs)
                 // it: all of those must be finished
                 barrier.Wait(++turn);
                 lcn::WithChunk(shape_.dim, [&](auto chunk) {
-                    lcn::ForwardDepth<decltype(chunk)::value>(shape_, w_.data(), z, count, lo,
-                                             hi, slot);
+                    lcn::ForwardDepth<decltype(chunk)::value>(
+                        shape_, w_.data(), z, count, lo, hi, slot);
                 });
             }
             const float* out = slot(shape_.z_max + shape_.span - 1);

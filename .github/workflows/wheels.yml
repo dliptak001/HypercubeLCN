@@ -9,8 +9,9 @@
 #
 # Publish runs only on tags matching v* (e.g. v1.2.0). skip-existing avoids
 # failing when re-running a tag after a partial upload. The same job then
-# creates the GitHub Release for the tag with the wheels and sdist attached
-# and auto-generated notes; a tag alone does not create a Release.
+# creates the GitHub Release for the tag, with the wheels and sdist attached.
+# Its notes are the version's section of ChangeLog.md, then the ones GitHub
+# generates. A tag alone does not create a Release.
 
 name: Build wheels
 

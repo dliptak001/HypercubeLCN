@@ -64,8 +64,8 @@ struct TrainingConfig
 class Training
 {
 public:
-    /// @brief Bind to @p core and allocate Adam's running averages (all
-    /// zero). The learning rate starts at @c cfg.lr.
+    /// @brief Bind to @p core. The learning rate starts at @c cfg.lr. The
+    /// memory for training is taken by the first @ref Step.
     /// @throws std::invalid_argument if @p cfg violates the ranges
     ///         documented on @ref TrainingConfig.
     explicit Training(Core& core, const TrainingConfig& cfg);
@@ -93,12 +93,15 @@ public:
     /// @throws std::invalid_argument if @p inputs is empty or not a whole
     ///         number of fields, or @p targets does not divide into that
     ///         many targets of 1 .. N values.
+    /// @throws std::bad_alloc if the memory for training does not fit. The
+    ///         weights are then as they were.
     float Step(std::span<const float> inputs, std::span<const float> targets);
 
     /// @brief The gradient @ref Step would use for this batch, for checks
     /// and experiments. Changes nothing.
     ///
     /// @p grad receives one value per weight, laid out as Core::Weights().
+    /// It is left as it was if the call throws std::invalid_argument.
     /// Training never needs this; it takes the memory Step saves.
     /// @return the batch's loss, as Step does.
     /// @throws std::invalid_argument as Step does, or if @p grad is not
@@ -159,8 +162,10 @@ private:
     Core& core_;
     TrainingConfig cfg_;
     float lr_;                    // current rate, set by SetEpoch
-    lcn::AlignedFloats m_;        // Adam first moment, one per weight
-    lcn::AlignedFloats v_;        // Adam second moment, one per weight
+    // Adam's first and second moment, one of each per weight. Empty until
+    // the first Step.
+    lcn::AlignedFloats m_;
+    lcn::AlignedFloats v_;
     // The batch's fields, with room for room_ samples in each slot. s_ is
     // the history from the input on; ds_ is the gradient of the loss with
     // respect to the span + 1 history slots in use, reused in turn.

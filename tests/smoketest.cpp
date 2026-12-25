@@ -394,7 +394,8 @@ void CheckReference()
     // dims 4 to 6 are worked through in one chunk, 7 and up in chunks of 128
     const Shape shapes[] = {{4, 3, 2, 16}, {5, 5, 4, 32}, {5, 7, 6, 10}, {4, 2, 2, 1},
                             {6, 4, 3, 64}, {7, 5, 4, 128}, {9, 4, 3, 300}, {10, 3, 2, 1024}};
-    constexpr size_t kBatch = 3;
+    // more than the 4 samples that are worked through together
+    constexpr size_t kBatch = 6;
     std::mt19937_64 rng(3);
     for (const Shape& sh : shapes)
     {
@@ -461,6 +462,10 @@ void CheckArguments()
     CHECK(Throws([&] { (void)train.Gradient(x, t, std::span(grad).first(8)); }),
           "a gradient buffer of the wrong length should throw");
     CHECK(Same(core->Weights(), before), "a rejected batch changes no weight");
+    std::ranges::fill(grad, 7.f);
+    CHECK(Throws([&] { (void)train.Gradient(part(x, 20), t, grad); })
+              && Same(grad, std::vector<float>(grad.size(), 7.f)),
+          "a rejected batch leaves the gradient buffer as it was");
     CHECK(train.Step(x, part(t, 8)) >= 0.f, "two targets of 4 values are accepted");
 }
 
@@ -564,6 +569,24 @@ void CheckThreads()
         CHECK(Same(loss, want_loss), "%zu threads: the same losses", threads);
         CHECK(Same(out, want_out), "%zu threads: the same outputs", threads);
     }
+    // Tying the threads to fast cores must not change a result. Whether any
+    // are tied depends on the machine.
+    const auto pinned = Core::Create({.dim = 10, .seed = 4, .z_max = 5, .gather_span = 4,
+                                      .threads = 4, .pin_threads = true});
+    Training train(*pinned, {.lr = 0.01f});
+    for (size_t step = 0; step < 6; ++step)
+    {
+        const size_t batch = 1 + 3 * step;
+        (void)train.Step(std::span<const float>(xs).first(batch * n),
+                         std::span<const float>(ts).first(batch * n));
+    }
+    std::vector<float> out(xs.size());
+    pinned->Forward(xs, out);
+    CHECK(pinned->Config().pin_threads && pinned->PinnedThreads() <= pinned->Threads(),
+          "pin_threads: %zu of %zu threads tied to a fast core",
+          pinned->PinnedThreads(), pinned->Threads());
+    CHECK(Same(pinned->Weights(), want_w) && Same(out, want_out),
+          "pin_threads: the same weights and outputs");
 }
 
 // ---- A short training run ----
@@ -660,6 +683,7 @@ void CheckBest()
         const std::vector<float> x(16, 1.f), t(16, 0.f);
         const auto twin = Core::Create(Small());
         Training twin_train(*twin, {.restore_best = true});
+        twin_train.Reset(); // before any step: nothing to clear
         (void)train.Step(x, t);
         core->LoadWeights(start);
         train.Reset();

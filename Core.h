@@ -52,12 +52,12 @@ namespace lcn { class Workers; }
 /// length-N field in, one length-N field out, both indexed by vertex
 /// address. Each of the z_max depths writes a new length-N field. At
 /// depth z, vertex v sums, over every axis and every field in the
-/// lookback window, its own weight times the value its cube neighbor v XOR (1 << axis) has in
-/// that field. The fields in the window are numbered by tap: tap 0 is
-/// the oldest, tap gather_span - 1 the one written last. To that sum it
-/// adds the self-tap: its own value in each of those fields, times one
-/// learned number per depth and tap that all vertices share. Every depth
-/// but the last applies tanh.
+/// lookback window, its own weight times the value its cube neighbor
+/// v XOR (1 << axis) has in that field. The fields in the window are
+/// numbered by tap: tap 0 is the oldest, tap gather_span - 1 the one
+/// written last. To that sum it adds the self-tap: its own value in each
+/// of those fields, times one learned number per depth and tap that all
+/// vertices share. Every depth but the last applies tanh.
 /// The last depth writes the raw sum, and its field is the output, so
 /// the output is not confined to (-1, 1). For a confined output, apply
 /// tanh to @ref Output yourself.

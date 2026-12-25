@@ -404,6 +404,23 @@ def test_pickle_roundtrip(tmp_path):
     np.testing.assert_array_equal(loaded.forward(x), y_before)
 
 
+def test_load_with_another_thread_count(tmp_path):
+    rng = np.random.default_rng(5)
+    net = make_net(dim=10, z_max=3, threads=3)
+    net.weights = rng.standard_normal(net.num_weights).astype(np.float32)
+    x = rng.uniform(-1, 1, (3, net.N)).astype(np.float32)
+    path = tmp_path / "model.pkl"
+    net.save(path)
+    assert hl.LCN.load(path).threads == 3
+    loaded = hl.LCN.load(path, threads=1)
+    assert loaded.threads == 1
+    np.testing.assert_array_equal(loaded.weights, net.weights)
+    np.testing.assert_array_equal(loaded.forward(x), net.forward(x))
+    # the new number is the one a later save keeps
+    loaded.save(path)
+    assert hl.LCN.load(path).threads == 1
+
+
 def test_repr():
     r = repr(make_net(dim=4))
     assert "LCN(dim=4" in r
@@ -499,11 +516,11 @@ def test_forward_backward_match_numpy_reference(dim, z_max, span, width):
 
 
 def test_pickle_from_1_5_loads():
-    # Version 3 had no thread settings.
+    # Version 3 had no thread setting.
     net = make_net(dim=4)
     state = net.__getstate__()
     state["_version"] = 3
-    del state["ctor"]["threads"], state["ctor"]["pin_threads"]
+    del state["ctor"]["threads"]
     fresh = hl.LCN.__new__(hl.LCN)
     fresh.__setstate__(state)
     np.testing.assert_array_equal(fresh.weights, net.weights)
