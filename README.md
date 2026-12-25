@@ -20,7 +20,7 @@ The **Core** class is the network. It owns the weights and runs the
 forward pass: one field in, one field out.
 
 The **Training** class runs that same pass in reverse and steps the
-weights of every layer with Adam, one batch at a time.
+weights of every layer, one batch at a time.
 
 That is the whole architecture. There is no preprocessor, no
 reservoir, no separate readout — the cube is the model.
@@ -62,12 +62,19 @@ weights at every layer: one for each neighbor and each field it reads
 from that neighbor.
 
 A vertex also reads its own value from each of those fields. This is
-the **self-tap**. It is the one place where weights are shared: each
-layer has one trained number per field, and every vertex multiplies its
-own value by that same number.
+the **self-tap**. Here the weights are shared: each layer has one
+trained number per field, and every vertex multiplies its own value by
+that same number.
 
 The lookback means a vertex reads not just each neighbor's newest
 value but its last few. It works like a short skip connection.
+
+Each neighbor weight is stored in **two bytes**, as a whole number from
+−32767 to 32767. A trained **scale** turns it into the weight's value:
+scale × stored / 32768. All vertices share one scale for each field a
+layer reads across each bit. Training changes the stored numbers
+directly, so it never needs a larger copy of the weights: it takes 3
+bytes for each weight in all, plus the fields of the batch.
 
 The forward pass:
 
@@ -100,12 +107,12 @@ Raman baseline below:
 
 | Network | Weights per layer | Total, 6 layers | Against the LCN |
 |---------|-------------------|-----------------|-----------------|
-| LCN | N × dim × 4 + 4 = 90,116 | 540,696 | 1× |
+| LCN | N × dim × 4 + 48 = 90,160 | 540,960 | 1× |
 | Plain MLP, no lookback | N × N = 4,194,304 | 25,165,824 | 47× |
 | Dense, same 4-field lookback | N × N × 4 = 16,777,216 | 100,663,296 | 186× |
 
 The number of layers multiplies every row equally, so the ratios hold
-for any number of layers. Leaving out the 4 self-tap numbers, too few
+for any number of layers. Leaving out the 48 shared numbers, too few
 to matter, they are N / (dim × 4) against the plain MLP, and N / dim
 against a dense network with the same lookback. Both grow with the
 cube.
@@ -145,7 +152,7 @@ network itself.
 | Between stages | Nothing. The stages multiply into a single matrix | tanh after every layer but the last |
 | Earlier stages | Not read | Read, through the lookback |
 | Routes between two positions | Exactly one | Many. Two vertices h bits apart have h! shortest routes |
-| Weights | About 2 × N × dim for the whole matrix | N × dim × lookback for each layer, plus lookback self-tap numbers |
+| Weights | About 2 × N × dim for the whole matrix | N × dim × lookback for each layer, plus (dim + 1) × lookback shared numbers |
 
 Kaleidoscope matrices are products of Butterfly matrices and their
 transposes. Monarch matrices are products of two block-diagonal
@@ -153,7 +160,7 @@ matrices. Both are still single linear maps.
 
 **What it costs.** The LCN is the more expensive of the two. A
 Butterfly matrix at N = 2048 has about 45,000 weights. The Raman
-dim-11 network has 540,696, which is 12 times as many. The LCN is not
+dim-11 network has 540,672, which is 12 times as many. The LCN is not
 a cheaper way to do a Butterfly matrix's job. It is also CPU code,
 where Monarch matrices were designed to run well on GPUs.
 
@@ -165,7 +172,8 @@ ones before it.
 
 **How they compare.** We ran the LCN against Butterfly networks on
 three tasks, using the Butterfly authors' own code for the matrix
-multiplication:
+multiplication. This was an earlier release of the LCN, with four-byte
+weights:
 
 - **Raman baselines**: a tie, at about the same weight count.
 - **Discrete cosine transform**: a clear win for the LCN, at about the
@@ -196,13 +204,13 @@ training spectra and 2,000 validation spectra, scored as RMSE in raw
 counts.
 
 The LCN, with a dim-11 cube matched to the 2048-bin spectrum and
-trained weights, scores **1.42 training / 1.48 validation**.
+trained weights, scores **1.38 training / 1.45 validation**.
 
 The extract recovers not only the baseline but the spectrum's random
 noise along with it, so subtracting it from a spectrum leaves pristine
 peaks.
 
-Training takes **2 minutes 16 seconds**: all 350 epochs, on eight
+Training takes **2 minutes 7 seconds**: all 350 epochs, on eight
 threads of a laptop processor (Intel Core i9-13900HX).
 
 The figure shows four validation spectra. Grey is the raw spectrum,
@@ -220,9 +228,9 @@ vertices are both input and output. A second experiment keeps the
 the vertices. The other 2048 are fed zeros and have no target in the
 loss: free hidden units.
 
-Result: **1.38 training / 1.45 validation**, 2 % below the dim-11
-baseline. The network has 1,179,672 weights. It trains in
-**4 minutes 3 seconds** on the same eight threads. The write-up is
+Result: **1.25 training / 1.33 validation**, 8 % below the dim-11
+baseline. The network has 1,179,648 weights. It trains in
+**3 minutes 52 seconds** on the same eight threads. The write-up is
 [`examples/RamanBaselineNarrowIO/`](examples/RamanBaselineNarrowIO/README.md).
 
 
@@ -235,7 +243,7 @@ baseline. The network has 1,179,672 weights. It trains in
 The whole library is two classes: the network in [`Core.h`](Core.h) and
 its trainer in [`Training.h`](Training.h). It is written in plain C++23
 with no dependencies beyond the standard library, and it does its own
-threading: you set the number of threads. Training takes 12 bytes of
+threading: you set the number of threads. Training takes 3 bytes of
 memory for each weight, plus the fields of the batch.
 
 Add this repository with CMake and link the `HypercubeLCNCore` target, or
@@ -262,7 +270,7 @@ pip install hypercube-lcn
 import hypercube_lcn as hl
 
 # fields MUST be scaled to [-1, 1] by you, and targets to match
-net = hl.LCN(dim=11, gather_span=4, lr=5e-3, lr_min_frac=0.05)
+net = hl.LCN(dim=11, gather_span=4, lr=1e-2, lr_min_frac=0.01)
 net.fit(fields, targets, epochs=30, batch_size=48)  # (count, 2048) float32 each
 out = net.forward(fields[0])                         # (2048,)
 ```
@@ -283,7 +291,7 @@ Apache 2.0 — see [LICENSE](LICENSE).
 
 | Symbol / term | Meaning |
 |---------------|---------|
-| LCN | Locally Connected Network: every unit reads a small neighborhood through its own weights. Here only the self-tap numbers are shared. |
+| LCN | Locally Connected Network: every unit reads a small neighborhood through its own weights. Here only the self-tap numbers and the scales are shared. |
 | Boolean hypercube | The graph whose vertices are the dim-bit integers, with an edge between any two that differ in one bit. |
 | dim, N | Hypercube dimension and vertex count, N = 2<sup>dim</sup>. The Raman runs use dim 11 (N = 2048) and dim 12 (N = 4096). |
 | vertex, neighbor | One node of the cube, numbered 0 … N−1. Its neighbors are the dim vertices whose numbers differ from its own in one bit. |
@@ -291,6 +299,8 @@ Apache 2.0 — see [LICENSE](LICENSE).
 | layer, depth | One step in which every vertex reads its neighbors and itself and writes a new value. The code calls it a depth. |
 | lookback | How many of the most recent fields each layer reads, two to six. |
 | self-tap | Each vertex's read of its own value, from every field in the lookback. Its weights, one number per layer and field, are shared by all vertices. |
+| scale | A trained number that turns stored weights into their values. All vertices share one per layer, bit and field. |
+| shared numbers | The scales and the self-tap numbers together: (dim + 1) × lookback for each layer. |
 | Butterfly matrix, stage | Prior work related to this network: one large matrix written as a product of dim sparse matrices, the stages. Each stage mixes pairs of positions that differ in one bit. |
 | frozen stage, readout | In the sibling projects: an untrained hypercube stage, and the small trained layer that reads it. |
 | baseline | The slow fluorescence background under a Raman spectrum's peaks. |

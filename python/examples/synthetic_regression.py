@@ -13,12 +13,12 @@ import numpy as np
 
 import hypercube_lcn as hl
 
-DIM = 6
+DIM = 7
 EPOCHS = 40
 rng = np.random.default_rng(0)
 
 net = hl.LCN(dim=DIM, gather_span=3,
-             lr=1e-2, lr_min_frac=0.05, restore_best=True)
+             lr=1e-2, lr_min_frac=0.01, restore_best=True)
 n = net.N
 
 def make_set(count):

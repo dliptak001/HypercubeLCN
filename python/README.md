@@ -26,7 +26,7 @@ The **Core** class is the network. It owns the weights and runs the
 forward pass: one field in, one field out.
 
 The **Training** class runs that same pass in reverse and steps the
-weights of every layer with Adam, one batch at a time.
+weights of every layer, one batch at a time.
 
 That is the whole architecture. There is no preprocessor, no
 reservoir, no separate readout — the cube is the model. In Python the
@@ -69,12 +69,19 @@ weights at every layer: one for each neighbor and each field it reads
 from that neighbor.
 
 A vertex also reads its own value from each of those fields. This is
-the **self-tap**. It is the one place where weights are shared: each
-layer has one trained number per field, and every vertex multiplies its
-own value by that same number.
+the **self-tap**. Here the weights are shared: each layer has one
+trained number per field, and every vertex multiplies its own value by
+that same number.
 
 The lookback means a vertex reads not just each neighbor's newest
 value but its last few. It works like a short skip connection.
+
+Each neighbor weight is stored in **two bytes**, as a whole number from
+−32767 to 32767. A trained **scale** turns it into the weight's value:
+scale × stored / 32768. All vertices share one scale for each field a
+layer reads across each bit. Training changes the stored numbers
+directly, so it never needs a larger copy of the weights: it takes 3
+bytes for each weight in all, plus the fields of the batch.
 
 Training runs the forward pass in reverse and updates the weights at
 every layer. Both passes are short enough to read directly:
@@ -114,7 +121,7 @@ network itself.
 | Between stages | Nothing. The stages multiply into a single matrix | tanh after every layer but the last |
 | Earlier stages | Not read | Read, through the lookback |
 | Routes between two positions | Exactly one | Many. Two vertices h bits apart have h! shortest routes |
-| Weights | About 2 × N × dim for the whole matrix | N × dim × lookback for each layer, plus lookback self-tap numbers |
+| Weights | About 2 × N × dim for the whole matrix | N × dim × lookback for each layer, plus (dim + 1) × lookback shared numbers |
 
 Kaleidoscope matrices are products of Butterfly matrices and their
 transposes. Monarch matrices are products of two block-diagonal
@@ -122,7 +129,7 @@ matrices. Both are still single linear maps.
 
 **What it costs.** The LCN is the more expensive of the two. A
 Butterfly matrix at N = 2048 has about 45,000 weights. The Raman
-dim-11 network has 540,696, which is 12 times as many. The LCN is not
+dim-11 network has 540,672, which is 12 times as many. The LCN is not
 a cheaper way to do a Butterfly matrix's job. It is also CPU code,
 where Monarch matrices were designed to run well on GPUs.
 
@@ -134,7 +141,8 @@ ones before it.
 
 **How they compare.** We ran the LCN against Butterfly networks on
 three tasks, using the Butterfly authors' own code for the matrix
-multiplication:
+multiplication. This was an earlier release of the LCN, with four-byte
+weights:
 
 - **Raman baselines**: a tie, at about the same weight count.
 - **Discrete cosine transform**: a clear win for the LCN, at about the
@@ -165,13 +173,13 @@ training spectra and 2,000 validation spectra, scored as RMSE in raw
 counts.
 
 The LCN, with a dim-11 cube matched to the 2048-bin spectrum and
-trained weights, scores **1.42 training / 1.48 validation**.
+trained weights, scores **1.38 training / 1.45 validation**.
 
 The extract recovers not only the baseline but the spectrum's random
 noise along with it, so subtracting it from a spectrum leaves pristine
 peaks.
 
-Training takes **2 minutes 16 seconds**: all 350 epochs, on eight
+Training takes **2 minutes 7 seconds**: all 350 epochs, on eight
 threads of a laptop processor (Intel Core i9-13900HX).
 
 The figure shows four validation spectra. Grey is the raw spectrum,
@@ -183,7 +191,7 @@ you see only blue, the extract and the true baseline agree.
 
 A second experiment runs a dim-12 cube, so that half the vertices
 carry neither input nor target (free hidden units). It scores
-**1.38 / 1.45** and trains in **4 minutes 3 seconds**. The write-ups
+**1.25 / 1.33** and trains in **3 minutes 52 seconds**. The write-ups
 are
 [examples/RamanBaseline/](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaseline/README.md) and
 [examples/RamanBaselineNarrowIO/](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaselineNarrowIO/README.md).
@@ -273,14 +281,14 @@ range [−1, 1], so it needs no scaling.
 import numpy as np
 import hypercube_lcn as hl
 
-dim = 6
+dim = 7
 N = 2**dim
 rng = np.random.default_rng(0)
 fields = rng.uniform(-1, 1, (256, N)).astype(np.float32)
 targets = 0.5 * (fields + fields[:, np.arange(N) ^ 1])
 
 net = hl.LCN(dim=dim, gather_span=3,
-             lr=1e-2, lr_min_frac=0.05, restore_best=True)
+             lr=1e-2, lr_min_frac=0.01, restore_best=True)
 net.fit(fields, targets, epochs=40, batch_size=16, verbose=True)
 
 prediction = net.forward(fields[0])   # (N,) float32
@@ -323,9 +331,11 @@ net.restore_best()
   the learning rate.
 - **Threads.** `threads=4` trains and runs on four. The results are the
   same for any number.
-- **Low memory.** Training takes 12 bytes for each weight, plus the
-  batch's own fields.
-- **Sizes.** dim 4 to 24, with N = 2<sup>dim</sup> values per sample; `z_max`
+- **Low memory.** A weight takes 2 bytes. Training takes 3 for each
+  weight, plus the batch's own fields.
+- **Few settings.** Training has three: `lr`, `lr_min_frac` and
+  `lr_decay_epochs`, plus a switch to keep the best epoch.
+- **Sizes.** dim 7 to 24, with N = 2<sup>dim</sup> values per sample; `z_max`
   depths (default: dim); lookback `gather_span` 2 to 6.
 - **Inputs in [−1, 1], required.** You scale the inputs and targets, and
   convert the outputs back. Nothing is scaled or checked for you.
@@ -333,10 +343,11 @@ net.restore_best()
   vertices only. The loss ignores the rest of the output.
 - **Unbounded output.** The last depth writes its sum without tanh.
   For an output confined to (−1, 1), apply `np.tanh` yourself.
-- **NumPy in and out.** Arrays are float32; other dtypes are converted.
-  `net.weights` (settable) is a NumPy array.
+- **NumPy in and out.** Fields are float32; other dtypes are converted.
+  `net.weights` (int16) and `net.shared` (float32) are the whole network;
+  `net.load_weights` replaces it.
 - **Save and load.** `save` and `LCN.load` pickle the constructor
-  arguments and the weights. Training state is not saved.
+  arguments and the network. Training state is not saved.
 
 ---
 
@@ -402,13 +413,15 @@ Apache 2.0.
 |---------------|---------|
 | LCN | Locally Connected Network. Also the Python class, `hypercube_lcn.LCN`. |
 | Core, Training | The two C++ classes the Python class wraps: the network, and its trainer. |
-| dim | Hypercube dimension. Valid range [4, 24]. |
+| dim | Hypercube dimension. Valid range [7, 24]. |
 | N | Vertex count, N = 2<sup>dim</sup>. |
 | vertex | A cube address, an integer 0 .. N−1. Its neighbors are the dim addresses that differ from it in one bit. |
 | field | N floats, one per vertex. Inputs, outputs and full-length targets are fields. |
 | layer, depth, z_max | A layer is one step in which every vertex computes a new value from its neighbors and itself. The code calls it a depth; `z_max` is how many there are. |
 | lookback, gather_span | Each depth reads values from the last `gather_span` layers (2 to 6), not only the one before it. The input counts as one of them. |
 | self-tap | Each vertex's read of its own value, from every field in the lookback. Its weights, one number per layer and field, are shared by all vertices. |
+| scale | A trained number that turns stored weights into their values. All vertices share one per layer, bit and field. |
+| shared numbers | The scales and the self-tap numbers together: `net.shared`. |
 | Butterfly matrix, stage | Prior work related to this network: one large matrix written as a product of dim sparse matrices, the stages. Each stage mixes pairs of positions that differ in one bit. |
 | free hidden units | Vertices that carry neither input nor target: fed zeros, and ignored by the loss. |
 | short target | A target with fewer than N values. It is compared with the first vertices only. |

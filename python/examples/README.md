@@ -49,5 +49,5 @@ C++ compiler.
 
 | Symbol / term | Meaning |
 |---------------|---------|
-| N | Vertex count, N = 2<sup>dim</sup>. The script uses dim 6, so N = 64. |
+| N | Vertex count, N = 2<sup>dim</sup>. The script uses dim 7, so N = 128. |
 | vertex | A cube address, an integer 0 .. N−1. Its neighbors are the dim addresses that differ from it in one bit. |

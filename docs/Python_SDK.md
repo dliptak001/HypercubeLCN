@@ -29,6 +29,11 @@ Each vertex has its own weights for its neighbors' values. It also reads
 its own value from those same layers (the **self-tap**), through one
 trained number per depth and lookback step that all vertices share.
 
+**A weight is stored in two bytes,** as a whole number from −32767 to
+32767. All vertices share one trained **scale** for each depth, axis and
+lookback step, and the weight's value is scale × stored / 32768. Training
+changes the stored numbers directly. There is no float copy.
+
 The package is one class, `LCN`. It runs the network, trains it, and
 saves and loads it.
 
@@ -162,14 +167,14 @@ vertex and at its neighbor across bit 0.
 import numpy as np
 import hypercube_lcn as hl
 
-dim = 6
+dim = 7
 N = 1 << dim
 rng = np.random.default_rng(0)
 fields = rng.uniform(-1, 1, (256, N)).astype(np.float32)   # MUST be in [-1, 1]
 targets = (0.5 * (fields + fields[:, np.arange(N) ^ 1])).astype(np.float32)
 
 net = hl.LCN(dim=dim, gather_span=3,
-             lr=1e-2, lr_min_frac=0.05, restore_best=True)
+             lr=1e-2, lr_min_frac=0.01, restore_best=True)
 net.fit(fields, targets, epochs=40, batch_size=16, verbose=True)
 
 prediction = net.forward(fields[0])   # (N,) float32; new inputs MUST be in [-1, 1] too
@@ -237,15 +242,16 @@ process.
 
 ### Memory
 
-Training takes 12 bytes for each weight: 4 for the weight and 8 for the
+Training takes 3 bytes for each weight: 2 for the weight and 1 for the
 optimizer. On top of that come:
 
+- 4 × z_max × N floats, also for the optimizer
 - the batch's own fields: about (z_max + gather_span + 2) × N floats for
   each sample
-- with `restore_best`, 4 more bytes for each weight, once there is a best
+- with `restore_best`, 2 more bytes for each weight, once there is a best
   epoch to keep
 
-A network that only runs `forward` needs the 4 bytes for each weight, plus
+A network that only runs `forward` needs the 2 bytes for each weight, plus
 the fields of up to 16 samples.
 
 ## API reference
@@ -257,17 +263,14 @@ keyword-only.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `dim` | `int` | required | Hypercube dimension, **[4, 24]**. Choose it large enough that N = 2<sup>dim</sup> holds one sample. Any integer type, NumPy integers included. |
+| `dim` | `int` | required | Hypercube dimension, **[7, 24]**. Choose it large enough that N = 2<sup>dim</sup> holds one sample. Any integer type, NumPy integers included. |
 | `seed` | `int` | `934791766227647176` | Seed for the random initial weights. A seed gives the same weights on every platform. |
 | `z_max` | `int` | `0` | Number of depths (layers). **0 means use dim**; otherwise at least 2. Each depth passes values one step along the cube, so two vertices whose addresses differ in z bits need z depths to affect each other. The default, dim, covers every pair. |
 | `gather_span` | `int` | `3` | The lookback, **[2, 6]**: each depth reads the outputs of the last `gather_span` layers, with the input counted as one. A larger value adds weights in proportion. The Raman runs use 4. |
-| `lr` | `float` | `5e-3` | The learning rate at the start of training. Finite, > 0. |
-| `lr_min_frac` | `float` | `1.0` | The lowest learning rate, as a fraction of `lr`, **[0, 1]**. 1 means a constant rate. |
+| `lr` | `float` | `1e-2` | The learning rate at the start of training. Finite, > 0. The Raman and MNIST examples use the default. If the loss jumps up early in training, try a lower value. |
+| `lr_min_frac` | `float` | `1.0` | The lowest learning rate, as a fraction of `lr`, **[0, 1]**. 1 means a constant rate. The Raman and MNIST examples use 0.01. |
 | `lr_decay_epochs` | `int` | `0` | How many epochs the learning rate takes to fall to its lowest value. 0 means use `fit`'s `epochs`, or the `num_epochs` you give `set_epoch`. |
 | `restore_best` | `bool` | `False` | Keep the weights of the best epoch. `fit` puts them back at the end; it judges by training loss. Turn it on for real runs. |
-| `beta1` | `float` | `0.9` | Adam first-moment decay, **[0, 1)**. |
-| `beta2` | `float` | `0.999` | Adam second-moment decay, **[0, 1)**. |
-| `eps` | `float` | `1e-8` | Adam epsilon. Finite, > 0. |
 | `threads` | `int` | `1` | Threads to train and run on. 0 means half the logical processors. See [Threads](#threads). |
 
 ### Methods
@@ -276,8 +279,9 @@ keyword-only.
 |--------|--------------|
 | `forward(x)` | Runs the network on one field or many, whose values **must all be in [−1, 1]** (not checked), and returns the output as a new float32 array. |
 | `fit(fields, targets, *, epochs, batch_size=32, shuffle_seed=1, verbose=False)` | Trains on the whole sample set. **Every value in `fields` must be in [−1, 1]**; this is not checked. It shuffles, batches, and sets the learning rate each epoch. Ends on the best epoch if `restore_best` is on. Returns `self`. |
-| `step(fields, targets)` | Trains on one batch: one optimizer step. **Every value in `fields` must be in [−1, 1]**; this is not checked. Returns 0.5 × the sum of squared error over the batch, taken before the step. |
-| `gradient(fields, targets)` | Returns `(loss, grad)`: the loss and gradient `step` would use for this batch, in the same order as `weights`. Changes nothing. For checks and experiments; training does not need it. |
+| `step(fields, targets)` | Trains on one batch: one optimizer step. **Every value in `fields` must be in [−1, 1]**; this is not checked. The first step after construction, `load` or `reset` only measures how large the gradients are: it moves the shared numbers, but not `weights`. Returns 0.5 × the sum of squared error over the batch, taken before the step. |
+| `gradient(fields, targets)` | Returns `(loss, grad, shared_grad)`: the loss and gradient `step` would use for this batch. `grad` is in the same order as `weights`, and is for a weight's value, not for the stored number. `shared_grad` is in the same order as `shared`. Changes nothing. For checks and experiments; training does not need it. |
+| `load_weights(weights, shared)` | Replaces the whole network by another one's `weights` and `shared`. `weights` must be an int16 array. |
 | `set_epoch(epoch, num_epochs=0)` | Sets the learning rate for this epoch. It falls along a cosine curve from `lr` to `lr × lr_min_frac`, over `lr_decay_epochs` if that is set, else over `num_epochs`. With neither, the rate stays at `lr`. |
 | `observe(metric, epoch)` | Reports an epoch's score. Lower is better. Does nothing unless `restore_best` is on. |
 | `restore_best()` | Writes the best epoch's weights back into the network. |
@@ -295,11 +299,19 @@ yourself.
 | `dim`, `N` | The cube dimension and the vertex count, N = 2<sup>dim</sup>. |
 | `z_max` | The real depth count. A constructor 0 is already replaced by dim. |
 | `gather_span`, `seed` | As passed to the constructor. |
-| `num_weights` | (N × dim + 1) × gather_span × z_max. |
-| `weights` | A copy of all weights, as a float32 array: the neighbor weights, then the self-tap numbers. **Settable**; the length must be `num_weights`. |
+| `num_weights` | The number of neighbor weights: N × dim × gather_span × z_max. |
+| `weights` | A copy of the neighbor weights as stored, an int16 array of length `num_weights`. To change them, use `load_weights`. |
+| `shared` | A copy of the numbers all vertices share, a float32 array of length (dim + 1) × gather_span × z_max: the scales, then the self-tap numbers. |
 | `threads` | The number of threads in use. |
 | `lr` | The learning rate now in effect. |
 | `has_best`, `best_epoch`, `best_metric` | Whether a best epoch has been recorded, and its epoch and score. Before any: `False`, `-1`, `inf`. |
+
+To see the weights as plain numbers, apply the scales:
+
+```python
+taps = net.z_max * net.dim * net.gather_span      # one scale for each
+plain = net.shared[:taps, None] * net.weights.reshape(taps, net.N) / 32768
+```
 
 ## Input data layout
 
@@ -359,7 +371,8 @@ vertex `v`, in the units you scaled the targets to.
 
 `forward` returns `(count, N)` for many fields and `(N,)` for one.
 
-**Types.** Arrays are `float32`. Other dtypes are converted.
+**Types.** Inputs, targets and outputs are `float32`. Other dtypes are
+converted.
 
 ### Classification
 
@@ -419,7 +432,7 @@ Bad input raises `ValueError`:
 
 - A constructor setting out of range.
 - A wrong array shape or length, in `fit`, `step`, `gradient`,
-  `forward`, or an assignment to `weights`.
+  `forward` or `load_weights`.
 - An empty sample set, or `epochs` / `batch_size` below 1.
 
 **Input values outside [−1, 1] are NOT caught.** The package never looks
@@ -430,8 +443,8 @@ Other exception types:
 
 - **`TypeError`:** an argument of the wrong type, such as a float or a
   negative number for `z_max` or `gather_span`, or a positional argument
-  after `dim`. `LCN.load` also raises it for a pickle that is not an
-  `LCN`.
+  after `dim`. `load_weights` raises it for weights that are not int16,
+  and `LCN.load` for a pickle that is not an `LCN`.
 - **`MemoryError`:** the network does not fit in memory.
 
 ## Model persistence
@@ -444,7 +457,7 @@ net2 = hl.LCN.load("model.pkl")
 `save` writes a pickle file holding two things:
 
 - every constructor argument
-- all the weights
+- all the weights and shared numbers
 
 `load` rebuilds the network from the constructor arguments and puts the
 weights back. The optimizer state and the best-epoch record are not
@@ -463,28 +476,27 @@ trust.
 
 ### Without pickle
 
-The weights are an ordinary array, so you can store them any way you
-like (`np.save`, HDF5, a database):
+`weights` and `shared` are ordinary arrays, and together they are the
+whole network. You can store them any way you like (`np.savez`, HDF5, a
+database):
 
 ```python
-np.save("weights.npy", net.weights)
+np.savez("model.npz", weights=net.weights, shared=net.shared)
 
 net2 = hl.LCN(dim=net.dim, z_max=net.z_max, gather_span=net.gather_span)
-net2.weights = np.load("weights.npy")
+saved = np.load("model.npz")
+net2.load_weights(saved["weights"], saved["shared"])
 ```
 
-The new network must have the same `dim`, `z_max` and `gather_span`,
-or the weight count will not match and the assignment raises
-`ValueError`.
+The new network must have the same `dim`, `z_max` and `gather_span`.
 
 ### Files from older versions
 
-Each saved model records a pickle version; it is currently 4.
+Each saved model records a pickle version; it is currently 5.
 
 | Saved by | Loads? |
 |----------|--------|
-| 1.5.0 (pickle version 3) | Yes. It runs on one thread unless you give `load` another number. |
-| 1.4.0 or earlier (pickle version 1 or 2) | No. Those networks have no self-tap numbers; retrain. |
+| 2.0.0 or earlier (pickle version 4 or lower) | No. Those weights are floats; retrain. |
 | A newer release of this package | No. The error says to upgrade. |
 
 ## Dependencies
@@ -498,13 +510,16 @@ the package. Building from source needs the tools listed under
 | Symbol / term | Meaning |
 |---------------|---------|
 | LCN | The Python class: runs, trains, saves and loads a network. |
-| dim | Hypercube dimension. Valid range [4, 24]. |
+| dim | Hypercube dimension. Valid range [7, 24]. |
 | N | Vertex count, N = 2<sup>dim</sup>. |
 | vertex | A cube address, an integer 0 .. N−1. Its neighbors are the dim addresses that differ from it in one bit. |
 | field | N floats, one per vertex. Inputs, outputs and full-length targets are fields. |
 | depth, z_max | A depth is one layer: every vertex computes a new value from its neighbors and itself. A pass runs z_max of them. |
 | lookback, gather_span | Each depth reads values from the last `gather_span` layers (2 to 6), not only the one before it. The input counts as one of them. |
 | self-tap | Each vertex's read of its own value, from every layer in the lookback. Its weights, one number per depth and lookback step, are shared by all vertices. |
+| axis | One of the dim directions of the cube. The neighbor along axis a differs in bit a. |
+| scale | A trained number per depth, axis and lookback step, shared by all vertices. A weight's value is scale × stored / 32768. |
+| shared numbers | The scales and the self-tap numbers together: `shared`. |
 | batch | The samples one `step` trains on. |
 | striped target | A class target on all N vertices: vertex v belongs to class v % num_classes; +1 on the correct class's vertices, −1 on the others. |
 | short target | A class target on the first num_classes vertices only: +1 at the label, −1 elsewhere. |

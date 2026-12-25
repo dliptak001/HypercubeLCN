@@ -29,10 +29,15 @@ Each vertex has its own weights for its neighbors' values. It also reads
 its own value from those same layers (the **self-tap**), through one
 trained number per depth and lookback step that all vertices share.
 
+**A weight is stored in two bytes,** as a whole number from −32767 to
+32767. All vertices share one trained **scale** for each depth, axis and
+lookback step, and the weight's value is scale × stored / 32768. Training
+changes the stored numbers directly. There is no float copy.
+
 The library is two classes:
 
 - `Core` owns the weights and runs the forward pass.
-- `Training` runs the pass backwards and steps the weights with Adam.
+- `Training` runs the pass backwards and steps the weights.
 
 They live in `Core.h` and `Training.h` at the repository root, written in
 C++23 with no dependencies beyond the standard library.
@@ -62,7 +67,7 @@ The library target is **`HypercubeLCNCore`**: `Core.cpp`,
 `Training.cpp` and `Workers.cpp` as a static library, with the
 repository root as its public include directory. If you compile the
 sources yourself, copy the headers beside them too: `Core.h`,
-`Training.h`, `AlignedFloats.h`, `Kernels.h`, `Rng.h`, `Shape.h` and
+`Training.h`, `AlignedBlock.h`, `Kernels.h`, `Rng.h`, `Shape.h` and
 `Workers.h`. Your code includes only the first two. On Linux, also link
 the system's thread library (`-pthread`).
 
@@ -142,7 +147,7 @@ Data locations and run notes: [examples/README.md](../examples/README.md).
 ## Quick start
 
 A complete toy regression. It compiles as shown. Built with GCC in
-Release, the printed loss falls from about 2.5 to about 0.01; the exact
+Release, the printed loss falls from about 12 to about 0.08; the exact
 figures depend on the compiler and its standard library.
 
 ```cpp
@@ -154,12 +159,12 @@ figures depend on the compiler and its standard library.
 
 int main() {
     CoreConfig cfg;
-    cfg.dim = 5;               // N = 32
+    cfg.dim = 7;               // N = 128
     cfg.gather_span = 3;
 
     TrainingConfig tcfg;
     tcfg.lr = 1e-2f;
-    tcfg.lr_min_frac = 0.05f;  // cosine decay to 5 % of lr
+    tcfg.lr_min_frac = 0.01f;  // cosine decay to 1 % of lr
 
     auto core = Core::Create(cfg);
     Training train(*core, tcfg);
@@ -245,7 +250,7 @@ config and throw `std::invalid_argument` on a value out of range.
 
 ```cpp
 struct CoreConfig {
-    size_t dim = 8;           // hypercube dimension [4, 24]; N = 1 << dim
+    size_t dim = 8;           // hypercube dimension [7, 24]; N = 1 << dim
     uint64_t seed = ...;      // seed for the random initial weights
     size_t z_max = 0;         // depths; 0 = use dim, else must be >= 2
     size_t gather_span = 3;   // lookback: layers each depth reads [2, 6]
@@ -254,13 +259,10 @@ struct CoreConfig {
 };
 
 struct TrainingConfig {
-    float lr = 5e-3f;           // learning rate at the start (finite, > 0)
+    float lr = 1e-2f;           // learning rate at the start (finite, > 0)
     float lr_min_frac = 1.f;    // lowest rate = lr * lr_min_frac; [0, 1]; 1 = constant
     int lr_decay_epochs = 0;    // epochs the lr decay takes; 0 = SetEpoch's num_epochs
     bool restore_best = false;  // keep the weights of the best epoch
-    float beta1 = 0.9f;         // Adam first-moment decay [0, 1)
-    float beta2 = 0.999f;       // Adam second-moment decay [0, 1)
-    float eps = 1e-8f;          // Adam epsilon (finite, > 0)
 };
 ```
 
@@ -271,6 +273,7 @@ struct TrainingConfig {
 | `gather_span` | The lookback: each depth reads the outputs of the last `gather_span` layers, with the input counted as one. A larger value adds weights in proportion. The Raman runs use 4. |
 | `seed` | Any value. A seed gives the same starting weights on every compiler and platform. |
 | `threads` | See [Threads](#threads). |
+| `lr`, `lr_min_frac` | The Raman and MNIST examples use 0.01 for both: the rate begins at 0.01 and falls to 1 % of that. If the loss jumps up early in training, try a lower `lr`. |
 | `restore_best` | Turn it on for real runs, and give `Observe` a validation score. |
 
 ### Core
@@ -281,8 +284,9 @@ struct TrainingConfig {
 | `Forward(input)` | Runs one pass on one input field, a span of N floats. **Every value must be in [−1, 1]**; this is not checked. Read the result with `Output()`. |
 | `Forward(inputs, outputs)` | Runs many fields, one after another in `inputs`, and writes their outputs to `outputs`. **Every value must be in [−1, 1]**; this is not checked. Leaves `Output()` as it was. |
 | `Output()` | The result of the last one-field `Forward`: N floats, valid until the next one. Zeros before the first. |
-| `Weights()` | All weights, as a span of `(N × dim + 1) × gather_span × z_max` floats: the neighbor weights, then the self-tap numbers. `Core.h` documents the order. |
-| `LoadWeights(weights)` | Replaces all weights. Throws unless the count is exact. |
+| `Weights()` | The neighbor weights as stored: a span of `N × dim × gather_span × z_max` values of type `int16_t`. `Core.h` documents the order. |
+| `Shared()` | The numbers all vertices share: a span of `(dim + 1) × gather_span × z_max` floats, the scales and then the self-tap numbers. |
+| `LoadWeights(weights, shared)` | Replaces the whole network by another one's `Weights()` and `Shared()`. Throws unless both counts are exact. |
 | `Threads()`, `PinnedThreads()` | The number of threads in use, and how many are tied to a fast core. |
 | `Dim()`, `N()`, `ZMax()`, `GatherSpan()`, `Seed()` | The values the network was built with. `ZMax()` is the real depth count, never the 0 placeholder. |
 | `Config()` | The same values as a `CoreConfig`. |
@@ -295,8 +299,8 @@ an output confined to (−1, 1), apply `std::tanh` to `Output()` yourself.
 | Member | What it does |
 |--------|--------------|
 | `Training(core, cfg)` | Binds a trainer to a `Core`, which must outlive it. Throws on a bad config. |
-| `Step(inputs, targets)` | Trains on one batch: forward, loss, gradient and one Adam step. `inputs` holds the samples one after another, N floats each, **every value in [−1, 1]** (not checked). `targets` holds one target for each. Targets shorter than N are compared with the first vertices only. Returns 0.5 × the sum of squared error over the batch, taken before the step. |
-| `Gradient(inputs, targets, grad)` | Writes the gradient `Step` would use for this batch, laid out like `Weights()`, and returns the loss. Changes nothing. For checks and experiments; training does not need it. |
+| `Step(inputs, targets)` | Trains on one batch: forward, loss, gradient and one step. `inputs` holds the samples one after another, N floats each, **every value in [−1, 1]** (not checked). `targets` holds one target for each. Targets shorter than N are compared with the first vertices only. Returns 0.5 × the sum of squared error over the batch, taken before the step. |
+| `Gradient(inputs, targets, grad)` | Writes the gradient `Step` would use for this batch and returns the loss. `grad` holds one float for each of `Weights()`, then one for each of `Shared()`. A weight's gradient is for its value, not for the stored number. Changes nothing. For checks and experiments; training does not need it. |
 | `SetEpoch(epoch, num_epochs)` | Sets the learning rate for this epoch. It falls along a cosine curve from `lr` to `lr × lr_min_frac`, over `lr_decay_epochs` if that is set, else over `num_epochs`. With neither, the rate stays at `lr`. |
 | `Lr()` | The learning rate now in effect. |
 | `Observe(metric, epoch)` | Reports an epoch's score. Lower is better. Does nothing unless `restore_best` is on. |
@@ -305,6 +309,23 @@ an output confined to (−1, 1), apply `std::tanh` to `Output()` yourself.
 | `Reset()` | Returns the trainer to its just-constructed state. The weights are untouched. |
 | `Config()` | The `TrainingConfig` it was built with. |
 | `CosineLR(lr_max, lr_min, epoch, num_epochs)` | The formula `SetEpoch` uses, as a free function. |
+
+### How a step works
+
+You need none of this to train, but it explains what you may see.
+
+- **Steps are smaller than the stored numbers can show.** The change to a
+  weight is often a small part of one stored step. It is rounded up or
+  down at random, with the odds set so that small changes add up
+  correctly. The random numbers follow from `seed` and the step count, so
+  a run can be repeated exactly.
+- **The first `Step` only measures.** It finds how large the gradients
+  usually are. It moves the shared numbers, but no neighbor weight. A
+  loaded model starts this way too, and so does a trainer after `Reset`.
+- **A step's length hardly depends on the batch size.** Each gradient is
+  divided by its usual size.
+- **One unusual batch cannot throw the weights far off.** A gradient
+  counts as at most 4 times its usual size.
 
 ### Threads
 
@@ -332,16 +353,17 @@ Separate pairs share nothing and may run side by side.
 
 ### Memory
 
-Training takes 12 bytes for each weight: 4 for the weight and 8 for
-Adam's two running averages. The gradient is never stored. On top of
+Training takes 3 bytes for each weight: 2 for the weight and 1 for the
+direction it has been moving in. The gradient is never stored. On top of
 that come:
 
+- 4 × z_max × N floats for the usual sizes of errors and values
 - the batch's own fields: about (z_max + gather_span + 2) × N floats for
   each sample
-- with `restore_best`, 4 more bytes for each weight, once there is a best
+- with `restore_best`, 2 more bytes for each weight, once there is a best
   epoch to keep
 
-A network that only runs `Forward` needs the 4 bytes for each weight, plus
+A network that only runs `Forward` needs the 2 bytes for each weight, plus
 the fields of up to 16 samples.
 
 ## Input data layout
@@ -407,7 +429,7 @@ All targets in a batch have the same length.
 **Length checks.** `Forward` and `Step` take a `std::span` and throw on a
 length that does not fit.
 
-**Types.** Every value is `float`. Sizes and indices are `size_t`.
+**Types.** Every input, output and target value is `float`. Sizes and indices are `size_t`.
 
 ### Classification
 
@@ -491,28 +513,31 @@ If the system cannot start the threads, `Core::Create` throws
 ## Model persistence
 
 The library does not read or write files. Saving and loading a model is
-your code's job, and a model is exactly two things:
+your code's job, and a model is exactly three things:
 
 - its `CoreConfig`, from `core->Config()`
 - its weights, from `core->Weights()`
+- its shared numbers, from `core->Shared()`
 
-**To save:** write those two things to a file, in any format you like.
+**To save:** write those three things to a file, in any format you like.
 
 **To load:**
 
-1. Read the config and the weights back.
+1. Read all three back.
 2. Build the network: `Core::Create(config)`.
-3. Put the weights in: `core->LoadWeights(weights)`.
+3. Put the weights in: `core->LoadWeights(weights, shared)`.
 
 A minimal version, with `<fstream>`:
 
 ```cpp
 // save
 const CoreConfig cfg = core->Config();
-const std::span<const float> w = core->Weights();
+const std::span<const int16_t> w = core->Weights();
+const std::span<const float> shared = core->Shared();
 std::ofstream out("model.bin", std::ios::binary);
 out.write(reinterpret_cast<const char*>(&cfg), sizeof cfg);
-out.write(reinterpret_cast<const char*>(w.data()), w.size() * sizeof(float));
+out.write(reinterpret_cast<const char*>(w.data()), w.size_bytes());
+out.write(reinterpret_cast<const char*>(shared.data()), shared.size_bytes());
 out.close();
 
 // load
@@ -520,14 +545,18 @@ CoreConfig cfg2;
 std::ifstream in("model.bin", std::ios::binary);
 in.read(reinterpret_cast<char*>(&cfg2), sizeof cfg2);
 auto core2 = Core::Create(cfg2);
-std::vector<float> w2(core2->Weights().size());
-in.read(reinterpret_cast<char*>(w2.data()), w2.size() * sizeof(float));
-core2->LoadWeights(w2);
+std::vector<int16_t> w2(core2->Weights().size());
+std::vector<float> shared2(core2->Shared().size());
+in.read(reinterpret_cast<char*>(w2.data()), w2.size() * sizeof(int16_t));
+in.read(reinterpret_cast<char*>(shared2.data()), shared2.size() * sizeof(float));
+core2->LoadWeights(w2, shared2);
 ```
 
-This writes the raw bytes of the struct and the floats, so the file is
+This writes the raw bytes of the struct and the numbers, so the file is
 only readable by a program built the same way. A real format would
 write each field explicitly.
+
+Weights saved by 2.0.0 or earlier were floats and do not load. Retrain.
 
 ## Dependencies
 
@@ -538,14 +567,17 @@ the datasets described in [examples/README.md](../examples/README.md).
 
 | Symbol / term | Meaning |
 |---------------|---------|
-| Core, Training | The network (weights, forward pass and threads), and its trainer (backward pass and Adam). |
-| dim | Hypercube dimension. Valid range [4, 24]. |
+| Core, Training | The network (weights, forward pass and threads), and its trainer (backward pass and steps). |
+| dim | Hypercube dimension. Valid range [7, 24]. |
 | N | Vertex count, N = 2<sup>dim</sup>. |
 | vertex | A cube address, an integer 0 .. N−1. Its neighbors are the dim addresses that differ from it in one bit. |
 | field | N floats, one per vertex. Inputs, outputs and full-length targets are fields. |
 | depth, z_max | A depth is one layer: every vertex computes a new value from its neighbors and itself. A pass runs z_max of them. |
 | lookback, gather_span | Each depth reads values from the last `gather_span` layers (2 to 6), not only the one before it. The input counts as one of them. |
 | self-tap | Each vertex's read of its own value, from every layer in the lookback. Its weights, one number per depth and lookback step, are shared by all vertices. |
+| axis | One of the dim directions of the cube. The neighbor along axis a differs in bit a. |
+| scale | A trained number per depth, axis and lookback step, shared by all vertices. A weight's value is scale × stored / 32768. |
+| shared numbers | The scales and the self-tap numbers together: `Shared()`. |
 | batch | The samples one `Step` trains on. |
 | striped target | A class target on all N vertices: vertex v belongs to class v % num_classes; +1 on the correct class's vertices, −1 on the others. |
 | short target | A class target on the first num_classes vertices only: +1 at the label, −1 elsewhere. |

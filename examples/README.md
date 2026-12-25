@@ -38,7 +38,7 @@ is the `AxisGray` mode of [common/Embedding.h](common/Embedding.h).
 in `MakeCoreConfig()`, `MakeTrainConfig()` and `MakeGridConfig()`:
 
 - `z_max = 6`, `gather_span = 4`
-- learning rate `5e-3`, falling to 1 % of that
+- learning rate `1e-2`, falling to 1 % of that
 - `restore_best` on
 - `kEpochs = 350`, `kBatch = 24`
 
@@ -51,8 +51,8 @@ The same task on a dim-12 cube. The spectrum uses 2048 of the 4096
 vertices. The other 2048 are free hidden units: their input is zero,
 and the loss ignores their output.
 
-It scores 1.451 validation RMSE against the baseline's 1.477, and
-trains in 4 min 3 s against 2 min 16 s.
+It scores 1.334 validation RMSE against the baseline's 1.446, and
+trains in 3 min 52 s against 2 min 7 s.
 
 The write-up and results are in
 [RamanBaselineNarrowIO/README.md](RamanBaselineNarrowIO/README.md).
@@ -73,7 +73,7 @@ the LCN:
 - **Noise sweep (optional):** scores the trained network on test images
   with increasing added noise.
 
-The recorded run scores 99.24 % test accuracy and trains in 4.9
+The recorded run scores 99.32 % test accuracy and trains in 4.6
 minutes. The write-up, the results and the data files it needs are in
 [mnist/README.md](mnist/README.md).
 
@@ -131,10 +131,11 @@ validation RMSE, not the last one.
 
 **The weight file.** Its path is `kRamanModelStem` plus `.w`, under
 `C:/HypercubeLCN/RamanModels/`. The file starts with a four-character
-tag, `LCN4`, that marks it as this format. After the tag come dim,
+tag, `LCN5`, that marks it as this format. After the tag come dim,
 `z_max`, `gather_span`, and the extractor's placement (mode and shape),
-then the weights. Loading refuses a file whose tag or any of those
-values does not match.
+then the weights and the shared numbers. Loading refuses a file whose
+tag or any of those values does not match. Files from 2.0.0 or earlier
+are refused; train again.
 
 **Scoring without training.** Set `kSkipTrain = true` to load an
 already-saved `.w` file and score it.
@@ -217,5 +218,6 @@ path; only its config and entry points are its own.
 | gather_span | The lookback: how many of the most recent layers each depth reads. |
 | free hidden units | Vertices that carry neither input nor target: fed zeros, and ignored by the loss. |
 | restore_best | Keep the weights of the epoch with the lowest validation RMSE. |
-| .w file, LCN4 | The saved weights, and the four-character tag at the start of the file. |
+| shared numbers | The few trained numbers that all vertices share: `Core::Shared()`. |
+| .w file, LCN5 | The saved weights, and the four-character tag at the start of the file. |
 | manifest.txt | The extractor's record of model, split and indices, read by `plot_extracted.py`. |

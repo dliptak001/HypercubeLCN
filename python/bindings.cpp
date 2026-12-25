@@ -21,19 +21,22 @@
 namespace py = pybind11;
 
 using FloatArray = py::array_t<float, py::array::c_style | py::array::forcecast>;
+using WeightArray = py::array_t<int16_t, py::array::c_style>;
 
 namespace {
 
-std::span<const float> view(const FloatArray& a)
+template <class T, int Flags>
+std::span<const T> view(const py::array_t<T, Flags>& a)
 {
     return {a.data(), static_cast<size_t>(a.size())};
 }
 
-py::array_t<float> to_array(std::span<const float> v)
+template <class T>
+py::array_t<T> to_array(std::span<const T> v)
 {
-    py::array_t<float> arr(v.size());
+    py::array_t<T> arr(static_cast<py::ssize_t>(v.size()));
     if (!v.empty())
-        std::memcpy(arr.mutable_data(), v.data(), v.size() * sizeof(float));
+        std::memcpy(arr.mutable_data(), v.data(), v.size_bytes());
     return arr;
 }
 
@@ -84,13 +87,19 @@ PYBIND11_MODULE(_core, m)
 
         .def("weights", [](const Core& self) {
             return to_array(self.Weights());
-        }, "Copy of all trainable weights: the neighbor weights (depth, axis, "
-           "tap, vertex), then the self-tap numbers (depth, tap).")
+        }, "Copy of the neighbor weights as stored, int16 (depth, axis, tap, "
+           "vertex). A weight is its tap's scale * stored / 32768.")
 
-        .def("load_weights", [](Core& self, FloatArray w) {
-            self.LoadWeights(view(w));
-        }, py::arg("weights"),
-           "Replace all weights; length must equal len(weights()).")
+        .def("shared", [](const Core& self) {
+            return to_array(self.Shared());
+        }, "Copy of the numbers all vertices share: the scales (depth, axis, "
+           "tap), then the self-tap numbers (depth, tap).")
+
+        .def("load_weights", [](Core& self, WeightArray w, FloatArray shared) {
+            self.LoadWeights(view(w), view(shared));
+        }, py::arg("weights"), py::arg("shared"),
+           "Replace the whole network by another one's weights() and "
+           "shared(). Both lengths must match.")
 
         .def_property_readonly("dim", &Core::Dim)
         .def_property_readonly("N", &Core::N)
@@ -100,32 +109,28 @@ PYBIND11_MODULE(_core, m)
         .def_property_readonly("threads", &Core::Threads)
         .def_property_readonly("num_weights", [](const Core& self) {
             return self.Weights().size();
+        })
+        .def_property_readonly("num_shared", [](const Core& self) {
+            return self.Shared().size();
         });
 
     // keep_alive<1, 2>: the Training instance pins its Core — the C++ side
     // holds a bare reference, so the Core must outlive the Training.
     py::class_<Training>(m, "_Training")
         .def(py::init([](Core& core, float lr, float lr_min_frac,
-                         int lr_decay_epochs, bool restore_best,
-                         float beta1, float beta2, float eps) {
+                         int lr_decay_epochs, bool restore_best) {
             TrainingConfig cfg;
             cfg.lr              = lr;
             cfg.lr_min_frac     = lr_min_frac;
             cfg.lr_decay_epochs = lr_decay_epochs;
             cfg.restore_best    = restore_best;
-            cfg.beta1           = beta1;
-            cfg.beta2           = beta2;
-            cfg.eps             = eps;
             return std::make_unique<Training>(core, cfg);
         }),
             py::arg("core"),
-            py::arg("lr")              = 5e-3f,
+            py::arg("lr")              = 1e-2f,
             py::arg("lr_min_frac")     = 1.0f,
             py::arg("lr_decay_epochs") = 0,
             py::arg("restore_best")    = false,
-            py::arg("beta1")           = 0.9f,
-            py::arg("beta2")           = 0.999f,
-            py::arg("eps")             = 1e-8f,
             py::keep_alive<1, 2>())
 
         .def("step", [](Training& self, FloatArray inputs, FloatArray targets) {
@@ -134,27 +139,28 @@ PYBIND11_MODULE(_core, m)
             py::gil_scoped_release release;
             return self.Step(x, y);
         }, py::arg("inputs"), py::arg("targets"),
-           "Train on one batch: forward, loss, gradient and one Adam step. "
+           "Train on one batch: forward, loss, gradient and one step. "
            "Inputs are length-N fields one after another; targets are as "
            "many targets of 1 .. N values, one after another. A target "
            "shorter than N covers vertices 0..len-1 only. Returns half the "
            "sum of squared errors over the batch, taken before the step.")
 
         .def("gradient", [](Training& self, FloatArray inputs,
-                            FloatArray targets, size_t num_weights) {
+                            FloatArray targets, size_t length) {
             const auto x = view(inputs);
             const auto y = view(targets);
-            py::array_t<float> grad(static_cast<py::ssize_t>(num_weights));
-            const std::span<float> g{grad.mutable_data(), num_weights};
+            py::array_t<float> grad(static_cast<py::ssize_t>(length));
+            const std::span<float> g{grad.mutable_data(), length};
             float loss = 0.f;
             {
                 py::gil_scoped_release release;
                 loss = self.Gradient(x, y, g);
             }
             return py::make_tuple(loss, grad);
-        }, py::arg("inputs"), py::arg("targets"), py::arg("num_weights"),
+        }, py::arg("inputs"), py::arg("targets"), py::arg("length"),
            "The loss and gradient step() would use for this batch, as "
-           "(loss, grad). Changes nothing.")
+           "(loss, grad). grad holds one value per neighbor weight, then one "
+           "per shared number; length is their total. Changes nothing.")
 
         .def("set_epoch", &Training::SetEpoch,
              py::arg("epoch"), py::arg("num_epochs") = 0,
@@ -173,11 +179,11 @@ PYBIND11_MODULE(_core, m)
 
         .def("restore_best", &Training::RestoreBest,
              "Write the best-metric snapshot back into the core (no-op if "
-             "restore_best is off or there is none). Adam state is not "
-             "rewound.")
+             "restore_best is off or there is none). The running averages "
+             "are not rewound.")
 
         .def("reset", &Training::Reset,
-             "Clear the Adam moments, step count and the best snapshot, and "
+             "Clear the running averages, step count and the best snapshot, and "
              "set lr back to its start. Core weights are untouched.")
 
         .def_property_readonly("lr", &Training::Lr)

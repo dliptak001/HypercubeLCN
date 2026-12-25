@@ -1,5 +1,27 @@
 # HypercubeLCN - Change Log
 
+## Unreleased
+Weights are now stored and trained in two bytes instead of four. Training takes 3 bytes of memory for each weight (was 12), plus the fields of the batch, and a network that only runs forward takes 2 (was 4). **Models saved by 2.0.0 or earlier do not load; retrain them.**
+
+### The network
+- Store each neighbor weight as a whole number from -32767 to 32767. All vertices share one trained scale for each depth, axis and tap, and the weight is `scale * stored / 32768`. The self-tap numbers stay floats.
+- Training changes the two-byte weights directly, without a float copy. Changes smaller than one stored step are rounded up or down at random, so that they still add up. The random numbers follow from the seed, so a run can be repeated exactly, and the result is still the same for any number of threads.
+- One unusual batch can no longer throw the weights far off: a gradient counts as at most 4 times its usual size.
+- The smallest `dim` is 7 (was 4).
+
+### What you need to change
+- Retrain saved models. The Python package refuses older pickles, and the Raman examples refuse older `.w` files, each with a message that says to retrain.
+- Remove `beta1`, `beta2` and `eps`. Training has three settings left, `lr`, `lr_min_frac` and `lr_decay_epochs`, and the `restore_best` switch.
+- Check your learning rate. The default `lr` is 0.01 (was 0.005), and a rate tuned for 2.0.0 may not be the best one now.
+- C++: `Core::Weights()` is a span of `int16_t` and holds the neighbor weights only. `Core::Shared()` holds the scales and the self-tap numbers. Save both, and pass both to `LoadWeights(weights, shared)`. `Training::Gradient` writes one value for each of the first, then one for each of the second.
+- C++: if you compile the sources yourself, `AlignedFloats.h` is now `AlignedBlock.h`.
+- Python: `weights` is int16 and can no longer be assigned to. Use `load_weights(weights, shared)`, with the new `shared` property. `gradient` returns `(loss, grad, shared_grad)`, and `num_weights` counts the neighbor weights only.
+
+### Examples
+- The learning rate is 0.01, falling to 1 % of that, in all three. It was 0.005, falling to 1 % for Raman and 5 % for MNIST.
+- Raman: validation RMSE is 1.446 at dim 11 (was 1.477) and 1.334 at dim 12 (was 1.451), with the same networks and seed. The run times and figures are updated to match.
+- MNIST: 99.32 % test accuracy (was 99.24 %), with the same network and seed.
+
 ## v2.0.0 (Dec 25, 2026)
 Training now takes a whole batch in one call, and the library does its own threading. Training takes 12 bytes of memory for each weight, whatever the number of threads, plus the fields of the batch. It used to take 16 bytes plus 4 more for each thread when several shared the work. **Code that calls the trainer needs changes; saved models still load.**
 

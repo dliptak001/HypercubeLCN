@@ -15,7 +15,7 @@ Quick start::
     # fields: (num_samples, N) float32, every value in [-1, 1]
     # targets: (num_samples, N) float32, scaled to match
     net = hl.LCN(dim=11, gather_span=4,
-                 lr=5e-3, lr_min_frac=0.05, restore_best=True)
+                 lr=1e-2, lr_min_frac=0.01, restore_best=True)
     net.fit(fields_train, targets_train, epochs=30, batch_size=48)
     outputs = net.forward(fields_test)       # (num_samples, N)
 
@@ -47,8 +47,8 @@ from ._version import __version__
 
 __all__ = ["LCN", "__version__"]
 
-# Valid hypercube dimensions (matches the C++ Core constructor [4, 24] check).
-_DIM_MIN = 4
+# Valid hypercube dimensions (matches the C++ Core constructor [7, 24] check).
+_DIM_MIN = 7
 _DIM_MAX = 24
 
 
@@ -77,7 +77,7 @@ class LCN:
     Parameters
     ----------
     dim : int
-        Hypercube dimension (4-24). N = 2^dim field length.
+        Hypercube dimension (7-24). N = 2^dim field length.
     seed : int
         Weight-init seed. Each weight is close to normal, with standard
         deviation 1 / sqrt(dim * gather_span) and never beyond 6 standard
@@ -87,8 +87,7 @@ class LCN:
     gather_span : int
         Lookback window width in fields, 2-6. Default: 3.
     lr : float
-        Adam step size, and where the cosine schedule starts.
-        Default: 5e-3.
+        Step size, and where the cosine schedule starts. Default: 1e-2.
     lr_min_frac : float
         Cosine floor as a fraction of ``lr``, in [0, 1]; 1 = constant lr.
     lr_decay_epochs : int
@@ -99,8 +98,6 @@ class LCN:
         Snapshot the weights on each new low metric passed to
         :meth:`observe` and restore the best with :meth:`restore_best`.
         :meth:`fit` observes its mean training loss. Default: False.
-    beta1, beta2, eps : float
-        Adam moments and denominator floor.
     threads : int
         Threads that training and :meth:`forward` run on. 0 = half the
         logical processors. Results are the same for any number. A small
@@ -112,13 +109,15 @@ class LCN:
     This class is **not thread-safe** for concurrent calls from multiple
     threads.
 
-    Training needs 12 bytes per weight in all, plus the batch's own
-    fields: about (z_max + gather_span + 2) * N floats per sample. A
-    network that only runs :meth:`forward` needs 4 bytes per weight.
+    A weight is stored in two bytes. Training needs 3 bytes per weight in
+    all, plus 4 * z_max * N floats, plus the batch's own fields: about
+    (z_max + gather_span + 2) * N floats per sample. A network that only
+    runs :meth:`forward` needs 2 bytes per weight.
 
-    The gradient is a **sum** over the batch (not a mean). Adam divides
-    each step by the gradient's own running magnitude, so the batch-size
-    factor largely cancels out of the step length.
+    The gradient is a **sum** over the batch (not a mean). Each step is
+    divided by the usual size of the gradient, so the batch-size factor
+    largely cancels out of the step length. The very first step measures
+    those sizes: it moves only the shared numbers (:attr:`shared`).
     """
 
     def __init__(
@@ -128,13 +127,10 @@ class LCN:
         seed: int = 934791766227647176,
         z_max: int = 0,
         gather_span: int = 3,
-        lr: float = 5e-3,
+        lr: float = 1e-2,
         lr_min_frac: float = 1.0,
         lr_decay_epochs: int = 0,
         restore_best: bool = False,
-        beta1: float = 0.9,
-        beta2: float = 0.999,
-        eps: float = 1e-8,
         threads: int = 1,
     ):
         # Any integer type (a NumPy integer included), but not a float or
@@ -157,9 +153,6 @@ class LCN:
             "lr_min_frac": lr_min_frac,
             "lr_decay_epochs": lr_decay_epochs,
             "restore_best": restore_best,
-            "beta1": beta1,
-            "beta2": beta2,
-            "eps": eps,
             "threads": threads,
         }
         self._core = _Core(
@@ -169,7 +162,6 @@ class LCN:
         self._train = _Training(
             self._core, lr=lr, lr_min_frac=lr_min_frac,
             lr_decay_epochs=lr_decay_epochs, restore_best=restore_best,
-            beta1=beta1, beta2=beta2, eps=eps,
         )
 
     # ── Inference ──
@@ -246,7 +238,7 @@ class LCN:
         and the best weights are restored at the end; that is the training
         loss, so for model selection on held-out data drive :meth:`observe`
         yourself. Calling fit again continues from the current weights and
-        Adam state, with the schedule and shuffle restarted (use
+        running averages, with the schedule and shuffle restarted (use
         :meth:`reset` first for a fresh optimizer).
 
         Parameters
@@ -262,7 +254,7 @@ class LCN:
         epochs : int
             Number of passes over the set.
         batch_size : int
-            Samples per Adam step. A short tail that cannot fill a batch
+            Samples per step. A short tail that cannot fill a batch
             is dropped each epoch, so every step sees ``batch_size``
             samples. A set smaller than one batch is used whole.
         shuffle_seed : int
@@ -322,7 +314,7 @@ class LCN:
     # ── Training (custom loop) ──
 
     def step(self, fields: np.ndarray, targets: np.ndarray) -> float:
-        """Train on one batch: forward, loss, gradient, and one Adam step
+        """Train on one batch: forward, loss, gradient, and one step
         at the current :attr:`lr`.
 
         Parameters
@@ -347,14 +339,19 @@ class LCN:
 
     def gradient(self, fields: np.ndarray, targets: np.ndarray):
         """The loss and gradient :meth:`step` would use for this batch, as
-        ``(loss, grad)``, for checks and experiments. Changes nothing.
+        ``(loss, grad, shared_grad)``, for checks and experiments. Changes
+        nothing.
 
-        ``grad`` is laid out as :attr:`weights`. Training never needs this
-        call; it takes the memory :meth:`step` saves.
+        ``grad`` is laid out as :attr:`weights`. It is with respect to the
+        weights themselves (scale * stored / 32768), not to the stored
+        numbers. ``shared_grad`` is laid out as :attr:`shared`. Training
+        never needs this call; it takes the memory :meth:`step` saves.
         """
         fields, targets = self._as_batch(fields, targets)
-        loss, grad = self._train.gradient(fields, targets, self.num_weights)
-        return float(loss), grad
+        count = self.num_weights
+        loss, grad = self._train.gradient(
+            fields, targets, count + int(self._core.num_shared))
+        return float(loss), grad[:count], grad[count:]
 
     def set_epoch(self, epoch: int, num_epochs: int = 0) -> None:
         """Set :attr:`lr` for this epoch from the cosine schedule, which
@@ -371,12 +368,12 @@ class LCN:
 
     def restore_best(self) -> None:
         """Write the best-metric snapshot back into the network. No-op if
-        ``restore_best`` is off or nothing was snapshotted. Adam state is
-        not rewound."""
+        ``restore_best`` is off or nothing was snapshotted. The running
+        averages are not rewound."""
         self._train.restore_best()
 
     def reset(self) -> None:
-        """Clear the training state: Adam moments and step count, the
+        """Clear the training state: running averages and step count, the
         learning rate (back to ``lr``), and the best snapshot. Weights are
         untouched."""
         self._train.reset()
@@ -385,24 +382,44 @@ class LCN:
 
     @property
     def weights(self) -> np.ndarray:
-        """Copy of all trainable weights: first the neighbor weights,
-        packed depth, axis, tap, vertex (vertex is the fastest index),
-        then the self-tap numbers, packed depth, tap. Length
-        (N * dim + 1) * gather_span * z_max. Tap 0 is the oldest field in
-        the lookback, tap gather_span - 1 the newest.
+        """Copy of the neighbor weights as they are stored: int16, packed
+        depth, axis, tap, vertex (vertex is the fastest index). Length
+        N * dim * gather_span * z_max. Tap 0 is the oldest field in the
+        lookback, tap gather_span - 1 the newest.
 
-        Settable with an array of exactly that length."""
+        All vertices share one scale for each depth, axis and tap, and a
+        weight is scale * stored / 32768. In plain numbers, all weights
+        are::
+
+            taps = net.z_max * net.dim * net.gather_span
+            net.shared[:taps, None] * net.weights.reshape(taps, net.N) / 32768
+        """
         return self._core.weights()
 
-    @weights.setter
-    def weights(self, w: np.ndarray) -> None:
-        w = _to_float32(np.ravel(w))
-        if w.size != self.num_weights:
+    @property
+    def shared(self) -> np.ndarray:
+        """Copy of the float32 numbers that all vertices share: first the
+        scales of :attr:`weights`, packed depth, axis, tap, then the
+        self-tap numbers, packed depth, tap. Length
+        (dim + 1) * gather_span * z_max."""
+        return self._core.shared()
+
+    def load_weights(self, weights: np.ndarray, shared: np.ndarray) -> None:
+        """Replace the whole network by another one's :attr:`weights` and
+        :attr:`shared`. ``weights`` must be int16: floats are refused, not
+        rounded."""
+        weights = np.asarray(weights)
+        if weights.dtype != np.int16:
+            raise TypeError(f"weights must be int16, got {weights.dtype}")
+        shared = _to_float32(shared)
+        want = (self.num_weights, int(self._core.num_shared))
+        if (weights.size, shared.size) != want:
             raise ValueError(
-                f"weights length ({w.size}) must equal num_weights "
-                f"({self.num_weights})"
+                f"need {want[0]} weights and {want[1]} shared numbers, got "
+                f"{weights.size} and {shared.size}"
             )
-        self._core.load_weights(w)
+        self._core.load_weights(np.ascontiguousarray(weights).ravel(),
+                                shared.ravel())
 
     # ── Properties ──
 
@@ -438,7 +455,7 @@ class LCN:
 
     @property
     def num_weights(self) -> int:
-        """Total trainable weights: (N * dim + 1) * gather_span * z_max."""
+        """Number of neighbor weights: N * dim * gather_span * z_max."""
         return int(self._core.num_weights)
 
     @property
@@ -469,18 +486,18 @@ class LCN:
 
     # ── Persistence ──
 
-    _PERSISTENCE_VERSION = 4
-    _OLDEST_LOADABLE = 3  # the first with self-tap numbers
+    _PERSISTENCE_VERSION = 5  # two-byte weights
 
     def __getstate__(self) -> dict:
         """Serialize constructor config + weights.
 
-        Optimizer state (Adam moments, best snapshot) is **not** saved.
+        Optimizer state (running averages, best snapshot) is **not** saved.
         """
         return {
             "_version": self._PERSISTENCE_VERSION,
             "ctor": dict(self._ctor),
             "weights": self._core.weights(),
+            "shared": self._core.shared(),
         }
 
     def __setstate__(self, state: dict) -> None:
@@ -491,14 +508,14 @@ class LCN:
                 f"but this version only supports up to "
                 f"{self._PERSISTENCE_VERSION}. Upgrade hypercube-lcn."
             )
-        if version < self._OLDEST_LOADABLE:
+        if version < self._PERSISTENCE_VERSION:
             raise ValueError(
                 f"Model was saved with persistence version {version}, "
-                "from before the network had self-tap numbers. "
+                "from before the weights were stored in two bytes. "
                 "Retrain; old pickles are not loaded."
             )
         self.__init__(**state["ctor"])
-        self._core.load_weights(_to_float32(state["weights"]))
+        self.load_weights(state["weights"], state["shared"])
 
     def save(self, path) -> None:
         """Save config + weights to a pickle file (optimizer state is not
@@ -523,9 +540,9 @@ class LCN:
             raise TypeError(f"Expected LCN, got {type(obj).__name__}")
         if threads is not None:
             ctor = dict(obj._ctor, threads=threads)
-            weights = obj._core.weights()
+            weights, shared = obj.weights, obj.shared
             # let go of the first network before the second is built
             obj._core = obj._train = None
             obj.__init__(**ctor)
-            obj._core.load_weights(weights)
+            obj.load_weights(weights, shared)
         return obj

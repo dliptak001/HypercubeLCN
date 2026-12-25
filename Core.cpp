@@ -7,6 +7,7 @@
 #include "Workers.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <random>
 #include <stdexcept>
@@ -17,8 +18,8 @@ static_assert(sizeof(size_t) >= 8,
 
 Core::Core(const CoreConfig& cfg) : rng_seed_(cfg.seed), pin_(cfg.pin_threads)
 {
-    if (cfg.dim < 4 || cfg.dim > 24)
-        throw std::invalid_argument("Core::Core dim must be [4..24]");
+    if (cfg.dim < 7 || cfg.dim > 24)
+        throw std::invalid_argument("Core::Core dim must be [7..24]");
     const size_t z_max = cfg.z_max == 0 ? cfg.dim : cfg.z_max;
     if (z_max < 2)
         throw std::invalid_argument("Core::Core z_max must be >= 2");
@@ -33,16 +34,23 @@ Core::Core(const CoreConfig& cfg) : rng_seed_(cfg.seed), pin_(cfg.pin_threads)
         throw std::invalid_argument(
             "Core::Core z_max too large (weight count overflows size_t)");
     o_.assign(shape_.n, 0.f);
-    w_.Assign(per_depth * z_max);
-    // RngNormal and one double multiply per weight, so a seed gives the
-    // same weights on every compiler. The scale comes from integer steps
-    // (PortableInvSqrt): 1.0 / std::sqrt may be replaced by an
+    w_.Assign(shape_.Taps() * shape_.n);
+    shared_.assign(shape_.Taps() + shape_.Selves(), 0.f);
+    // The draws, and the products with powers of two, are exact; the one
+    // rounding of each result is the last thing done to it. So a seed gives
+    // the same weights on every compiler. The standard deviation comes from
+    // integer steps (PortableInvSqrt): 1.0 / std::sqrt may be replaced by an
     // approximation under fast-math.
     std::mt19937_64 rng(rng_seed_);
     const double sd = PortableInvSqrt(shape_.dim * shape_.span);
-    float* w = w_.data();
+    static_assert(lcn::kWeightStart == 512);
+    start_scale_ = static_cast<float>(sd * 64.0); // 512 stands for sd
+    int16_t* w = w_.data();
     for (size_t i = 0; i < w_.size(); ++i)
-        w[i] = static_cast<float>(RngNormal(rng) * sd);
+        w[i] = static_cast<int16_t>(std::floor(RngNormal(rng) * 512.0 + 0.5));
+    std::fill_n(shared_.data(), shape_.Taps(), start_scale_);
+    for (size_t i = shape_.Taps(); i < shared_.size(); ++i)
+        shared_[i] = static_cast<float>(RngNormal(rng) * sd);
     const size_t threads =
         cfg.threads == 0 ? lcn::Workers::DefaultCount() : cfg.threads;
     workers_ = std::make_unique<lcn::Workers>(
@@ -55,11 +63,13 @@ size_t Core::Threads() const { return workers_->Size(); }
 
 size_t Core::PinnedThreads() const { return workers_->Pinned(); }
 
-void Core::LoadWeights(std::span<const float> weights)
+void Core::LoadWeights(std::span<const int16_t> weights,
+                       std::span<const float> shared)
 {
-    if (weights.size() != w_.size())
+    if (weights.size() != w_.size() || shared.size() != shared_.size())
         throw std::invalid_argument("Core::LoadWeights size mismatch");
     std::ranges::copy(weights, w_.data());
+    std::ranges::copy(shared, shared_.data());
 }
 
 void Core::Forward(std::span<const float> input_field)
@@ -112,10 +122,8 @@ void Core::Forward(std::span<const float> inputs, std::span<float> outputs)
                 // a depth reads its neighbors' vertices in the slots before
                 // it: all of those must be finished
                 barrier.Wait(++turn);
-                lcn::WithChunk(shape_.dim, [&](auto chunk) {
-                    lcn::ForwardDepth<decltype(chunk)::value>(
-                        shape_, w_.data(), z, count, lo, hi, slot);
-                });
+                lcn::ForwardDepth(shape_, w_.data(), shared_.data(), z, count,
+                                  lo, hi, slot);
             }
             const float* out = slot(shape_.z_max + shape_.span - 1);
             for (size_t s = 0; s < count; ++s)

@@ -126,13 +126,10 @@ static CoreConfig MakeCoreConfig()
 static TrainingConfig MakeTrainConfig()
 {
     return TrainingConfig{
-        .lr = 5e-3f,
-        .lr_min_frac = 0.05f,
+        .lr = 1e-2f,
+        .lr_min_frac = 0.01f,
         .lr_decay_epochs = 0, // 0 = the num_epochs SetEpoch gets (kEpochs)
         .restore_best = true,
-        .beta1 = 0.9f,
-        .beta2 = 0.999f,
-        .eps = 1e-8f,
     };
 }
 
@@ -307,7 +304,7 @@ static void TrainClassifier(Core& core, Training& train,
         throw std::invalid_argument("TrainClassifier: empty training set");
 
     const size_t batch = static_cast<size_t>(kBatch);
-    // The gradient is a sum. Drop a short tail so every Adam step
+    // The gradient is a sum. Drop a short tail so every step
     // sees `batch` samples. If the split is smaller than one batch, use
     // it as-is.
     size_t n_use = count - (count % batch);

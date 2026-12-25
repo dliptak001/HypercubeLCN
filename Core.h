@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "AlignedFloats.h"
+#include "AlignedBlock.h"
 #include "Shape.h"
 
 #include <cstdint>
@@ -14,7 +14,7 @@
 /// @brief Settings for @ref Core. All fixed at construction.
 struct CoreConfig
 {
-    /// Hypercube dimension; N = 2^dim vertices. Must be in [4, 24].
+    /// Hypercube dimension; N = 2^dim vertices. Must be in [7, 24].
     size_t dim = 8;
     /// Seed for the initial weight draw: each weight is close to normal,
     /// with mean 0 and standard deviation 1 / sqrt(dim * gather_span), and
@@ -76,6 +76,10 @@ namespace lcn { class Workers; }
 /// numbers, gather_span of them per depth, are shared across vertices.
 /// Nothing is shared across depths.
 ///
+/// A neighbor weight is stored in two bytes, as a whole number from -32767
+/// to 32767. All vertices share one scale for each depth, axis and tap: the
+/// weight is scale * stored / 32768. The scales are trained too.
+///
 /// The threads are inside: set CoreConfig::threads and call from one
 /// thread. One instance is not thread-safe for concurrent public calls.
 /// Separate instances share nothing.
@@ -85,7 +89,7 @@ class Core
 
 public:
     /// @brief Validate @p cfg, allocate state, and draw initial weights.
-    /// @throws std::invalid_argument if @c dim is not in [4, 24],
+    /// @throws std::invalid_argument if @c dim is not in [7, 24],
     ///         resolved @c z_max is < 2 or so large the weight count
     ///         overflows, or @c gather_span is not in [2, 6].
     /// @throws std::bad_alloc (or std::length_error) if the state or weight
@@ -152,26 +156,36 @@ public:
                           .threads = Threads(), .pin_threads = pin_};
     }
 
-    /// @brief All weights: first the neighbor weights, packed depth, axis,
-    /// tap, vertex (vertex fastest), then the self-tap numbers, packed
-    /// depth, tap. Length (N * dim + 1) * gather_span * z_max.
+    /// @brief The stored neighbor weights, packed depth, axis, tap, vertex
+    /// (vertex fastest). Length N * dim * gather_span * z_max.
     ///
+    /// What a stored value stands for depends on its scale; see @ref Shared.
     /// Taps that read the zero slots before the input (depth z, tap k
     /// with z + k < gather_span - 1) always see zero, so their gradient
     /// is zero and they keep their initial values.
     ///
     /// The view stays valid for the life of the Core, and always shows the
     /// current weights.
-    [[nodiscard]] std::span<const float> Weights() const
+    [[nodiscard]] std::span<const int16_t> Weights() const
     {
         return {w_.data(), w_.size()};
     }
 
-    /// @brief Replace all weights (e.g. from a file or another Core). The
-    /// current @ref Output is left as it was.
-    /// @throws std::invalid_argument if @p weights is not exactly
-    ///         @ref Weights().size() long.
-    void LoadWeights(std::span<const float> weights);
+    /// @brief The numbers all vertices share: first the scales of the
+    /// neighbor weights, packed depth, axis, tap, then the self-tap
+    /// numbers, packed depth, tap. Length (dim + 1) * gather_span * z_max.
+    ///
+    /// @ref Weights and this are the whole network: save both. The view
+    /// stays valid, as that of @ref Weights does.
+    [[nodiscard]] std::span<const float> Shared() const { return shared_; }
+
+    /// @brief Replace the whole network by another one's @ref Weights and
+    /// @ref Shared (e.g. from a file). The current @ref Output is left as
+    /// it was.
+    /// @throws std::invalid_argument if either is not exactly as long as
+    ///         this Core's own. Nothing has changed then.
+    void LoadWeights(std::span<const int16_t> weights,
+                     std::span<const float> shared);
 
 private:
     explicit Core(const CoreConfig& cfg);
@@ -179,10 +193,12 @@ private:
     lcn::Shape shape_;
     uint64_t rng_seed_ = 0;
     bool pin_ = false;
-    lcn::AlignedFloats w_;          // laid out as Weights() says
+    lcn::AlignedBlock<int16_t> w_;  // laid out as Weights() says
+    std::vector<float> shared_;     // laid out as Shared() says
+    float start_scale_ = 0.f;       // every scale at the start
     // The span + 1 history slots Forward needs at any one time, reused in
     // turn, with room for s_room_ samples in each. Grown when first needed.
-    lcn::AlignedFloats s_;
+    lcn::AlignedBlock<float> s_;
     size_t s_room_ = 0;
     std::vector<float> o_;          // output of the last one-field Forward
     std::unique_ptr<lcn::Workers> workers_;

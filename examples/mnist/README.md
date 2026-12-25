@@ -72,17 +72,18 @@ lines give the kept epoch and the final training and test accuracy.
 The recorded run:
 
 - **Network:** dim 11, `z_max` 10, `gather_span` 4, seed
-  234791766227647176; 901,160 weights.
-- **Training:** 60 epochs, batch 96, learning rate 5e-3 falling to 5 %
+  234791766227647176; 901,120 weights, stored in two bytes each, and
+  480 numbers that all vertices share.
+- **Training:** 60 epochs, batch 96, learning rate 1e-2 falling to 1 %
   of that, `restore_best` on.
 - **Input:** augmentation on, fields rescaled to [0, 1].
 
 | Metric | Value |
 |--------|-------|
-| Test accuracy | **99.24 %** |
-| Train accuracy | 99.49 % |
-| Kept epoch | 58, counting from 0, of 60 |
-| Training time | **4.9 min** on 4 threads of a laptop processor (Intel Core i9-13900HX), plus one thread that prepares the images |
+| Test accuracy | **99.32 %** |
+| Train accuracy | 99.46 % |
+| Kept epoch | 46, counting from 0, of 60 |
+| Training time | **4.6 min** on 4 threads of a laptop processor (Intel Core i9-13900HX), plus one thread that prepares the images |
 
 The time includes scoring the 10,000 test images after every epoch.
 

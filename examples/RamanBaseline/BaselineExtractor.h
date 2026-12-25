@@ -90,13 +90,10 @@ inline void PrintGridConfig(const GridConfig& grid)
 inline TrainingConfig MakeTrainConfig()
 {
     return TrainingConfig{
-        .lr = 5e-3f,
+        .lr = 1e-2f,
         .lr_min_frac = 0.01f, // 1 = constant.
         .lr_decay_epochs = 0, // 0 = the num_epochs Train passes (kEpochs)
         .restore_best = true,
-        .beta1 = 0.9f,
-        .beta2 = 0.999f,
-        .eps = 1e-8f,
     };
 }
 
@@ -176,17 +173,16 @@ public:
     [[nodiscard]] int BestEpoch() const { return train_->BestEpoch(); }
     [[nodiscard]] float BestMetric() const { return train_->BestMetric(); }
 
-    /// @brief Write @p path_stem + ".w": format LCN4, recording dim,
+    /// @brief Write @p path_stem + ".w": format LCN5, recording dim,
     /// z_max, gather_span, and the placement (embed and shape) before the
-    /// weights. Written to a temporary file and renamed, so a crash never
+    /// weights, two bytes each, and the shared numbers. Written to a temporary file and renamed, so a crash never
     /// leaves half a file.
     void SaveWeights(const std::string& path_stem) const;
 
     /// @brief Load @p path_stem + ".w" into the current Core.
     /// @throws std::runtime_error if the file is missing, truncated, an
-    ///         older format (LCN3 has no self-tap numbers), or was
-    ///         saved under a different dim, z_max, gather_span, embed, or
-    ///         shape.
+    ///         older format, or was saved under a different dim, z_max,
+    ///         gather_span, embed, or shape.
     void LoadWeights(const std::string& path_stem);
 
 private:

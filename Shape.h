@@ -17,16 +17,25 @@ struct Shape
     size_t z_max = 0; // depths; z runs 0 .. z_max - 1
     size_t span = 0;  // the lookback
 
-    /// Base of the n-float table for (depth z, axis, tap k).
+    /// Number of (depth z, axis, tap k).
+    [[nodiscard]] size_t Tap(size_t z, size_t axis, size_t k) const
+    {
+        return (z * dim + axis) * span + k;
+    }
+    /// How many taps there are, over all depths and axes.
+    [[nodiscard]] size_t Taps() const { return z_max * dim * span; }
+    /// How many self-taps there are, over all depths.
+    [[nodiscard]] size_t Selves() const { return z_max * span; }
+    /// Where the n neighbor weights of (depth z, axis, tap k) start.
     [[nodiscard]] size_t TapOffset(size_t z, size_t axis, size_t k) const
     {
-        return ((z * dim + axis) * span + k) * n;
+        return Tap(z, axis, k) * n;
     }
-    /// Where the self-tap number for (depth z, tap k) is: after all the
-    /// neighbor weights.
+    /// Where the self-tap number for (depth z, tap k) is among the shared
+    /// numbers: after the scales, one for each tap.
     [[nodiscard]] size_t SelfOffset(size_t z, size_t k) const
     {
-        return TapOffset(z_max, 0, 0) + z * span + k;
+        return Taps() + z * span + k;
     }
     /// The first tap at depth z that reads real data. History slot span - 1
     /// is the input and the slots before it are zero: the taps that read

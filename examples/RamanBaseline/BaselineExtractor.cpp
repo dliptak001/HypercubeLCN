@@ -20,11 +20,11 @@
 
 namespace {
 
-// Weight-file format tag ('LCN' + format version). 4 = the weights as
-// Core::Weights orders them (neighbor weights, then self-tap numbers),
-// plus the placement (embed mode and shape) the vertices were trained
-// under. Per-vertex weights are only meaningful under that same map.
-constexpr char kMagic[4] = {'L', 'C', 'N', '4'};
+// Weight-file format tag ('LCN' + format version). 5 = Core::Weights, two
+// bytes each, then Core::Shared, plus the placement (embed mode and shape)
+// the vertices were trained under. Per-vertex weights are only meaningful
+// under that same map.
+constexpr char kMagic[4] = {'L', 'C', 'N', '5'};
 
 // Sanity check before training: normalize then denormalize one real
 // spectrum and require it back within 0.01 counts.
@@ -127,7 +127,7 @@ void BaselineExtractor::Train(const RamanSplit& split, EpochTick tick)
     CheckRoundTrip(split.Spectrum(0));
 
     const size_t batch = static_cast<size_t>(kBatch);
-    // The gradient is a sum. Drop a short tail so every Adam step sees `batch`
+    // The gradient is a sum. Drop a short tail so every step sees `batch`
     // samples. If the split is smaller than one batch, use it as-is.
     size_t n_use = split.count - (split.count % batch);
     if (n_use == 0)
@@ -271,7 +271,10 @@ void BaselineExtractor::SaveWeights(const std::string& path_stem) const
         }
         out.write(reinterpret_cast<const char*>(&nw), sizeof(nw));
         out.write(reinterpret_cast<const char*>(w.data()),
-                  static_cast<std::streamsize>(nw * sizeof(float)));
+                  static_cast<std::streamsize>(w.size_bytes()));
+        const auto shared = core_->Shared();
+        out.write(reinterpret_cast<const char*>(shared.data()),
+                  static_cast<std::streamsize>(shared.size_bytes()));
         if (!out)
             throw std::runtime_error("write failed " + tmp.string());
     }
@@ -341,10 +344,13 @@ void BaselineExtractor::LoadWeights(const std::string& path_stem)
     if (nw != core_->Weights().size())
         throw std::runtime_error("LoadWeights: weight count mismatch");
 
-    std::vector<float> w(static_cast<size_t>(nw));
+    std::vector<int16_t> w(static_cast<size_t>(nw));
+    std::vector<float> shared(core_->Shared().size());
     in.read(reinterpret_cast<char*>(w.data()),
-            static_cast<std::streamsize>(nw * sizeof(float)));
+            static_cast<std::streamsize>(std::span(w).size_bytes()));
+    in.read(reinterpret_cast<char*>(shared.data()),
+            static_cast<std::streamsize>(std::span(shared).size_bytes()));
     if (!in)
         throw std::runtime_error("LoadWeights: short read " + src.string());
-    core_->LoadWeights(w);
+    core_->LoadWeights(w, shared);
 }
