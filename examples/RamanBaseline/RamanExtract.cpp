@@ -3,6 +3,7 @@
 
 #include "RamanExtract.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <stdexcept>
@@ -24,11 +25,9 @@ void ExtractSplit(BaselineExtractor& ex, const RamanSplit& split,
             "ExtractSplit: output size must be count * kN");
     }
 
-    for (size_t i = 0; i < split.count; ++i)
-    {
-        ex.Predict(split.Spectrum(i),
-                   {baselines_out.data() + i * kN, kN});
-    }
+    ex.PredictEach(split, [&](size_t i, std::span<const float> baseline) {
+        std::ranges::copy(baseline, baselines_out.subspan(i * kN, kN).begin());
+    });
 }
 
 void WriteRamanRow(const std::filesystem::path& path,

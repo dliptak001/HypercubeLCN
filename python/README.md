@@ -25,8 +25,8 @@ It is built from two core classes.
 The **Core** class is the network. It owns the weights and runs the
 forward pass: one field in, one field out.
 
-The **Training** class runs that same pass in reverse. It accumulates
-gradients through every layer and steps the weights with Adam.
+The **Training** class runs that same pass in reverse and steps the
+weights of every layer with Adam, one batch at a time.
 
 That is the whole architecture. There is no preprocessor, no
 reservoir, no separate readout — the cube is the model. In Python the
@@ -171,7 +171,7 @@ The extract recovers not only the baseline but the spectrum's random
 noise along with it, so subtracting it from a spectrum leaves pristine
 peaks.
 
-Training takes **2 minutes 13 seconds**: all 350 epochs, on eight
+Training takes **2 minutes 16 seconds**: all 350 epochs, on eight
 threads of a laptop processor (Intel Core i9-13900HX).
 
 The figure shows four validation spectra. Grey is the raw spectrum,
@@ -183,7 +183,7 @@ you see only blue, the extract and the true baseline agree.
 
 A second experiment runs a dim-12 cube, so that half the vertices
 carry neither input nor target (free hidden units). It scores
-**1.38 / 1.45** and trains in **7 minutes 42 seconds**. The write-ups
+**1.38 / 1.45** and trains in **4 minutes 3 seconds**. The write-ups
 are
 [examples/RamanBaseline/](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaseline/README.md) and
 [examples/RamanBaselineNarrowIO/](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaselineNarrowIO/README.md).
@@ -299,12 +299,8 @@ metric, a validation set, or early stopping:
 for epoch in range(epochs):
     net.set_epoch(epoch, epochs)          # this epoch's learning rate
     for start in range(0, count, batch_size):
-        net.zero_grad()
-        for i in range(start, min(start + batch_size, count)):
-            net.forward(fields[i])
-            net.loss(targets[i])          # the error for this sample
-            net.backward()                # adds its gradient to the batch's
-        net.adam()                        # one step per batch
+        stop = start + batch_size
+        net.step(fields[start:stop], targets[start:stop])  # one batch
     net.observe(val_metric, epoch)        # lower is better
 net.restore_best()
 ```
@@ -323,8 +319,12 @@ net.restore_best()
   saves and loads it.
 - **`fit`.** One call trains on a sample set: shuffling, batching, the
   learning-rate decay, and keeping the best epoch.
-- **Your own loop.** `zero_grad`, `forward`, `loss`, `backward`, `adam`
-  and `set_epoch` are the same calls as the C++ library's.
+- **Your own loop.** `step` trains on one batch, and `set_epoch` sets
+  the learning rate.
+- **Threads.** `threads=4` trains and runs on four. The results are the
+  same for any number.
+- **Low memory.** Training takes 12 bytes for each weight, plus the
+  batch's own fields.
 - **Sizes.** dim 4 to 24, with N = 2<sup>dim</sup> values per sample; `z_max`
   depths (default: dim); lookback `gather_span` 2 to 6.
 - **Inputs in [−1, 1], required.** You scale the inputs and targets, and
@@ -334,7 +334,7 @@ net.restore_best()
 - **Unbounded output.** The last depth writes its sum without tanh.
   For an output confined to (−1, 1), apply `np.tanh` yourself.
 - **NumPy in and out.** Arrays are float32; other dtypes are converted.
-  `net.weights` (settable) and `net.grad` are NumPy arrays.
+  `net.weights` (settable) is a NumPy array.
 - **Save and load.** `save` and `LCN.load` pickle the constructor
   arguments and the weights. Training state is not saved.
 

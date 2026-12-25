@@ -17,7 +17,9 @@ Quick start::
     net = hl.LCN(dim=11, gather_span=4,
                  lr=5e-3, lr_min_frac=0.05, restore_best=True)
     net.fit(fields_train, targets_train, epochs=30, batch_size=48)
-    baseline = net.forward(fields_test[0])   # (N,)
+    outputs = net.forward(fields_test)       # (num_samples, N)
+
+``threads=4`` in the constructor trains and runs on four threads.
 
 REQUIRED: every input value must be in [-1, 1]. Scaling is the caller's
 responsibility: scale the inputs into that range and the targets to
@@ -70,8 +72,7 @@ class LCN:
     here.
 
     Typical lifecycle: construct, :meth:`fit`, :meth:`forward`, or drive a
-    custom loop with :meth:`zero_grad` / :meth:`loss` / :meth:`backward` /
-    :meth:`adam`.
+    custom loop with :meth:`set_epoch` / :meth:`step` / :meth:`observe`.
 
     Parameters
     ----------
@@ -100,20 +101,24 @@ class LCN:
         :meth:`fit` observes its mean training loss. Default: False.
     beta1, beta2, eps : float
         Adam moments and denominator floor.
+    threads : int
+        Threads that training and :meth:`forward` run on. 0 = half the
+        logical processors. Results are the same for any number. A small
+        cube uses fewer than asked for: dim 8 or less runs on one, and
+        larger ones on at most N / 128. Default: 1.
+    pin_threads : bool
+        On Windows, on a processor that mixes fast and slow cores, tie
+        each thread to a fast core of its own, for steady run times. It
+        takes the same cores every time, so leave it off if several
+        networks run at once. No effect elsewhere. Default: False.
 
     Notes
     -----
     This class is **not thread-safe** for concurrent calls from multiple
     threads.
 
-    The per-batch training cycle (what :meth:`fit` runs for you) is::
-
-        net.zero_grad()
-        for x, y in batch:
-            net.forward(x)
-            net.loss(y)
-            net.backward()
-        net.adam()
+    Training needs 12 bytes per weight in all, plus the batch's own
+    fields: about (z_max + gather_span + 2) * N floats per sample.
 
     The gradient is a **sum** over the batch (not a mean). Adam divides
     each step by the gradient's own running magnitude, so the batch-size
@@ -134,6 +139,8 @@ class LCN:
         beta1: float = 0.9,
         beta2: float = 0.999,
         eps: float = 1e-8,
+        threads: int = 1,
+        pin_threads: bool = False,
     ):
         # Any integer type (a NumPy integer included), but not a float or
         # a bool; stored as a plain int so the pickled config stays plain.
@@ -158,9 +165,12 @@ class LCN:
             "beta1": beta1,
             "beta2": beta2,
             "eps": eps,
+            "threads": threads,
+            "pin_threads": pin_threads,
         }
         self._core = _Core(
             dim=dim, seed=seed, z_max=z_max, gather_span=gather_span,
+            threads=threads, pin_threads=pin_threads,
         )
         self._train = _Training(
             self._core, lr=lr, lr_min_frac=lr_min_frac,
@@ -171,22 +181,57 @@ class LCN:
     # ── Inference ──
 
     def forward(self, x: np.ndarray) -> np.ndarray:
-        """Run the forward pass on one field and return the output field.
+        """Run the forward pass on one field or many.
+
+        Many fields in one call are much faster than one call for each.
 
         Parameters
         ----------
         x : ndarray
-            Length-N field (or shape that ravel-flattens to N). Every value
-            must be in [-1, 1]; this is not checked. Converted to float32.
+            Shape ``(count, N)`` for many fields; for one, N values in any
+            other shape. Every value must be in [-1, 1]; this is not
+            checked. Converted to float32.
 
         Returns
         -------
         ndarray
-            Length-N float32 output field (a copy), in the units the
-            targets were scaled to.
+            The float32 output, in the units the targets were scaled to:
+            shape ``(count, N)`` for many fields, ``(N,)`` for one.
         """
-        self._core.forward(_to_float32(np.ravel(x)))
-        return self._core.output()
+        fields, single = self._as_fields(x)
+        out = self._core.forward(fields)
+        return out if single else out.reshape(fields.shape)
+
+    def _as_fields(self, x):
+        """x as a (count, N) float32 array, and whether it was one field."""
+        x = _to_float32(x)
+        n = self.N
+        if x.ndim == 2 and x.shape[1] == n and x.shape[0] > 0:
+            return x, False
+        if x.size == n:
+            return x.reshape(1, n), True
+        raise ValueError(
+            f"need one field of {n} values or an array of shape "
+            f"(count, {n}) with count >= 1, got {x.shape}"
+        )
+
+    def _as_batch(self, fields, targets):
+        """The two halves of a batch as (count, N) and (count, width)."""
+        fields, single = self._as_fields(fields)
+        targets = _to_float32(targets)
+        if single:
+            targets = targets.reshape(1, -1)
+        if targets.ndim != 2 or targets.shape[0] != fields.shape[0]:
+            raise ValueError(
+                f"targets must be shape ({fields.shape[0]}, width <= "
+                f"{self.N}), got {targets.shape}"
+            )
+        if not (1 <= targets.shape[1] <= self.N):
+            raise ValueError(
+                f"target width must be in [1, {self.N}], "
+                f"got {targets.shape[1]}"
+            )
+        return fields, targets
 
     # ── Training (one-shot) ──
 
@@ -200,10 +245,10 @@ class LCN:
         shuffle_seed: int = 1,
         verbose: bool = False,
     ) -> "LCN":
-        """Train on a sample set with the standard batch cycle.
+        """Train on a sample set, batch by batch.
 
-        Runs ``epochs`` passes: shuffle, then per batch zero_grad /
-        forward / loss / backward per sample / adam. With ``restore_best``
+        Runs ``epochs`` passes: shuffle, then one :meth:`step` per batch.
+        With ``restore_best``
         each epoch's mean training loss is observed and the best weights
         are restored at the end; that is the training loss, so for model
         selection on held-out data drive :meth:`observe` yourself. Calling
@@ -232,7 +277,7 @@ class LCN:
             Seed for the per-epoch shuffle.
         verbose : bool
             Print one ``epoch=E/EPOCHS train_loss=L`` line per epoch, where
-            L is the mean over samples of :meth:`loss`.
+            L is the mean over samples of half the summed squared error.
 
         Returns
         -------
@@ -273,12 +318,8 @@ class LCN:
             order = rng.permutation(count)
             loss_sum = 0.0
             for start in range(0, n_use, batch_size):
-                self._train.zero_grad()
-                for i in order[start:start + batch_size]:
-                    self._core.forward(fields[i])
-                    loss_sum += self._train.loss(targets[i])
-                    self._train.backward()
-                self._train.adam()
+                batch = order[start:min(start + batch_size, n_use)]
+                loss_sum += self._train.step(fields[batch], targets[batch])
             mean_loss = loss_sum / n_use
             if verbose:
                 print(f"epoch={epoch}/{epochs} train_loss={mean_loss:.6f}")
@@ -288,54 +329,40 @@ class LCN:
 
     # ── Training (custom loop) ──
 
-    def zero_grad(self) -> None:
-        """Clear the accumulated gradient. Call at the start of each batch."""
-        self._train.zero_grad()
+    def step(self, fields: np.ndarray, targets: np.ndarray) -> float:
+        """Train on one batch: forward, loss, gradient, and one Adam step
+        at the current :attr:`lr`.
 
-    def loss(self, target: np.ndarray) -> float:
-        """Squared-error loss of the most recent :meth:`forward`: half the
-        sum of squared errors. Also records the output errors, which
-        :meth:`backward` starts from.
+        Parameters
+        ----------
+        fields : ndarray
+            Shape ``(count, N)``, or one field of N values. Every value
+            must be in [-1, 1]; this is not checked. The batch size may
+            change from call to call.
+        targets : ndarray
+            Shape ``(count, width)`` with width <= N, or one target for
+            one field. A width below N covers vertices ``0 .. width-1``
+            only.
 
-        ``len(target) == N`` is full-width; a shorter target covers
-        vertices ``0 .. len-1`` only.
+        Returns
+        -------
+        float
+            The batch's loss, taken before the step: half the sum of
+            squared errors, over all its samples.
         """
-        return float(self._train.loss(_to_float32(np.ravel(target))))
+        fields, targets = self._as_batch(fields, targets)
+        return float(self._train.step(fields, targets))
 
-    def backward(self) -> None:
-        """Backprop the most recent :meth:`loss`, accumulating (summing)
-        into the gradient. Call once per sample.
+    def gradient(self, fields: np.ndarray, targets: np.ndarray):
+        """The loss and gradient :meth:`step` would use for this batch, as
+        ``(loss, grad)``, for checks and experiments. Changes nothing.
 
-        Consumes the loss: another backward needs another :meth:`loss`
-        first. Raises ``ValueError`` if no loss has been taken against the
-        most recent :meth:`forward`."""
-        self._train.backward()
-
-    def adam(self) -> None:
-        """One Adam step on the accumulated gradient, at the current
-        :attr:`lr`. Does not clear the gradient (call :meth:`zero_grad`),
-        and invalidates any loss not yet consumed by :meth:`backward`."""
-        self._train.adam()
-
-    def accumulate_grad(self, g: np.ndarray) -> None:
-        """Add a gradient accumulated elsewhere into this network's
-        gradient, elementwise.
-
-        This is the merge step of data-parallel training. Each thread
-        has its own network, built with this network's constructor
-        arguments and loaded with its weights, and builds its own
-        gradient with :meth:`zero_grad` / :meth:`loss` /
-        :meth:`backward`. This network then adds each thread's
-        :attr:`grad` and takes the single :meth:`adam` step. ``g`` has
-        the same layout and length as :attr:`weights`.
+        ``grad`` is laid out as :attr:`weights`. Training never needs this
+        call; it takes the memory :meth:`step` saves.
         """
-        g = _to_float32(np.ravel(g))
-        if g.size != self.num_weights:
-            raise ValueError(
-                f"grad length ({g.size}) must equal num_weights "
-                f"({self.num_weights})"
-            )
-        self._train.accumulate_grad(g)
+        fields, targets = self._as_batch(fields, targets)
+        loss, grad = self._train.gradient(fields, targets, self.num_weights)
+        return float(loss), grad
 
     def set_epoch(self, epoch: int, num_epochs: int = 0) -> None:
         """Set :attr:`lr` for this epoch from the cosine schedule, which
@@ -357,12 +384,12 @@ class LCN:
         self._train.restore_best()
 
     def reset(self) -> None:
-        """Clear the training state: the accumulated gradient, Adam moments
-        and step count, the learning rate (back to ``lr``), and the best
-        snapshot. Weights are untouched."""
+        """Clear the training state: Adam moments and step count, the
+        learning rate (back to ``lr``), and the best snapshot. Weights are
+        untouched."""
         self._train.reset()
 
-    # ── Weights / gradient ──
+    # ── Weights ──
 
     @property
     def weights(self) -> np.ndarray:
@@ -372,8 +399,7 @@ class LCN:
         (N * dim + 1) * gather_span * z_max. Tap 0 is the oldest field in
         the lookback, tap gather_span - 1 the newest.
 
-        Settable with an array of exactly that length. Setting invalidates
-        any loss not yet consumed by :meth:`backward`."""
+        Settable with an array of exactly that length."""
         return self._core.weights()
 
     @weights.setter
@@ -385,11 +411,6 @@ class LCN:
                 f"({self.num_weights})"
             )
         self._core.load_weights(w)
-
-    @property
-    def grad(self) -> np.ndarray:
-        """Copy of the accumulated gradient, same layout as :attr:`weights`."""
-        return self._train.grad()
 
     # ── Properties ──
 
@@ -417,6 +438,11 @@ class LCN:
     def gather_span(self) -> int:
         """Lookback window width in fields."""
         return int(self._core.gather_span)
+
+    @property
+    def threads(self) -> int:
+        """Threads in use, after the limits on the constructor's number."""
+        return int(self._core.threads)
 
     @property
     def num_weights(self) -> int:
@@ -451,7 +477,8 @@ class LCN:
 
     # ── Persistence ──
 
-    _PERSISTENCE_VERSION = 3
+    _PERSISTENCE_VERSION = 4
+    _OLDEST_LOADABLE = 3  # the first with self-tap numbers
 
     def __getstate__(self) -> dict:
         """Serialize constructor config + weights.
@@ -472,7 +499,7 @@ class LCN:
                 f"but this version only supports up to "
                 f"{self._PERSISTENCE_VERSION}. Upgrade hypercube-lcn."
             )
-        if version < self._PERSISTENCE_VERSION:
+        if version < self._OLDEST_LOADABLE:
             raise ValueError(
                 f"Model was saved with persistence version {version}, "
                 "from before the network had self-tap numbers. "

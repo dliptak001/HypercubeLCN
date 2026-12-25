@@ -179,6 +179,22 @@ def test_forward_wrong_length_throws():
         net.forward(np.zeros(net.N + 1, dtype=np.float32))
 
 
+def test_forward_many_matches_one_at_a_time():
+    rng = np.random.default_rng(4)
+    net = make_net(dim=5)
+    xs = rng.uniform(-1, 1, (20, net.N)).astype(np.float32)
+    ys = net.forward(xs)
+    assert ys.shape == xs.shape and ys.dtype == np.float32
+    for x, y in zip(xs, ys):
+        np.testing.assert_array_equal(net.forward(x), y)
+    # one row is still a batch; any other shape of N values is one field
+    assert net.forward(xs[:1]).shape == (1, net.N)
+    np.testing.assert_array_equal(net.forward(xs[0].reshape(4, 8)), ys[0])
+    for bad in (np.zeros((0, net.N)), np.zeros((2, net.N + 1)), np.zeros(0)):
+        with pytest.raises(ValueError):
+            net.forward(bad)
+
+
 def test_output_is_unbounded():
     # The last depth writes its raw sum: no tanh confines the output.
     # All-ones weights on a saturating input: every earlier depth writes
@@ -205,17 +221,9 @@ def test_fit_reduces_loss():
     fields = rng.standard_normal((64, n)).astype(np.float32)
     targets = np.roll(fields, 1, axis=1) * 0.5  # a learnable local-ish map
 
-    first = 0.0
-    for i in range(64):
-        net.forward(fields[i])
-        first += net.loss(targets[i])
-
+    first = np.sum((net.forward(fields) - targets) ** 2)
     net.fit(fields, targets, epochs=30, batch_size=16)
-
-    last = 0.0
-    for i in range(64):
-        net.forward(fields[i])
-        last += net.loss(targets[i])
+    last = np.sum((net.forward(fields) - targets) ** 2)
     assert last < first * 0.5
 
 
@@ -235,128 +243,93 @@ def test_fit_smaller_than_one_batch_trains():
     assert not np.array_equal(net.weights, before)
 
 
-def test_masked_loss_width():
-    # Target width must be 1 .. N.
+def test_target_shapes():
+    # Target width must be 1 .. N, with one target per field.
     net = make_net(dim=4)
-    x = np.zeros(net.N, dtype=np.float32)
-    net.forward(x)
-    assert net.loss(np.zeros(4, dtype=np.float32)) >= 0.0
+    x = np.zeros((2, net.N), dtype=np.float32)
+    assert net.step(x, np.zeros((2, 4))) >= 0.0
+    assert net.step(x[0], np.zeros(4)) >= 0.0
+    for bad in (np.zeros((2, net.N + 1)), np.zeros((2, 0)), np.zeros((3, 4)),
+                np.zeros(8)):
+        with pytest.raises(ValueError):
+            net.step(x, bad)
+        with pytest.raises(ValueError):
+            net.gradient(x, bad)
     with pytest.raises(ValueError):
-        net.loss(np.zeros(net.N + 1, dtype=np.float32))
-    with pytest.raises(ValueError):
-        net.loss(np.zeros(0, dtype=np.float32))
+        net.step(np.zeros((2, net.N - 1)), np.zeros((2, 4)))
 
 
-def test_grad_accumulates_and_zeroes():
-    net = make_net(dim=4)
-    x = np.ones(net.N, dtype=np.float32)
-    t = np.zeros(net.N, dtype=np.float32)
-    net.zero_grad()
-    net.forward(x)
-    net.loss(t)
-    net.backward()
-    g1 = net.grad.copy()
-    assert np.any(g1 != 0.0)
-    net.forward(x)
-    net.loss(t)
-    net.backward()
-    g2 = net.grad
-    np.testing.assert_allclose(g2, 2.0 * g1, rtol=1e-4)
-    net.zero_grad()
-    assert not np.any(net.grad)
-
-
-def test_adam_tiny_gradient_keeps_weights_finite():
-    # A gradient this small squares to a number too small to be a normal
-    # float. The step must still leave every weight finite. It is also
-    # far too small to move a weight.
+def test_gradient_sums_over_the_batch_and_changes_nothing():
+    rng = np.random.default_rng(7)
     net = make_net(dim=4)
     before = net.weights
-    net.zero_grad()
-    net.accumulate_grad(np.full(net.num_weights, 1e-20, dtype=np.float32))
-    net.adam()
+    xs = rng.uniform(-1, 1, (4, net.N)).astype(np.float32)
+    ts = rng.uniform(-1, 1, (4, net.N)).astype(np.float32)
+    loss, grad = net.gradient(xs, ts)
+    assert grad.shape == (net.num_weights,) and np.any(grad != 0.0)
+    singles = [net.gradient(x, t) for x, t in zip(xs, ts)]
+    np.testing.assert_allclose(loss, sum(s[0] for s in singles), rtol=1e-5)
+    np.testing.assert_allclose(
+        grad, sum(s[1] for s in singles), rtol=1e-4, atol=1e-5)
+    np.testing.assert_allclose(
+        loss, 0.5 * np.sum((net.forward(xs) - ts) ** 2), rtol=1e-5)
+    np.testing.assert_array_equal(net.weights, before)
+
+
+def test_step_is_adam_on_the_gradient():
+    rng = np.random.default_rng(8)
+    net = make_net(dim=5, lr=0.01, beta1=0.8, beta2=0.95, eps=1e-6)
+    m = np.zeros(net.num_weights)
+    v = np.zeros(net.num_weights)
+    for step in range(1, 4):
+        xs = rng.uniform(-1, 1, (step, net.N)).astype(np.float32)
+        ts = rng.uniform(-1, 1, (step, net.N)).astype(np.float32)
+        loss, grad = net.gradient(xs, ts)
+        g = grad.astype(np.float64)
+        m = 0.8 * m + 0.2 * g
+        v = 0.95 * v + 0.05 * g * g
+        want = net.weights - 0.01 * (m / (1 - 0.8**step)) / (
+            np.sqrt(v / (1 - 0.95**step)) + 1e-6)
+        assert net.step(xs, ts) == loss
+        np.testing.assert_allclose(net.weights, want, rtol=1e-4, atol=1e-5)
+
+
+def test_tiny_gradient_keeps_weights_finite():
+    # Gradients this small square to numbers too small to be normal floats.
+    # The step must still leave every weight finite. It is also far too
+    # small to move a weight.
+    net = make_net(dim=4)
+    net.weights = net.weights * np.float32(1e-20)
+    before = net.weights
+    net.step(np.ones(net.N), np.zeros(net.N))
     after = net.weights
     assert np.all(np.isfinite(after))
     np.testing.assert_allclose(after, before, rtol=0, atol=1e-6)
 
 
-def test_accumulate_grad_merges_workers():
-    # Data-parallel contract: worker gradients merged into the master
-    # match the same samples run serially on one instance.
-    master = make_net(dim=4)
-    workers = [make_net(dim=4) for _ in range(2)]
-    rng = np.random.default_rng(7)
-    xs = rng.standard_normal((4, master.N)).astype(np.float32)
-    ts = rng.standard_normal((4, master.N)).astype(np.float32)
-
-    serial = make_net(dim=4)
-    serial.zero_grad()
-    for i in range(4):
-        serial.forward(xs[i])
-        serial.loss(ts[i])
-        serial.backward()
-    g_serial = serial.grad
-
-    for k, w in enumerate(workers):
-        w.weights = master.weights
-        w.zero_grad()
-        for i in range(k, 4, 2):  # strided share
-            w.forward(xs[i])
-            w.loss(ts[i])
-            w.backward()
-    master.zero_grad()
-    for w in workers:
-        master.accumulate_grad(w.grad)
-    np.testing.assert_allclose(master.grad, g_serial, rtol=1e-4, atol=1e-6)
+def test_threads_do_not_change_the_result():
+    rng = np.random.default_rng(9)
+    xs = rng.uniform(-1, 1, (12, 1024)).astype(np.float32)
+    ts = rng.uniform(-1, 1, (12, 1024)).astype(np.float32)
+    nets = [make_net(dim=10, z_max=3, threads=t) for t in (1, 3)]
+    assert [net.threads for net in nets] == [1, 3]
+    for net in nets:
+        net.fit(xs, ts, epochs=3, batch_size=5)
+    np.testing.assert_array_equal(nets[0].weights, nets[1].weights)
+    np.testing.assert_array_equal(nets[0].forward(xs), nets[1].forward(xs))
 
 
-def test_accumulate_grad_wrong_length_throws():
-    net = make_net(dim=4)
-    with pytest.raises(ValueError):
-        net.accumulate_grad(np.zeros(net.num_weights - 1, dtype=np.float32))
+def test_thread_limits():
+    assert make_net().threads == 1
+    assert make_net(dim=8, z_max=2, threads=4).threads == 1
+    assert make_net(dim=9, z_max=2, threads=64).threads == 4
+    assert make_net(dim=9, z_max=2, threads=0).threads >= 1
 
 
-def test_backward_requires_fresh_loss():
-    net = make_net(dim=4)
-    x = np.zeros(net.N, dtype=np.float32)
-    t = np.zeros(net.N, dtype=np.float32)
-    net.forward(x)
-    with pytest.raises(ValueError):
-        net.backward()          # no loss against this forward
-    net.loss(t)
-    net.backward()              # in order: fine
-    with pytest.raises(ValueError):
-        net.backward()          # seed consumed: needs a fresh loss
-    net.forward(x)
-    with pytest.raises(ValueError):
-        net.backward()          # stale: new forward, no new loss
-
-
-def test_backward_rejected_before_any_forward():
-    net = make_net(dim=4)
-    with pytest.raises(ValueError):
-        net.backward()
-
-
-def test_backward_rejected_after_weight_mutation():
-    net = make_net(dim=4)
-    x = np.zeros(net.N, dtype=np.float32)
-    t = np.zeros(net.N, dtype=np.float32)
-
-    # adam between loss and backward: activations no longer match weights
-    net.zero_grad()
-    net.forward(x)
-    net.loss(t)
-    net.adam()
-    with pytest.raises(ValueError):
-        net.backward()
-
-    # same for a weights load
-    net.forward(x)
-    net.loss(t)
-    net.weights = net.weights.copy()
-    with pytest.raises(ValueError):
-        net.backward()
+@pytest.mark.parametrize("name", [
+    "zero_grad", "loss", "backward", "adam", "accumulate_grad", "grad"])
+def test_per_sample_calls_are_gone(name):
+    assert not hasattr(make_net(), name)
 
 
 def test_restore_best():
@@ -518,13 +491,23 @@ def test_forward_backward_match_numpy_reference(dim, z_max, span, width):
     y = net.forward(x)
     np.testing.assert_allclose(y, y_ref, rtol=1e-5, atol=1e-6)
 
-    net.zero_grad()
-    net.loss(t)
-    net.backward()
+    _, grad = net.gradient(x, t)
     dw_ref = _numpy_backward(
         s, w, y_ref.astype(np.float64), t.astype(np.float64),
         net.dim, net.N, net.z_max, net.gather_span)
-    np.testing.assert_allclose(net.grad, dw_ref, rtol=1e-5, atol=1e-6)
+    np.testing.assert_allclose(grad, dw_ref, rtol=1e-5, atol=1e-6)
+
+
+def test_pickle_from_1_5_loads():
+    # Version 3 had no thread settings.
+    net = make_net(dim=4)
+    state = net.__getstate__()
+    state["_version"] = 3
+    del state["ctor"]["threads"], state["ctor"]["pin_threads"]
+    fresh = hl.LCN.__new__(hl.LCN)
+    fresh.__setstate__(state)
+    np.testing.assert_array_equal(fresh.weights, net.weights)
+    assert fresh.threads == 1
 
 
 @pytest.mark.parametrize("version", [1, 2])

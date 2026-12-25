@@ -12,7 +12,6 @@
 #include <memory>
 #include <span>
 #include <stdexcept>
-#include <string>
 
 // Found through the include path CMakeLists.txt sets: the repository root
 // in a clone, core/ in the source package.
@@ -25,7 +24,12 @@ using FloatArray = py::array_t<float, py::array::c_style | py::array::forcecast>
 
 namespace {
 
-py::array_t<float> vector_to_array(const std::vector<float>& v)
+std::span<const float> view(const FloatArray& a)
+{
+    return {a.data(), static_cast<size_t>(a.size())};
+}
+
+py::array_t<float> to_array(std::span<const float> v)
 {
     py::array_t<float> arr(v.size());
     if (!v.empty())
@@ -48,54 +52,56 @@ PYBIND11_MODULE(_core, m)
 
     py::class_<Core>(m, "_Core")
         .def(py::init([](size_t dim, uint64_t seed, size_t z_max,
-                         size_t gather_span) {
+                         size_t gather_span, size_t threads,
+                         bool pin_threads) {
             CoreConfig cfg;
             cfg.dim         = dim;
             cfg.seed        = seed;
             cfg.z_max       = z_max;
             cfg.gather_span = gather_span;
+            cfg.threads     = threads;
+            cfg.pin_threads = pin_threads;
             return Core::Create(cfg);
         }),
             py::arg("dim"),
             py::arg("seed")        = 934791766227647176ULL,
             py::arg("z_max")       = 0ULL,
-            py::arg("gather_span") = 3ULL)
+            py::arg("gather_span") = 3ULL,
+            py::arg("threads")     = 1ULL,
+            py::arg("pin_threads") = false)
 
-        .def("forward", [](Core& self, FloatArray x) {
-            auto buf = x.request();
-            if (static_cast<size_t>(buf.size) != self.N())
-                throw std::invalid_argument(
-                    "field size (" + std::to_string(buf.size)
-                    + ") must equal N (" + std::to_string(self.N()) + ")");
-            py::gil_scoped_release release;
-            self.Forward(static_cast<const float*>(buf.ptr));
-        }, py::arg("x"),
-           "Run the forward pass on one length-N field (entry v is vertex "
-           "v). Every value must be in [-1, 1]; this is not checked. Read "
-           "the result with output().")
-
-        .def("output", [](const Core& self) {
-            return vector_to_array(self.Output());
-        }, "Output field (length N) of the most recent forward().")
+        .def("forward", [](Core& self, FloatArray inputs) {
+            const auto in = view(inputs);
+            py::array_t<float> outputs(inputs.size());
+            const std::span<float> out{outputs.mutable_data(), in.size()};
+            {
+                py::gil_scoped_release release;
+                self.Forward(in, out);
+            }
+            return outputs;
+        }, py::arg("inputs"),
+           "Run the forward pass on one or more length-N fields, given one "
+           "after another, and return the output fields the same way. Entry "
+           "v of a field is vertex v. Every value must be in [-1, 1]; this "
+           "is not checked.")
 
         .def("weights", [](const Core& self) {
-            return vector_to_array(self.Weights());
+            return to_array(self.Weights());
         }, "Copy of all trainable weights: the neighbor weights (depth, axis, "
            "tap, vertex), then the self-tap numbers (depth, tap).")
 
         .def("load_weights", [](Core& self, FloatArray w) {
-            auto buf = w.request();
-            self.LoadWeights(static_cast<const float*>(buf.ptr),
-                             static_cast<size_t>(buf.size));
+            self.LoadWeights(view(w));
         }, py::arg("weights"),
-           "Replace all weights; length must equal len(weights()). "
-           "Invalidates any loss not yet consumed by backward().")
+           "Replace all weights; length must equal len(weights()).")
 
         .def_property_readonly("dim", &Core::Dim)
         .def_property_readonly("N", &Core::N)
         .def_property_readonly("seed", &Core::Seed)
         .def_property_readonly("z_max", &Core::ZMax)
         .def_property_readonly("gather_span", &Core::GatherSpan)
+        .def_property_readonly("threads", &Core::Threads)
+        .def_property_readonly("pinned_threads", &Core::PinnedThreads)
         .def_property_readonly("num_weights", [](const Core& self) {
             return self.Weights().size();
         });
@@ -126,32 +132,33 @@ PYBIND11_MODULE(_core, m)
             py::arg("eps")             = 1e-8f,
             py::keep_alive<1, 2>())
 
-        .def("loss", [](Training& self, FloatArray target) {
-            auto buf = target.request();
+        .def("step", [](Training& self, FloatArray inputs, FloatArray targets) {
+            const auto x = view(inputs);
+            const auto y = view(targets);
             py::gil_scoped_release release;
-            return self.Loss(std::span<const float>{
-                static_cast<const float*>(buf.ptr),
-                static_cast<size_t>(buf.size)});
-        }, py::arg("target"),
-           "Half the sum of squared errors of the most recent forward(); "
-           "also records the output errors backward() starts from. "
-           "len(target) == N is full-width; a shorter target covers "
-           "vertices 0..len-1 only (the rest are free hidden vertices).")
+            return self.Step(x, y);
+        }, py::arg("inputs"), py::arg("targets"),
+           "Train on one batch: forward, loss, gradient and one Adam step. "
+           "Inputs are length-N fields one after another; targets are as "
+           "many targets of 1 .. N values, one after another. A target "
+           "shorter than N covers vertices 0..len-1 only. Returns half the "
+           "sum of squared errors over the batch, taken before the step.")
 
-        .def("backward", [](Training& self) {
-            py::gil_scoped_release release;
-            self.Backward();
-        }, "Backprop the most recent loss(), accumulating into the gradient. "
-           "Consumes the loss: each loss() feeds exactly one backward().")
-
-        .def("zero_grad", &Training::ZeroGrad,
-             "Clear the accumulated gradient. Call at the start of each batch.")
-
-        .def("adam", [](Training& self) {
-            py::gil_scoped_release release;
-            self.Adam();
-        }, "One Adam step on the accumulated gradient. Does not clear the "
-           "gradient; invalidates any loss not yet consumed by backward().")
+        .def("gradient", [](Training& self, FloatArray inputs,
+                            FloatArray targets, size_t num_weights) {
+            const auto x = view(inputs);
+            const auto y = view(targets);
+            py::array_t<float> grad(static_cast<py::ssize_t>(num_weights));
+            const std::span<float> g{grad.mutable_data(), num_weights};
+            float loss = 0.f;
+            {
+                py::gil_scoped_release release;
+                loss = self.Gradient(x, y, g);
+            }
+            return py::make_tuple(loss, grad);
+        }, py::arg("inputs"), py::arg("targets"), py::arg("num_weights"),
+           "The loss and gradient step() would use for this batch, as "
+           "(loss, grad). Changes nothing.")
 
         .def("set_epoch", &Training::SetEpoch,
              py::arg("epoch"), py::arg("num_epochs") = 0,
@@ -174,24 +181,8 @@ PYBIND11_MODULE(_core, m)
              "rewound.")
 
         .def("reset", &Training::Reset,
-             "Clear the gradient, Adam moments, step count and the best "
-             "snapshot, and set lr back to its start. Core weights are "
-             "untouched.")
-
-        .def("grad", [](const Training& self) {
-            return vector_to_array(self.Grad());
-        }, "Copy of the accumulated gradient, same layout as weights().")
-
-        .def("accumulate_grad", [](Training& self, FloatArray g) {
-            auto buf = g.request();
-            py::gil_scoped_release release;
-            self.AccumulateGrad(std::span<const float>{
-                static_cast<const float*>(buf.ptr),
-                static_cast<size_t>(buf.size)});
-        }, py::arg("grad"),
-           "Add a gradient accumulated elsewhere (e.g. another thread's "
-           "grad()) into this instance's gradient, elementwise. The merge "
-           "step of data-parallel training; length must equal len(grad()).")
+             "Clear the Adam moments, step count and the best snapshot, and "
+             "set lr back to its start. Core weights are untouched.")
 
         .def_property_readonly("lr", &Training::Lr)
         .def_property_readonly("has_best", &Training::HasBest)

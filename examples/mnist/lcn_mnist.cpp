@@ -13,19 +13,14 @@
 ///
 /// The 10-class one-hot target is striped across the whole output field:
 /// vertex v carries the target for class v % kClasses (+1 for the labeled
-/// class, -1 otherwise), so all kN outputs train (full-width
-/// Training::Loss). The predicted class is the argmax of the per-class
+/// class, -1 otherwise), so all kN outputs train. The predicted class is the argmax of the per-class
 /// means of the output over each class's ~kN/kClasses replica vertices.
 ///
-/// Training is data-parallel (kThreads): each worker has a Core that
-/// borrows the master's weights (Core::CreateBorrowing) + a Training,
-/// and runs Forward/Loss/Backward on a strided share of every batch.
-/// The workers then share the merge and the single Adam step
-/// (Training::StepPart), each on its own share of the weights.
-/// Augmentation is seeded per (epoch, sample), so every sample gets the
-/// same augmentation whatever the thread count. The results still vary
-/// with it, because it sets the order the gradients are added in: a
-/// z_max 11 run scored 99.27 % at 4 threads and 99.21 % at 16.
+/// The network trains and scores on kThreads threads of the library's own
+/// (CoreConfig::threads). Augmentation is seeded per (epoch, sample), so
+/// every sample gets the same augmentation in every run. The images of the
+/// next batch are augmented and embedded on one side thread while the
+/// network trains on this one.
 ///
 /// The embedder and the optional per-epoch 2D augmentation are ports of
 /// HypercubeCNN's HCNNSpatialEmbedder / HCNNSpatialAugmenter (see
@@ -35,7 +30,7 @@
 ///
 /// Reference run (60 epochs, batch 96, clean test; details in README.md) —
 /// DualPlaneResize + aug + zero-centered fields + striped readout:
-///   z_max 10: 99.32 % test / 99.50 % train, best epoch 57, 5.7 min @ 4 threads
+///   z_max 10: 99.24 % test / 99.49 % train, best epoch 58, 4.9 min @ 4 threads
 ///
 /// Optional test-only added noise on the input field, after the [0, 1]
 /// remap; training stays clean. The noise is close to normal (RngNormal).
@@ -56,19 +51,21 @@
 #include "find_data_dir.h"
 #include "mnist_idx.h"
 #include "print_config.h"
-#include "worker_pool.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
+#include <future>
 #include <memory>
 #include <numeric>
 #include <random>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 // =============================================================================
@@ -82,15 +79,8 @@ static constexpr int kEpochs = 60;
 static constexpr int kBatch = 96;
 static constexpr uint64_t kShuffleSeed = 1;
 
-// Data-parallel workers: each has a Core that borrows the master's
-// weights + a Training, and handles a strided share of every batch. The
-// merge of their gradients and the
-// single Adam step are shared out the same way (Training::StepPart).
-// 0 = half the logical CPUs (~physical cores on SMT machines).
-//
-// More threads are not faster here. Every thread works through the
-// weights and its own gradient for each sample, so the threads compete
-// for cache and memory: a run on 8 threads took 13 % longer than on 4.
+// Threads that the network trains and scores on (CoreConfig::threads). The
+// results are the same for any number.
 static constexpr size_t kThreads = 4;
 
 // DC-offset experiment: remap every input field from the family
@@ -126,6 +116,8 @@ static CoreConfig MakeCoreConfig()
         // scored the same and took longer.
         .z_max = kDim - 1,
         .gather_span = 4,
+        .threads = kThreads,
+        .pin_threads = true, // steady run times on mixed fast/slow cores
     };
 }
 
@@ -191,45 +183,6 @@ static hcnn::SpatialAugmenter MakeAugmenter()
 }
 
 // =============================================================================
-// Data-parallel workers
-// =============================================================================
-
-/// One worker: a Core that borrows the master's weights, a Training
-/// (gradient accumulator and scratch; its Adam moments are never
-/// stepped) and per-thread buffers.
-struct Worker
-{
-    std::unique_ptr<Core> core;
-    std::unique_ptr<Training> train;
-    std::vector<float> aug_img;
-    std::vector<float> field;
-    std::vector<float> y;
-    float loss_sum = 0.f;
-    size_t hits = 0;
-};
-
-/// The pool plus one Worker per thread. @p master must outlive it.
-struct Workers
-{
-    lcn_ex::WorkerPool pool;
-    std::vector<Worker> w;
-
-    Workers(const Core& master, const TrainingConfig& train_cfg)
-        : pool(kThreads)
-    {
-        w.reserve(pool.Size());
-        for (size_t i = 0; i < pool.Size(); ++i)
-        {
-            Worker wk;
-            wk.core = Core::CreateBorrowing(master);
-            wk.train = std::make_unique<Training>(*wk.core, train_cfg);
-            wk.aug_img.resize(static_cast<size_t>(kImgPixels));
-            wk.field.resize(kN);
-            wk.y.resize(kN);
-            w.push_back(std::move(wk));
-        }
-    }
-};
 
 /// Per-sample augmentation seed (splitmix64 finalizer over kAugSeed,
 /// epoch, sample index): the augmentation stream is a pure function of
@@ -275,13 +228,10 @@ static void EmbedSet(const hcnn::SpatialEmbedder& emb,
     }
 }
 
-/// Forward one input field and return the class whose striped replicas
-/// (vertex v -> class v % kClasses, as in MakeTarget) have the highest
-/// mean output.
-static int Classify(Core& core, std::span<const float> field)
+/// The class whose striped replicas (vertex v -> class v % kClasses, as in
+/// MakeTarget) have the highest mean in one output field.
+static int Classify(std::span<const float> o)
 {
-    core.Forward(field.data());
-    const auto& o = core.Output();
     double sum[kClasses] = {};
     size_t cnt[kClasses] = {};
     for (size_t v = 0; v < kN; ++v)
@@ -304,28 +254,27 @@ static int Classify(Core& core, std::span<const float> field)
     return best;
 }
 
-/// Fraction of samples classified correctly, by the master's current
-/// weights. Parallel: the samples are strided across the pool.
-static double Accuracy(Workers& ws,
-                       std::span<const float> fields,
+/// Fraction of samples classified correctly.
+static double Accuracy(Core& core, std::span<const float> fields,
                        std::span<const int> labels)
 {
     if (labels.empty() || fields.size() != labels.size() * kN)
         throw std::invalid_argument("Accuracy: field/label size mismatch");
-    const size_t nw = ws.w.size();
-    ws.pool.Run([&](size_t wi) {
-        Worker& wk = ws.w[wi];
-        size_t hits = 0;
-        for (size_t i = wi; i < labels.size(); i += nw)
+    // Many at a time: far quicker than one Forward for each.
+    constexpr size_t kGroup = 64;
+    std::vector<float> out(kGroup * kN);
+    size_t hits = 0;
+    for (size_t start = 0; start < labels.size(); start += kGroup)
+    {
+        const size_t count = std::min(kGroup, labels.size() - start);
+        core.Forward(fields.subspan(start * kN, count * kN),
+                     std::span(out).first(count * kN));
+        for (size_t b = 0; b < count; ++b)
         {
-            if (Classify(*wk.core, fields.subspan(i * kN, kN)) == labels[i])
+            if (Classify(std::span(out).subspan(b * kN, kN)) == labels[start + b])
                 ++hits;
         }
-        wk.hits = hits;
-    });
-    size_t hits = 0;
-    for (const Worker& wk : ws.w)
-        hits += wk.hits;
+    }
     return static_cast<double>(hits) / static_cast<double>(labels.size());
 }
 
@@ -344,7 +293,7 @@ static void MakeTarget(int label, std::span<float> y)
 /// Train for kEpochs with per-epoch augmentation, scoring clean test
 /// accuracy after every epoch; that error rate is the restore-best
 /// metric. Ends on the best epoch's weights when restore_best is on.
-static void TrainClassifier(Training& train, Workers& ws,
+static void TrainClassifier(Core& core, Training& train,
                             const lcn_ex::MnistSet& train_set,
                             const hcnn::SpatialAugmenter& aug,
                             const hcnn::SpatialEmbedder& emb,
@@ -356,7 +305,7 @@ static void TrainClassifier(Training& train, Workers& ws,
         throw std::invalid_argument("TrainClassifier: empty training set");
 
     const size_t batch = static_cast<size_t>(kBatch);
-    // The merged gradient is a sum. Drop a short tail so every Adam step
+    // The gradient is a sum. Drop a short tail so every Adam step
     // sees `batch` samples. If the split is smaller than one batch, use
     // it as-is.
     size_t n_use = count - (count % batch);
@@ -366,60 +315,55 @@ static void TrainClassifier(Training& train, Workers& ws,
     std::vector<size_t> order(count);
     std::iota(order.begin(), order.end(), 0);
     std::mt19937_64 rng(kShuffleSeed);
-    const size_t nw = ws.w.size();
-    // The worker gradients, in worker order, for the merge.
-    std::vector<std::span<const float>> grads;
-    grads.reserve(nw);
-    for (const Worker& wk : ws.w)
-        grads.emplace_back(wk.train->Grad());
+    std::vector<float> aug_img(static_cast<size_t>(kImgPixels));
+    struct Batch
+    {
+        std::vector<float> xs; // input fields, one after another
+        std::vector<float> ys; // their targets
+    };
+    Batch now{std::vector<float>(batch * kN), std::vector<float>(batch * kN)};
+    Batch next = now;
 
     for (int epoch = 0; epoch < kEpochs; ++epoch)
     {
         train.SetEpoch(epoch, kEpochs);
         RngShuffle(order, rng);
-        float loss_sum = 0.f;
-        size_t nseen = 0;
+        // Fill @p into with the batch that starts at place @p start.
+        const auto prepare = [&](Batch& into, size_t start) {
+            for (size_t b = 0; b < std::min(batch, n_use - start); ++b)
+            {
+                const size_t idx = order[start + b];
+                const auto& s = train_set.samples[idx];
+                const auto field = std::span(into.xs).subspan(b * kN, kN);
+                // Fresh geometry + noise each epoch, then embed. Identity
+                // config (kAugEnabled false) makes apply() a pure copy.
+                std::mt19937_64 aug_rng(AugSeedFor(epoch, idx));
+                aug.apply(s.pixels.data(), aug_img.data(), kImgSide, kImgSide,
+                          aug_rng);
+                emb.embed(aug_img.data(), kImgSide, kImgSide, field.data());
+                RemapField(field);
+                MakeTarget(s.label, std::span(into.ys).subspan(b * kN, kN));
+            }
+        };
+        prepare(now, 0);
+        double loss_sum = 0.0;
         for (size_t start = 0; start < n_use; start += batch)
         {
+            // The next batch's images are made while this one trains: on
+            // the training thread they would add a fifth to the run time.
+            std::future<void> coming;
+            if (start + batch < n_use)
+                coming = std::async(std::launch::async, prepare, std::ref(next),
+                                    start + batch);
             const size_t n = std::min(batch, n_use - start);
-            // Workers: each runs Forward/Loss/Backward on its strided
-            // share of the batch, accumulating a private gradient. Their
-            // Cores read the master's weights directly.
-            ws.pool.Run([&](size_t wi) {
-                Worker& wk = ws.w[wi];
-                wk.train->ZeroGrad();
-                wk.loss_sum = 0.f;
-                for (size_t b = wi; b < n; b += nw)
-                {
-                    const size_t idx = order[start + b];
-                    const auto& s = train_set.samples[idx];
-                    // Fresh geometry + noise each epoch, then embed.
-                    // Identity config (kAugEnabled false) makes apply()
-                    // a pure copy.
-                    std::mt19937_64 aug_rng(AugSeedFor(epoch, idx));
-                    aug.apply(s.pixels.data(), wk.aug_img.data(),
-                              kImgSide, kImgSide, aug_rng);
-                    emb.embed(wk.aug_img.data(), kImgSide, kImgSide,
-                              wk.field.data());
-                    RemapField(wk.field);
-                    wk.core->Forward(wk.field.data());
-                    MakeTarget(s.label, wk.y);
-                    wk.loss_sum += wk.train->Loss(wk.y.data()); // full kN
-                    wk.train->Backward();
-                }
-            });
-            // Merge and step, also on the pool: each worker takes a
-            // share of the weights, adds up the worker gradients for it
-            // in fixed worker order (deterministic for a given thread
-            // count) and takes the Adam step.
-            train.BeginStep();
-            ws.pool.Run([&](size_t wi) { train.StepPart(grads, wi, nw); });
-            for (const Worker& wk : ws.w)
-                loss_sum += wk.loss_sum;
-            nseen += n;
+            loss_sum += train.Step(std::span(now.xs).first(n * kN),
+                                   std::span(now.ys).first(n * kN));
+            if (coming.valid())
+                coming.get();
+            std::swap(now, next);
         }
-        const float mean_loss = loss_sum / static_cast<float>(nseen);
-        const double acc = Accuracy(ws, test_fields, test_labels);
+        const double mean_loss = loss_sum / static_cast<double>(n_use);
+        const double acc = Accuracy(core, test_fields, test_labels);
         std::printf("epoch=%d/%d train_loss=%.6f test_acc=%.4f\n",
                     epoch, kEpochs, mean_loss, acc);
         std::fflush(stdout);
@@ -493,12 +437,12 @@ static void AddTestFieldNoise(std::span<float> field, size_t sample_index,
 }
 
 /// Test accuracy with noise of @p sigma added to a copy of every field.
-static double ScoreNoisyTest(Workers& ws,
+static double ScoreNoisyTest(Core& core,
                              std::span<const float> clean_fields,
                              std::span<const int> labels, float sigma)
 {
     if (sigma <= 0.0f)
-        return Accuracy(ws, clean_fields, labels);
+        return Accuracy(core, clean_fields, labels);
 
     std::vector<float> noisy(clean_fields.begin(), clean_fields.end());
     for (size_t i = 0; i < labels.size(); ++i)
@@ -506,7 +450,7 @@ static double ScoreNoisyTest(Workers& ws,
         AddTestFieldNoise(
             std::span<float>(noisy.data() + i * kN, kN), i, sigma);
     }
-    return Accuracy(ws, noisy, labels);
+    return Accuracy(core, noisy, labels);
 }
 
 // =============================================================================
@@ -613,17 +557,13 @@ int main()
         const TrainingConfig train_cfg = MakeTrainConfig();
         auto core = Core::Create(core_cfg);
         Training train(*core, train_cfg);
-        Workers workers(*core, train_cfg);
 
         lcn_ex::PrintCoreConfig(*core);
         lcn_ex::PrintTrainingConfig(train_cfg, kEpochs, kBatch);
-        std::printf("lcn_mnist: threads=%zu (kThreads=%zu) "
-                    "pinned_to_fast_cores=%zu\n",
-                    workers.pool.Size(), kThreads, workers.pool.Pinned());
         std::fflush(stdout);
 
         const auto t0 = std::chrono::steady_clock::now();
-        TrainClassifier(train, workers, train_set, aug, emb,
+        TrainClassifier(*core, train, train_set, aug, emb,
                         test_fields, test_labels);
         const auto t1 = std::chrono::steady_clock::now();
         const double train_secs =
@@ -638,7 +578,7 @@ int main()
         std::fflush(stdout);
 
         const double train_acc =
-            Accuracy(workers, train_fields, train_labels);
+            Accuracy(*core, train_fields, train_labels);
         double test_acc = -1.0;
         if (kTestNoiseSweep)
         {
@@ -650,7 +590,7 @@ int main()
             {
                 const auto s0 = std::chrono::steady_clock::now();
                 const double acc = ScoreNoisyTest(
-                    workers, test_fields, test_labels, sigma);
+                    *core, test_fields, test_labels, sigma);
                 const auto s1 = std::chrono::steady_clock::now();
                 std::printf("  %9.4f  %8.4f    %6.1f\n",
                             static_cast<double>(sigma), acc,
@@ -662,7 +602,7 @@ int main()
         }
         else
         {
-            test_acc = Accuracy(workers, test_fields, test_labels);
+            test_acc = Accuracy(*core, test_fields, test_labels);
             std::printf("train_acc=%.4f test_acc=%.4f\n",
                         train_acc, test_acc);
         }

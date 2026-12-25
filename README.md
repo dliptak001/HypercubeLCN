@@ -19,8 +19,8 @@ It is built from two core classes.
 The **Core** class is the network. It owns the weights and runs the
 forward pass: one field in, one field out.
 
-The **Training** class runs that same pass in reverse. It accumulates
-gradients through every layer and steps the weights with Adam.
+The **Training** class runs that same pass in reverse and steps the
+weights of every layer with Adam, one batch at a time.
 
 That is the whole architecture. There is no preprocessor, no
 reservoir, no separate readout — the cube is the model.
@@ -84,7 +84,8 @@ The forward pass:
 
 Training runs the same steps in reverse and updates the weights at
 every layer. Both passes are short enough to read directly:
-[`Core.cpp`](Core.cpp) and [`Training.cpp`](Training.cpp). The code
+[`Core.cpp`](Core.cpp), [`Training.cpp`](Training.cpp) and the inner
+loops they share, [`Kernels.h`](Kernels.h). The code
 calls a layer a depth.
 
 ### Weight count against an MLP
@@ -201,7 +202,7 @@ The extract recovers not only the baseline but the spectrum's random
 noise along with it, so subtracting it from a spectrum leaves pristine
 peaks.
 
-Training takes **2 minutes 13 seconds**: all 350 epochs, on eight
+Training takes **2 minutes 16 seconds**: all 350 epochs, on eight
 threads of a laptop processor (Intel Core i9-13900HX).
 
 The figure shows four validation spectra. Grey is the raw spectrum,
@@ -221,7 +222,7 @@ loss: free hidden units.
 
 Result: **1.38 training / 1.45 validation**, 2 % below the dim-11
 baseline. The network has 1,179,672 weights. It trains in
-**7 minutes 42 seconds** on the same eight threads. The write-up is
+**4 minutes 3 seconds** on the same eight threads. The write-up is
 [`examples/RamanBaselineNarrowIO/`](examples/RamanBaselineNarrowIO/README.md).
 
 
@@ -231,14 +232,15 @@ baseline. The network has 1,179,672 weights. It trains in
 
 ### C++
 
-The whole library is two classes in five files:
-[`Core.h`](Core.h) / [`Core.cpp`](Core.cpp),
-[`Training.h`](Training.h) / [`Training.cpp`](Training.cpp), and
-[`Rng.h`](Rng.h), a small header that `Core.cpp` includes. It is written
-in plain C++23 with no dependencies beyond the standard library.
-Compile the two sources into your project, or add this repository
-with CMake and link the `HypercubeLCNCore` target, and you have the
-network and its trainer. [`docs/CPP_SDK.md`](docs/CPP_SDK.md) is the
+The whole library is two classes: the network in [`Core.h`](Core.h) and
+its trainer in [`Training.h`](Training.h). It is written in plain C++23
+with no dependencies beyond the standard library, and it does its own
+threading: you set the number of threads. Training takes 12 bytes of
+memory for each weight, plus the fields of the batch.
+
+Add this repository with CMake and link the `HypercubeLCNCore` target, or
+compile the three `.cpp` files at its top into your project, and you have
+the network and its trainer. [`docs/CPP_SDK.md`](docs/CPP_SDK.md) is the
 reference.
 
 The easiest way in, though, is through the worked examples in

@@ -7,7 +7,7 @@
 // hypercube vertex order. Not part of the Core library. Core works in
 // vertex order only; a caller that wants grid neighbors to be cube
 // neighbors permutes its own buffers with this class: Transform on the
-// input and the target before Core::Forward / Training::Loss, and
+// input and the target before Core::Forward / Training::Step, and
 // InverseTransform on Core::Output afterwards.
 
 #include <cstddef>

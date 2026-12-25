@@ -7,6 +7,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # ── pybind11 ──
 find_package(pybind11 CONFIG REQUIRED)
+find_package(Threads REQUIRED)
 
 # ── Optimization flags (match main project / sibling python builds) ──
 # HYPERCUBE_ARCH controls -march. Defaults to "native" for local dev builds.
@@ -54,6 +55,7 @@ message(STATUS "hypercube_lcn core sources: ${CORE_DIR}")
 set(CORE_SOURCES
     ${CORE_DIR}/Core.cpp
     ${CORE_DIR}/Training.cpp
+    ${CORE_DIR}/Workers.cpp
 )
 
 # ── Package version (single source: hypercube_lcn/_version.py) ──
@@ -77,6 +79,7 @@ message(STATUS "hypercube_lcn version: ${HYPERCUBE_LCN_VERSION}")
 # ── Build the Python extension module ──
 pybind11_add_module(_core bindings.cpp ${CORE_SOURCES})
 target_include_directories(_core PRIVATE ${CORE_DIR})
+target_link_libraries(_core PRIVATE Threads::Threads)
 target_compile_definitions(_core PRIVATE
     "HYPERCUBE_LCN_VERSION=\"${HYPERCUBE_LCN_VERSION}\"")
 

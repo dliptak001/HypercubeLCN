@@ -4,16 +4,17 @@
 // Smoke test of the Core and Training public API: construction and
 // argument checks, starting weights that are the same on every platform,
 // the forward pass and the gradient against a plain double-precision
-// version, the loss and the stale-gradient guard, the Adam step alone and
-// shared across threads, borrowed weights, a short training run that has
-// to learn, the best-weights snapshot, the learning-rate schedule, and
-// the Weights / LoadWeights round trip. Every cube is small, so the
-// whole run takes well under a second. Registered with CTest; exit code
+// version, batches against single samples, the training step against a
+// plain Adam, the same results on any number of threads, a short training
+// run that has to learn, the best-weights snapshot, the learning-rate
+// schedule, and the Weights / LoadWeights round trip. Every cube is small,
+// so the whole run takes about a second. Registered with CTest; exit code
 // 0 when every check passes.
 
 #include "Core.h"
 #include "Training.h"
 
+#include <algorithm>
 #include <bit>
 #include <chrono>
 #include <cmath>
@@ -24,7 +25,6 @@
 #include <random>
 #include <span>
 #include <stdexcept>
-#include <thread>
 #include <vector>
 
 namespace {
@@ -81,7 +81,7 @@ bool IsFinite(float x)
     return (std::bit_cast<uint32_t>(x) & 0x7f800000u) != 0x7f800000u;
 }
 
-bool AllFinite(const std::vector<float>& values)
+bool AllFinite(std::span<const float> values)
 {
     for (const float x : values)
         if (!IsFinite(x))
@@ -96,7 +96,7 @@ bool Near(double got, double want, double rtol = 1e-4, double atol = 1e-5)
     return std::fabs(got - want) <= atol + rtol * std::fabs(want);
 }
 
-bool AllNear(const std::vector<float>& got, const std::vector<double>& want,
+bool AllNear(std::span<const float> got, std::span<const double> want,
              double rtol = 1e-4, double atol = 1e-5)
 {
     if (got.size() != want.size())
@@ -105,6 +105,16 @@ bool AllNear(const std::vector<float>& got, const std::vector<double>& want,
         if (!Near(got[i], want[i], rtol, atol))
             return false;
     return true;
+}
+
+bool Same(std::span<const float> a, std::span<const float> b)
+{
+    return std::ranges::equal(a, b, SameBits);
+}
+
+std::vector<float> Copy(std::span<const float> values)
+{
+    return {values.begin(), values.end()};
 }
 
 // A value in [-1, 1) from 24 bits of one draw: the same on every platform.
@@ -144,6 +154,17 @@ void CheckConstruction()
     const CoreConfig back = core->Config();
     CHECK(back.dim == 5 && back.seed == 99 && back.z_max == 3 && back.gather_span == 2,
           "Config returns the settings");
+    CHECK(core->Threads() == 1 && core->PinnedThreads() == 0 && back.threads == 1
+              && !back.pin_threads,
+          "the default is one thread, not pinned");
+    CHECK(Core::Create({.dim = 10, .z_max = 2, .threads = 3})->Threads() == 3,
+          "a dim-10 cube runs on the 3 threads asked for");
+    CHECK(Core::Create({.dim = 10, .z_max = 2, .threads = 64})->Threads() == 8,
+          "a dim-10 cube uses at most N / 128 = 8 threads");
+    CHECK(Core::Create({.dim = 8, .z_max = 2, .threads = 4})->Threads() == 1,
+          "a dim-8 cube uses one thread");
+    CHECK(Core::Create({.dim = 9, .z_max = 2, .threads = 0})->Threads() >= 1,
+          "threads = 0 picks a number");
 
     const auto defaults = Core::Create({.dim = 4});
     CHECK(defaults->ZMax() == 4, "z_max = 0 resolves to dim");
@@ -199,8 +220,7 @@ bool StartingWeightsMatch(size_t dim, size_t span, uint64_t seed)
     std::mt19937_64 rng(seed);
     const double sd =
         static_cast<double>(WholeRoot((uint64_t{1} << 62) / (dim * span))) * 0x1p-31;
-    const std::vector<float>& w = core->Weights();
-    for (const float got : w)
+    for (const float got : core->Weights())
     {
         uint64_t sum = 0;
         for (int draw = 0; draw < 6; ++draw)
@@ -253,13 +273,24 @@ void CheckForward()
     c->Forward(ramp);
     CHECK(a->Output() != c->Output(), "another seed gives another output");
 
-    b->Forward(ramp.data());
-    CHECK(a->Output() == b->Output(), "the pointer form of Forward gives the same output");
-
     const std::vector<float> longer(17, 0.f);
     CHECK(Throws([&] { a->Forward(longer); }), "an input of N + 1 values should throw");
-    CHECK(Throws([&] { a->Forward(static_cast<const float*>(nullptr)); }),
-          "a null input should throw");
+
+    std::vector<float> two(32), three(48);
+    for (size_t i = 0; i < 32; ++i)
+        two[i] = ramp[i % 16] * (i < 16 ? 1.f : -0.5f);
+    std::vector<float> both(32);
+    const std::vector<float> before = a->Output();
+    a->Forward(two, both);
+    CHECK(Same(std::span(both).first(16), before) && a->Output() == before,
+          "a batch gives a sample's own output, and leaves Output as it was");
+    b->Forward(std::span<const float>(two).last(16));
+    CHECK(Same(std::span(both).last(16), b->Output()), "so does the batch's second sample");
+    CHECK(Throws([&] { a->Forward(two, three); }), "outputs longer than inputs should throw");
+    CHECK(Throws([&] { a->Forward(std::span<const float>(two).first(20), std::span(both).first(20)); }),
+          "inputs that are not whole fields should throw");
+    CHECK(Throws([&] { a->Forward(std::span<const float>(), std::span<float>()); }),
+          "a batch of none should throw");
 
     // No tanh confines the output. With every weight 1 and a saturating
     // input, each depth before the last writes tanh(large) = 1, so the
@@ -284,7 +315,7 @@ std::vector<double> ReferenceForward(const Core& core, const std::vector<float>&
 {
     const size_t n = core.N(), dim = core.Dim(), span = core.GatherSpan();
     const size_t z_max = core.ZMax();
-    const std::vector<float>& w = core.Weights();
+    const std::span<const float> w = core.Weights();
     s.assign((z_max + span) * n, 0.0);
     for (size_t v = 0; v < n; ++v)
         s[(span - 1) * n + v] = x[v];
@@ -315,7 +346,7 @@ std::vector<double> ReferenceGradient(const Core& core, const std::vector<double
 {
     const size_t n = core.N(), dim = core.Dim(), span = core.GatherSpan();
     const size_t z_max = core.ZMax();
-    const std::vector<float>& w = core.Weights();
+    const std::span<const float> w = core.Weights();
     std::vector<double> dw(w.size(), 0.0), ds(s.size(), 0.0), inc(n);
     for (size_t v = 0; v < target.size(); ++v)
         ds[(z_max + span - 1) * n + v] = out[v] - static_cast<double>(target[v]);
@@ -360,314 +391,179 @@ void CheckReference()
         size_t dim, z_max, span, width;
     };
     // width below N is a loss on vertices 0 .. width - 1 only
-    const Shape shapes[] = {{4, 3, 2, 16}, {5, 5, 4, 32}, {5, 7, 6, 10}, {4, 2, 2, 1}};
+    // dims 4 to 6 are worked through in one chunk, 7 and up in chunks of 128
+    const Shape shapes[] = {{4, 3, 2, 16}, {5, 5, 4, 32}, {5, 7, 6, 10}, {4, 2, 2, 1},
+                            {6, 4, 3, 64}, {7, 5, 4, 128}, {9, 4, 3, 300}, {10, 3, 2, 1024}};
+    constexpr size_t kBatch = 3;
     std::mt19937_64 rng(3);
     for (const Shape& sh : shapes)
     {
         const auto core = Core::Create(
-            {.dim = sh.dim, .seed = 11, .z_max = sh.z_max, .gather_span = sh.span});
+            {.dim = sh.dim, .seed = 11, .z_max = sh.z_max, .gather_span = sh.span, .threads = 3});
         Training train(*core, {});
-        const std::vector<float> x = Field(rng, core->N());
-        const std::vector<float> target = Field(rng, sh.width);
+        const size_t n = core->N();
+        const std::vector<float> xs = Field(rng, kBatch * n);
+        const std::vector<float> ts = Field(rng, kBatch * sh.width);
 
-        std::vector<double> s;
-        const std::vector<double> want = ReferenceForward(*core, x, s);
-        core->Forward(x);
-        CHECK(AllNear(core->Output(), want), "dim %zu, %zu depths, lookback %zu: output",
-              sh.dim, sh.z_max, sh.span);
-
+        std::vector<double> want_out, want_grad(core->Weights().size(), 0.0);
         double want_loss = 0.0;
-        for (size_t v = 0; v < sh.width; ++v)
+        for (size_t i = 0; i < kBatch; ++i)
         {
-            const double d = want[v] - static_cast<double>(target[v]);
-            want_loss += 0.5 * d * d;
+            const std::vector<float> x(&xs[i * n], &xs[i * n] + n);
+            const std::vector<float> target(&ts[i * sh.width], &ts[i * sh.width] + sh.width);
+            std::vector<double> s;
+            const std::vector<double> out = ReferenceForward(*core, x, s);
+            want_out.insert(want_out.end(), out.begin(), out.end());
+            for (size_t v = 0; v < sh.width; ++v)
+            {
+                const double d = out[v] - static_cast<double>(target[v]);
+                want_loss += 0.5 * d * d;
+            }
+            const std::vector<double> g = ReferenceGradient(*core, s, out, target);
+            for (size_t j = 0; j < g.size(); ++j)
+                want_grad[j] += g[j];
         }
-        train.ZeroGrad();
-        const float loss = train.Loss(target);
+        std::vector<float> got(xs.size()), grad(core->Weights().size());
+        core->Forward(xs, got);
+        CHECK(AllNear(got, want_out), "dim %zu, %zu depths, lookback %zu: output",
+              sh.dim, sh.z_max, sh.span);
+        const std::vector<float> before = Copy(core->Weights());
+        const float loss = train.Gradient(xs, ts, grad);
         CHECK(Near(loss, want_loss), "dim %zu, %zu depths, lookback %zu: loss on %zu vertices",
               sh.dim, sh.z_max, sh.span, sh.width);
-
-        train.Backward();
-        CHECK(AllNear(train.Grad(), ReferenceGradient(*core, s, want, target)),
-              "dim %zu, %zu depths, lookback %zu: gradient", sh.dim, sh.z_max, sh.span);
+        CHECK(AllNear(grad, want_grad), "dim %zu, %zu depths, lookback %zu: gradient",
+              sh.dim, sh.z_max, sh.span);
+        CHECK(Same(core->Weights(), before), "Gradient changes no weight");
     }
 }
 
-// ---- Loss and the stale-gradient guard ----
+// ---- Arguments ----
 
-void CheckLossAndGuard()
+void CheckArguments()
 {
-    std::printf("loss and the stale-gradient guard\n");
+    std::printf("batch arguments\n");
     const auto core = Core::Create(Small());
     Training train(*core, {});
-    const std::vector<float> x(16, 0.5f), target(16, 0.f);
-
-    CHECK(Throws([&] { train.Backward(); }), "Backward before any Forward should throw");
-    (void)train.Loss(target);
-    CHECK(Throws([&] { train.Backward(); }),
-          "Loss then Backward before any Forward should throw");
-    core->Forward(x);
-    CHECK(Throws([&] { train.Backward(); }), "Backward with no Loss should throw");
-    (void)train.Loss(target);
-    CHECK(!Throws([&] { train.Backward(); }), "Forward, Loss, Backward in order is accepted");
-    CHECK(Throws([&] { train.Backward(); }), "a second Backward on one Loss should throw");
-    (void)train.Loss(target);
-    core->Forward(x);
-    CHECK(Throws([&] { train.Backward(); }), "Backward after a newer Forward should throw");
-
-    train.ZeroGrad();
-    core->Forward(x);
-    (void)train.Loss(target);
-    train.Adam();
-    CHECK(Throws([&] { train.Backward(); }), "Backward after Adam should throw");
-
-    core->Forward(x);
-    (void)train.Loss(target);
-    const std::vector<float> copy = core->Weights();
-    core->LoadWeights(copy);
-    CHECK(Throws([&] { train.Backward(); }), "Backward after LoadWeights should throw");
-
-    core->Forward(x);
-    CHECK(train.Loss(std::span<const float>(target).first(4)) >= 0.f,
-          "a target of 4 values is a loss on vertices 0 .. 3");
-    double want = 0.0;
-    for (const float y : core->Output())
-        want += 0.5 * static_cast<double>(y) * static_cast<double>(y);
-    CHECK(Near(train.Loss(target.data()), want),
-          "the loss is half the summed squared error");
-    const std::vector<float> longer(17, 0.f);
-    CHECK(Throws([&] { (void)train.Loss(longer); }), "a target of N + 1 values should throw");
-    CHECK(Throws([&] { (void)train.Loss(std::span<const float>()); }),
-          "an empty target should throw");
-    CHECK(Throws([&] { (void)train.Loss(static_cast<const float*>(nullptr)); }),
-          "a null target should throw");
-    CHECK(Throws([&] { (void)train.Loss(target.data(), 0); }), "a target count of 0 should throw");
-    CHECK(Throws([&] { (void)train.Loss(target.data(), 17); }),
-          "a target count of N + 1 should throw");
-}
-
-// ---- Gradient bookkeeping ----
-
-void CheckGradient()
-{
-    std::printf("gradient\n");
-    const auto core = Core::Create(Small());
-    Training train(*core, {});
-    const std::vector<float> x(16, 1.f), target(16, 0.f);
-
-    CHECK(train.Grad().size() == core->Weights().size(), "one gradient entry per weight");
-    train.ZeroGrad();
-    core->Forward(x);
-    (void)train.Loss(target);
-    train.Backward();
-    const std::vector<float> once = train.Grad();
-    bool any = false;
-    for (const float g : once)
-        any = any || g != 0.f;
-    CHECK(any, "Backward writes a gradient");
-
-    core->Forward(x);
-    (void)train.Loss(target);
-    train.Backward();
-    std::vector<double> twice(once.size());
-    for (size_t i = 0; i < once.size(); ++i)
-        twice[i] = 2.0 * static_cast<double>(once[i]);
-    CHECK(AllNear(train.Grad(), twice), "a second Backward adds to the gradient");
-
-    train.ZeroGrad();
-    CHECK(train.Grad() == std::vector<float>(once.size(), 0.f), "ZeroGrad clears it");
-    train.AccumulateGrad(once);
-    CHECK(train.Grad() == once, "AccumulateGrad adds a gradient in");
-    CHECK(Throws([&] {
-              train.AccumulateGrad(std::span<const float>(once).first(once.size() - 1));
-          }),
-          "AccumulateGrad of the wrong length should throw");
-}
-
-// ---- Adam ----
-
-void CheckAdam()
-{
-    std::printf("Adam\n");
-    const auto core = Core::Create(Small());
-    Training train(*core, {.lr = 0.01f});
-    const std::vector<float> before = core->Weights();
-    const std::vector<float> x(16, 1.f), target(16, 0.f);
-
-    train.ZeroGrad();
-    core->Forward(x);
-    (void)train.Loss(target);
-    train.Backward();
-    train.Adam();
-    CHECK(core->Weights() != before, "an Adam step changes the weights");
-    CHECK(AllFinite(core->Weights()), "the stepped weights are finite");
-    // The first step moves a weight by at most the learning rate.
-    bool bounded = true;
-    for (size_t i = 0; i < before.size(); ++i)
-        bounded = bounded && std::fabs(core->Weights()[i] - before[i]) <= 0.0101f;
-    CHECK(bounded, "the first step moves no weight further than lr");
-
-    // A gradient this small squares to a number too small to be a normal
-    // float. The step must leave every weight finite, and it is far too
-    // small to move one. The main thread and a worker thread can differ
-    // here: a toolchain's fast-math start-up code may set the processor
-    // to treat such numbers as zero on the main thread only.
-    const std::vector<float> tiny(before.size(), 1e-20f);
-    const auto unmoved = [](const std::vector<float>& now, const std::vector<float>& then) {
-        if (!AllFinite(now))
-            return false;
-        for (size_t i = 0; i < now.size(); ++i)
-            if (std::fabs(now[i] - then[i]) > 1e-6f)
-                return false;
-        return true;
+    const std::vector<float> x(32, 0.5f), t(32, 0.f);
+    const auto part = [](const std::vector<float>& v, size_t count) {
+        return std::span<const float>(v).first(count);
     };
-
-    const auto main_core = Core::Create(Small());
-    Training main_train(*main_core, {});
-    main_train.ZeroGrad();
-    main_train.AccumulateGrad(tiny);
-    main_train.Adam();
-    CHECK(unmoved(main_core->Weights(), before), "a tiny gradient on the main thread");
-
-    const auto worker_core = Core::Create(Small());
-    Training worker_train(*worker_core, {});
-    const std::span<const float> grads[] = {tiny};
-    worker_train.BeginStep();
-    std::thread([&] { worker_train.StepPart(grads, 0, 1); }).join();
-    CHECK(unmoved(worker_core->Weights(), before), "a tiny gradient on a worker thread");
+    std::vector<float> grad(core->Weights().size());
+    const std::vector<float> before = Copy(core->Weights());
+    CHECK(Throws([&] { (void)train.Step(part(x, 0), t); }), "an empty batch should throw");
+    CHECK(Throws([&] { (void)train.Step(part(x, 20), t); }),
+          "inputs that are not whole fields should throw");
+    CHECK(Throws([&] { (void)train.Step(x, part(t, 0)); }), "no targets should throw");
+    CHECK(Throws([&] { (void)train.Step(x, part(t, 31)); }),
+          "targets that do not divide by the batch size should throw");
+    CHECK(Throws([&] { (void)train.Step(part(x, 16), t); }),
+          "a target wider than N should throw");
+    CHECK(Throws([&] { (void)train.Gradient(x, t, std::span(grad).first(8)); }),
+          "a gradient buffer of the wrong length should throw");
+    CHECK(Same(core->Weights(), before), "a rejected batch changes no weight");
+    CHECK(train.Step(x, part(t, 8)) >= 0.f, "two targets of 4 values are accepted");
 }
 
-// ---- Borrowed weights and a step shared across threads ----
+// ---- The training step ----
 
-void CheckBorrowingAndParts()
+void CheckStep()
 {
-    std::printf("borrowed weights and a step in parts\n");
-    // 10,752 weights: three of StepPart's blocks, so three parts each
-    // have work to do.
+    std::printf("the training step\n");
+    // Five steps on batches of changing size, against Adam written the
+    // plain way in double, fed with Gradient.
+    const TrainingConfig tcfg{.lr = 0.01f, .beta1 = 0.8f, .beta2 = 0.95f, .eps = 1e-6f};
     const CoreConfig shape{.dim = 7, .seed = 5, .z_max = 4, .gather_span = 3};
-    const TrainingConfig tcfg{.lr = 0.01f};
-    const auto owner = Core::Create(shape);
-    Training owner_train(*owner, tcfg);
-    const size_t n = owner->N();
-
-    const auto borrower = Core::CreateBorrowing(*owner);
-    CHECK(borrower->Weights().data() == owner->Weights().data(),
-          "a borrowing Core reads the owner's weights");
-    CHECK(borrower->N() == n && borrower->ZMax() == 4 && borrower->GatherSpan() == 3,
-          "a borrowing Core has the owner's shape");
-    const std::vector<float> copy = owner->Weights();
-    CHECK(Throws([&] { borrower->LoadWeights(copy); }),
-          "LoadWeights on a borrowing Core should throw");
-    Training borrower_train(*borrower, tcfg);
-    CHECK(Throws([&] { borrower_train.Adam(); }), "Adam on a borrowing Core should throw");
-    CHECK(Throws([&] { borrower_train.BeginStep(); }),
-          "BeginStep on a borrowing Core should throw");
-
+    const auto core = Core::Create(shape);
+    Training train(*core, tcfg);
+    const size_t n = core->N(), count = core->Weights().size();
     std::mt19937_64 rng(7);
-    std::vector<std::vector<float>> xs, ts;
-    for (int i = 0; i < 4; ++i)
+    std::vector<double> m(count, 0.0), v(count, 0.0);
+    std::vector<float> grad(count);
+    bool near = true, bounded = true, same_loss = true;
+    for (int step = 1; step <= 5; ++step)
     {
-        xs.push_back(Field(rng, n));
-        ts.push_back(Field(rng, n));
+        const size_t batch = step % 2 == 0 ? 2 : 5;
+        const std::vector<float> xs = Field(rng, batch * n), ts = Field(rng, batch * n);
+        const float loss = train.Gradient(xs, ts, grad);
+        std::vector<double> want(count);
+        for (size_t i = 0; i < count; ++i)
+        {
+            const double g = grad[i];
+            m[i] = 0.8 * m[i] + 0.2 * g;
+            v[i] = 0.95 * v[i] + 0.05 * g * g;
+            const double mhat = m[i] / (1.0 - std::pow(0.8, step));
+            const double vhat = v[i] / (1.0 - std::pow(0.95, step));
+            want[i] = core->Weights()[i] - 0.01 * mhat / (std::sqrt(vhat) + 1e-6);
+        }
+        const std::vector<float> before = Copy(core->Weights());
+        same_loss = same_loss && SameBits(train.Step(xs, ts), loss);
+        near = near && AllNear(core->Weights(), want);
+        // The first step moves a weight by at most the learning rate.
+        if (step == 1)
+            for (size_t i = 0; i < count; ++i)
+                bounded = bounded && std::fabs(core->Weights()[i] - before[i]) <= 0.0101f;
     }
+    CHECK(near, "five steps match a plain Adam");
+    CHECK(bounded, "the first step moves no weight further than lr");
+    CHECK(same_loss, "Step and Gradient return the same loss");
 
-    // One instance, the four samples in order.
-    const auto serial = Core::Create(shape);
-    Training serial_train(*serial, tcfg);
-    serial_train.ZeroGrad();
-    for (int i = 0; i < 4; ++i)
+    // Errors this small give gradients whose squares are too small to be
+    // normal floats. The step must leave every weight finite, and it is far
+    // too small to move one. The main thread and a worker thread can differ
+    // here: a toolchain's fast-math start-up code may set the processor to
+    // treat such numbers as zero on the main thread only.
+    for (const size_t threads : {size_t{1}, size_t{2}})
     {
-        serial->Forward(xs[i]);
-        (void)serial_train.Loss(ts[i]);
-        serial_train.Backward();
+        const auto tiny = Core::Create({.dim = 9, .z_max = 2, .threads = threads});
+        std::vector<float> w = Copy(tiny->Weights());
+        for (float& x : w)
+            x *= 1e-20f;
+        tiny->LoadWeights(w);
+        Training tiny_train(*tiny, {});
+        const std::vector<float> xs(512, 1.f), ts(512, 0.f);
+        (void)tiny_train.Step(xs, ts);
+        bool unmoved = AllFinite(tiny->Weights());
+        for (size_t i = 0; i < w.size(); ++i)
+            unmoved = unmoved && std::fabs(tiny->Weights()[i] - w[i]) <= 1e-6f;
+        CHECK(unmoved, "tiny gradients on %zu thread(s)", threads);
     }
+}
 
-    // Two workers, each on its own thread with a borrowing Core and its
-    // own Training, take every other sample.
-    struct Worker
-    {
-        std::unique_ptr<Core> core;
-        std::unique_ptr<Training> train;
-    };
-    Worker workers[2];
-    for (Worker& wk : workers)
-    {
-        wk.core = Core::CreateBorrowing(*owner);
-        wk.train = std::make_unique<Training>(*wk.core, tcfg);
-    }
-    {
-        std::thread threads[2];
-        for (int k = 0; k < 2; ++k)
-            threads[k] = std::thread([&, k] {
-                workers[k].train->ZeroGrad();
-                for (int i = k; i < 4; i += 2)
-                {
-                    workers[k].core->Forward(xs[i]);
-                    (void)workers[k].train->Loss(ts[i]);
-                    workers[k].train->Backward();
-                }
-            });
-        for (std::thread& t : threads)
-            t.join();
-    }
+// ---- Threads ----
 
-    // The merge and the step, first with the plain calls on a twin.
-    const auto twin = Core::Create(shape);
-    Training twin_train(*twin, tcfg);
-    twin_train.ZeroGrad();
-    twin_train.AccumulateGrad(workers[0].train->Grad());
-    twin_train.AccumulateGrad(workers[1].train->Grad());
+void CheckThreads()
+{
+    std::printf("the same results on any number of threads\n");
+    const size_t n = 1024;
+    std::mt19937_64 rng(9);
+    const std::vector<float> xs = Field(rng, 20 * n), ts = Field(rng, 20 * n);
+    std::vector<float> want_w, want_out;
+    std::vector<float> want_loss;
+    for (const size_t threads : {size_t{1}, size_t{2}, size_t{3}, size_t{8}})
     {
-        std::vector<double> want(serial_train.Grad().begin(), serial_train.Grad().end());
-        CHECK(AllNear(twin_train.Grad(), want),
-              "two workers' gradients add up to the serial gradient");
+        const auto core = Core::Create({.dim = 10, .seed = 4, .z_max = 5, .gather_span = 4,
+                                        .threads = threads});
+        Training train(*core, {.lr = 0.01f});
+        std::vector<float> loss;
+        for (size_t step = 0; step < 6; ++step)
+        {
+            const size_t batch = 1 + 3 * step; // up to 16
+            loss.push_back(train.Step(std::span<const float>(xs).first(batch * n),
+                                      std::span<const float>(ts).first(batch * n)));
+        }
+        std::vector<float> out(xs.size());
+        core->Forward(xs, out);
+        if (threads == 1)
+        {
+            want_w = Copy(core->Weights());
+            want_out = out;
+            want_loss = loss;
+            continue;
+        }
+        CHECK(Same(core->Weights(), want_w), "%zu threads: the same weights, bit for bit", threads);
+        CHECK(Same(loss, want_loss), "%zu threads: the same losses", threads);
+        CHECK(Same(out, want_out), "%zu threads: the same outputs", threads);
     }
-    twin_train.Adam();
-
-    // Then as one step in three parts, each part on its own thread.
-    const std::span<const float> grads[] = {workers[0].train->Grad(),
-                                            workers[1].train->Grad()};
-    owner_train.BeginStep();
-    {
-        std::thread threads[3];
-        for (size_t part = 0; part < 3; ++part)
-            threads[part] = std::thread([&, part] { owner_train.StepPart(grads, part, 3); });
-        for (std::thread& t : threads)
-            t.join();
-    }
-    CHECK(owner_train.Grad() == twin_train.Grad(),
-          "a step in parts leaves the summed gradient in Grad");
-    CHECK(owner->Weights() != copy, "a step in parts changes the weights");
-    {
-        // A tolerance, not equal bits: a compiler may round the square
-        // root differently at the start, middle and end of a share.
-        std::vector<double> want(twin->Weights().begin(), twin->Weights().end());
-        CHECK(AllNear(owner->Weights(), want),
-              "a step in three parts on three threads matches the plain Adam step");
-    }
-    CHECK(borrower->Weights() == owner->Weights(), "the borrowing Core sees the stepped weights");
-
-    borrower->Forward(xs[0]);
-    (void)borrower_train.Loss(ts[0]);
-    owner_train.BeginStep();
-    owner_train.StepPart(grads, 0, 1);
-    CHECK(Throws([&] { borrower_train.Backward(); }),
-          "Backward on a borrowing Core after the owner's weights changed should throw");
-
-    const auto fresh = Core::Create(shape);
-    Training fresh_train(*fresh, tcfg);
-    CHECK(Throws([&] { fresh_train.StepPart(grads, 0, 1); }),
-          "StepPart before any BeginStep should throw");
-    fresh_train.BeginStep();
-    CHECK(Throws([&] { fresh_train.StepPart(grads, 1, 1); }),
-          "a part that is not below parts should throw");
-    const std::span<const float> short_grads[] = {
-        std::span<const float>(workers[0].train->Grad()).first(8)};
-    CHECK(Throws([&] { fresh_train.StepPart(short_grads, 0, 1); }),
-          "a gradient of the wrong length should throw");
-    const std::span<const float> own_grads[] = {fresh_train.Grad()};
-    CHECK(Throws([&] { fresh_train.StepPart(own_grads, 0, 1); }),
-          "StepPart with the Training's own Grad should throw");
 }
 
 // ---- A short training run ----
@@ -680,25 +576,21 @@ void CheckTraining()
     const auto core = Core::Create(Small());
     Training train(*core, {.lr = 0.01f, .restore_best = true});
     const size_t n = core->N();
-    constexpr int kSamples = 64, kBatch = 16, kEpochs = 30;
+    constexpr size_t kSamples = 64, kBatch = 16;
+    constexpr int kEpochs = 30;
 
     std::mt19937_64 rng(0);
-    std::vector<std::vector<float>> xs, ts;
-    for (int i = 0; i < kSamples; ++i)
-    {
-        xs.push_back(Field(rng, n));
-        std::vector<float> t(n);
+    const std::vector<float> xs = Field(rng, kSamples * n);
+    std::vector<float> ts(xs.size());
+    for (size_t i = 0; i < kSamples; ++i)
         for (size_t v = 0; v < n; ++v)
-            t[v] = 0.5f * xs.back()[(v + n - 1) % n];
-        ts.push_back(t);
-    }
+            ts[i * n + v] = 0.5f * xs[i * n + (v + n - 1) % n];
     const auto total_loss = [&] {
+        std::vector<float> out(xs.size());
+        core->Forward(xs, out);
         double sum = 0.0;
-        for (int i = 0; i < kSamples; ++i)
-        {
-            core->Forward(xs[i]);
-            sum += train.Loss(ts[i]);
-        }
+        for (size_t i = 0; i < out.size(); ++i)
+            sum += 0.5 * (static_cast<double>(out[i]) - ts[i]) * (static_cast<double>(out[i]) - ts[i]);
         return sum;
     };
 
@@ -708,17 +600,9 @@ void CheckTraining()
     {
         train.SetEpoch(epoch, kEpochs);
         double epoch_loss = 0.0;
-        for (int start = 0; start < kSamples; start += kBatch)
-        {
-            train.ZeroGrad();
-            for (int i = start; i < start + kBatch; ++i)
-            {
-                core->Forward(xs[i]);
-                epoch_loss += train.Loss(ts[i]);
-                train.Backward();
-            }
-            train.Adam();
-        }
+        for (size_t start = 0; start < kSamples; start += kBatch)
+            epoch_loss += train.Step(std::span<const float>(xs).subspan(start * n, kBatch * n),
+                                     std::span<const float>(ts).subspan(start * n, kBatch * n));
         if (epoch == 0)
             first_epoch = epoch_loss;
         train.Observe(static_cast<float>(epoch_loss), epoch);
@@ -742,7 +626,7 @@ void CheckBest()
     std::printf("the best-weights snapshot\n");
     const auto core = Core::Create(Small());
     Training train(*core, {.restore_best = true});
-    const std::vector<float> start = core->Weights();
+    const std::vector<float> start = Copy(core->Weights());
 
     CHECK(!train.HasBest() && train.BestEpoch() == -1 && SameBits(train.BestMetric(), kInf),
           "no best before any Observe: epoch -1, score +infinity");
@@ -766,11 +650,23 @@ void CheckBest()
     CHECK(train.BestEpoch() == 3 && train.BestMetric() == 1.f,
           "a non-finite score does not replace the best");
     train.RestoreBest();
-    CHECK(core->Weights() == start, "RestoreBest writes the best weights back");
+    CHECK(Same(core->Weights(), start), "RestoreBest writes the best weights back");
 
     train.Reset();
     CHECK(!train.HasBest() && train.BestEpoch() == -1 && SameBits(train.BestMetric(), kInf),
           "Reset clears the snapshot");
+    {
+        // After Reset the next step is a first step again.
+        const std::vector<float> x(16, 1.f), t(16, 0.f);
+        const auto twin = Core::Create(Small());
+        Training twin_train(*twin, {.restore_best = true});
+        (void)train.Step(x, t);
+        core->LoadWeights(start);
+        train.Reset();
+        (void)train.Step(x, t);
+        (void)twin_train.Step(x, t);
+        CHECK(Same(core->Weights(), twin->Weights()), "Reset clears Adam's running averages");
+    }
 
     Training plain(*core, {});
     plain.Observe(1.f, 0);
@@ -821,11 +717,10 @@ void CheckWeights()
     for (size_t i = 0; i < count; ++i)
         ramp[i] = static_cast<float>(i) / static_cast<float>(count);
     core->LoadWeights(ramp);
-    CHECK(core->Weights() == ramp, "LoadWeights then Weights returns the same values");
+    CHECK(Same(core->Weights(), ramp), "LoadWeights then Weights returns the same values");
 
     const auto other = Core::Create(Small());
-    other->LoadWeights(core->Weights().data(), count);
-    CHECK(other->Weights() == ramp, "the pointer form of LoadWeights loads them too");
+    other->LoadWeights(core->Weights());
     const std::vector<float> x(16, 0.5f);
     core->Forward(x);
     other->Forward(x);
@@ -836,10 +731,7 @@ void CheckWeights()
     std::vector<float> longer = ramp;
     longer.push_back(0.f);
     CHECK(Throws([&] { core->LoadWeights(longer); }), "a long blob should throw");
-    CHECK(Throws([&] { core->LoadWeights(nullptr, count); }), "a null blob should throw");
-    CHECK(Throws([&] { core->LoadWeights(ramp.data(), count - 1); }),
-          "a wrong count should throw");
-    CHECK(core->Weights() == ramp, "a rejected blob leaves the weights unchanged");
+    CHECK(Same(core->Weights(), ramp), "a rejected blob leaves the weights unchanged");
 }
 
 } // namespace
@@ -852,10 +744,9 @@ int main()
     CheckStartingWeights();
     CheckForward();
     CheckReference();
-    CheckLossAndGuard();
-    CheckGradient();
-    CheckAdam();
-    CheckBorrowingAndParts();
+    CheckArguments();
+    CheckStep();
+    CheckThreads();
     CheckTraining();
     CheckBest();
     CheckSchedule();

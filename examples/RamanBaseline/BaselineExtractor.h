@@ -6,7 +6,6 @@
 #include "Core.h"
 #include "Embedding.h"
 #include "Training.h"
-#include "worker_pool.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -16,6 +15,7 @@
 #include <string>
 #include <vector>
 
+struct RamanNorm;
 struct RamanSplit;
 
 // IO geometry: every spectrum, label, and prediction is kN wide, in bin
@@ -32,23 +32,9 @@ constexpr int kEpochs = 350;
 constexpr int kBatch = 24;
 constexpr uint64_t kShuffleSeed = 1;
 
-// Data-parallel training workers (worker_pool.h): each has a Core that
-// borrows the main Core's weights (Core::CreateBorrowing) + a Training,
-// and handles a strided share of every batch. The merge of
-// their gradients and the single Adam step are shared out the same way
-// (Training::StepPart). The same threads score a split
-// (BaselineExtractor::PredictEach). 0 = half the logical CPUs (~physical
-// cores on SMT machines). Training results are deterministic for a fixed
-// value; a different value changes the float summation order. Scores do
-// not depend on it.
-//
-// More threads are not reliably faster. Every thread works through the
-// weights and its own gradient for each sample, so the threads compete
-// for cache and memory. The 6-layer networks here are run on 8. The
-// measurements that follow are from the earlier 8-layer networks, on a
-// machine with 32 logical CPUs: the dim-11 run was fastest at 6 to 8
-// threads (about a fifth faster than at 4) and slower again at 12 and
-// 16; the dim-12 run was slower at 8 than at 4.
+// Threads that the network trains and scores on (CoreConfig::threads).
+// The library shares the cube's vertices out between them, so the results
+// are the same for any number.
 constexpr size_t kThreads = 8;
 
 // The dim-11 baseline: one 2048-bin spectrum on the whole cube.
@@ -59,6 +45,8 @@ inline CoreConfig MakeCoreConfig()
         .seed = 4,
         .z_max = 6,
         .gather_span = 4,
+        .threads = kThreads,
+        .pin_threads = true, // steady run times on mixed fast/slow cores
     };
 }
 
@@ -120,10 +108,8 @@ inline TrainingConfig MakeTrainConfig()
 /// prediction is mapped back with it. The network works on the
 /// normalized values only, in vertex order: the extractor permutes the
 /// input and the label onto the vertices (@ref GridConfig) before
-/// Core::Forward and Training::Loss, and permutes the output back to bin
+/// Core::Forward and Training::Step, and permutes the output back to bin
 /// order in @ref Predict.
-struct RamanSplit;
-
 class BaselineExtractor
 {
 public:
@@ -139,8 +125,9 @@ public:
     /// @throws std::invalid_argument from Core, Training, or Embedding on
     ///         a bad config; if @p grid_cfg's shape does not multiply to
     ///         N; or if the placement does not put grid indices
-    ///         0 .. kN-1 on vertices 0 .. kN-1 (Training::Loss masks a
-    ///         vertex prefix, so the spectrum has to occupy one).
+    ///         0 .. kN-1 on vertices 0 .. kN-1 (a target narrower
+    ///         than N covers the first vertices, so the spectrum has to
+    ///         sit there).
     /// @throws std::logic_error if the cube has fewer than kN vertices.
     BaselineExtractor(const CoreConfig& core_cfg, const TrainingConfig& train_cfg,
                       const GridConfig& grid_cfg);
@@ -176,25 +163,14 @@ public:
     /// @throws std::invalid_argument if either span is not kN long.
     void Predict(std::span<const float> spectrum, std::span<float> baseline);
 
-    /// @brief Predict every spectrum of @p split on the worker threads
-    /// (kThreads) and hand each result to @p sink(i, baseline), where
-    /// the baseline is kN raw counts in bin order, valid only during
-    /// the call. Each prediction equals what @ref Predict returns.
-    ///
-    /// @p sink runs on the worker threads, once per spectrum, several
-    /// at the same time and in no fixed order: it must only touch
-    /// per-spectrum storage (for example entry i of a result vector).
+    /// @brief Predict every spectrum of @p split, many at a time, and hand
+    /// each result to @p sink(i, baseline), in order. The baseline is kN
+    /// raw counts in bin order, valid only during the call. Each
+    /// prediction equals what @ref Predict returns.
     /// @throws std::invalid_argument on an inconsistent split; whatever
     ///         @p sink throws.
     void PredictEach(const RamanSplit& split,
                      const std::function<void(size_t, std::span<const float>)>& sink);
-
-    /// Number of worker threads that @ref Train and @ref PredictEach
-    /// use. Starts them if they are not running yet.
-    [[nodiscard]] size_t Threads();
-    /// How many of those threads are pinned to a fast core of their own
-    /// (see worker_pool.h): all of them or none.
-    [[nodiscard]] size_t PinnedThreads();
 
     [[nodiscard]] bool HasBest() const { return train_->HasBest(); }
     [[nodiscard]] int BestEpoch() const { return train_->BestEpoch(); }
@@ -214,29 +190,24 @@ public:
     void LoadWeights(const std::string& path_stem);
 
 private:
+    /// Put one spectrum or label (kN raw counts, bin order) through @p nrm
+    /// and onto the vertices. @p x is the start of the result in vertex
+    /// order: all N of it, or just the first kN, which hold every bin.
+    void ToVertices(const RamanNorm& nrm, std::span<const float> bins,
+                    std::span<float> x);
+    /// Turn one output field (N wide, vertex order) into kN raw counts in
+    /// bin order.
+    void ToBins(const RamanNorm& nrm, std::span<const float> output,
+                std::span<float> baseline);
+
     CoreConfig core_cfg_{};
     TrainingConfig train_cfg_{};
     std::unique_ptr<Core> core_;
     std::unique_ptr<Training> train_;
     GridConfig grid_cfg_{};             // shape resolved: never empty
-    // Bin order <-> vertex order. Transform before Forward and Loss,
+    // Bin order <-> vertex order. Transform on inputs and labels,
     // InverseTransform on the output.
     lcn_ex::Embedding embedding_;
-
-    // One per thread, for Train and PredictEach. Built on first use and
-    // kept, so scoring after every epoch reuses the training threads.
-    struct Worker
-    {
-        std::unique_ptr<Core> core;      // borrows core_'s weights
-        std::unique_ptr<Training> train; // only during Train
-        std::vector<float> grid;  // bin order, N wide; tail past kN stays zero
-        std::vector<float> x;     // input, vertex order
-        std::vector<float> y;     // label, vertex order
-        std::vector<float> back;  // output put back in bin order, N wide
-        std::vector<float> pred;  // prediction in raw counts, kN wide
-        float loss_sum = 0.f;
-    };
-    void EnsureWorkers();
-    std::vector<Worker> workers_;
-    std::unique_ptr<lcn_ex::WorkerPool> pool_;
+    std::vector<float> grid_;           // scratch, N wide, bin order
+    std::vector<float> field_;          // scratch, N wide, vertex order
 };

@@ -52,7 +52,7 @@ vertices. The other 2048 are free hidden units: their input is zero,
 and the loss ignores their output.
 
 It scores 1.451 validation RMSE against the baseline's 1.477, and
-trains in 7 min 42 s against 2 min 13 s.
+trains in 4 min 3 s against 2 min 16 s.
 
 The write-up and results are in
 [RamanBaselineNarrowIO/README.md](RamanBaselineNarrowIO/README.md).
@@ -73,7 +73,7 @@ the LCN:
 - **Noise sweep (optional):** scores the trained network on test images
   with increasing added noise.
 
-The recorded run scores 99.32 % test accuracy and trains in 5.7
+The recorded run scores 99.24 % test accuracy and trains in 4.9
 minutes. The write-up, the results and the data files it needs are in
 [mnist/README.md](mnist/README.md).
 
@@ -174,7 +174,6 @@ examples/
     Embedding.*               grid order <-> vertex order (AxisGray, HilbertGray)
     pack_field.h              pack a short pattern into a length-N field
     find_data_dir.h           MNIST IDX location check
-    worker_pool.h             thread pool for data-parallel training
     SpatialEmbed.*            image -> cube embedding (HypercubeCNN port)
     SpatialAug.*              affine/elastic/noise augmentation (HypercubeCNN port)
   RamanBaseline/

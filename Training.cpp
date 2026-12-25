@@ -3,6 +3,9 @@
 
 #include "Training.h"
 #include "Core.h"
+#include "Kernels.h"
+#include "Workers.h"
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -52,146 +55,275 @@ Training::Training(Core& core, const TrainingConfig& cfg)
     if (!FiniteBits(cfg.eps) || !(cfg.eps > 0.f))
         throw std::invalid_argument("Training::Training eps must be finite and > 0");
 
-    dw_.assign(core_.Weights().size(), 0.f);
-    ds_.assign(core_.s_.size(), 0.f);
-    // a borrowing Core is never stepped, so it needs no Adam moments
-    if (core_.owner_ == nullptr)
-    {
-        m_.assign(core_.Weights().size(), 0.f);
-        v_.assign(core_.Weights().size(), 0.f);
-    }
+    m_.Assign(core_.w_.size());
+    v_.Assign(core_.w_.size());
 }
 
-float Training::Loss(std::span<const float> target)
+float Training::Step(std::span<const float> inputs, std::span<const float> targets)
 {
-    if (target.empty() || target.size() > core_.n_)
-        throw std::invalid_argument("Training::Loss target must be 1 .. N values");
-    return Loss(target.data(), target.size());
+    return Run(inputs, targets, nullptr);
 }
 
-float Training::Loss(const float* target)
+float Training::Gradient(std::span<const float> inputs,
+                         std::span<const float> targets, std::span<float> grad)
 {
-    return Loss(target, core_.n_);
-}
-
-float Training::Loss(const float* target, size_t target_count)
-{
-    if (target == nullptr)
-        throw std::invalid_argument("Training::Loss target is null");
-    const size_t n = core_.n_;
-    if (target_count == 0 || target_count > n)
-        throw std::invalid_argument("Training::Loss target_count must be 1 .. N");
-
-    loss_serial_ = core_.forward_serial_;
-    std::ranges::fill(ds_, 0.f);
-    const size_t base = (core_.z_max_ + core_.gather_span_ - 1) * n;
-    float sum = 0.f;
-    for (size_t v = 0; v < target_count; ++v)
-    {
-        const float d = core_.o_[v] - target[v];
-        ds_[base + v] = d;
-        sum += d * d;
-    }
-    return 0.5f * sum;
-}
-
-void Training::Backward()
-{
-    // Stale-gradient guard: the loss seed and the activations in s_ must
-    // come from the same Forward, or the gradient is wrong with no error.
-    // kNoLoss also rejects a second Backward without a fresh Loss (the
-    // pass below dirties ds_, so the seed is single-use). A serial of 0
-    // means no Forward has run: a Loss taken then recorded that same 0.
-    if (core_.forward_serial_ == 0 || loss_serial_ != core_.forward_serial_)
+    if (grad.size() != core_.w_.size())
         throw std::invalid_argument(
-            "Training::Backward requires an unconsumed Loss against the "
-            "most recent Core::Forward");
-    // The weights must still be the ones the last Forward read. A Loss
-    // taken after a weight change passes the check above, and a
-    // borrowing Core is never told that its owner's weights changed.
-    const Core& holder = core_.owner_ ? *core_.owner_ : core_;
-    if (holder.weights_serial_ != core_.seen_weights_serial_)
+            "Training::Gradient grad must be Core::Weights().size() long");
+    std::ranges::fill(grad, 0.f);
+    return Run(inputs, targets, grad.data());
+}
+
+float Training::Run(std::span<const float> inputs,
+                    std::span<const float> targets, float* grad)
+{
+    const lcn::Shape& sh = core_.shape_;
+    const size_t n = sh.n;
+    if (inputs.empty() || inputs.size() % n != 0)
         throw std::invalid_argument(
-            "Training::Backward: the weights changed since the last "
-            "Core::Forward");
+            "Training: inputs must be one or more fields of N values");
+    const size_t count = inputs.size() / n;
+    if (targets.empty() || targets.size() % count != 0
+        || targets.size() / count > n)
+        throw std::invalid_argument(
+            "Training: targets must be one target of 1 .. N values for each "
+            "input field");
+    const size_t width = targets.size() / count;
 
-    const size_t n = core_.n_;
-    const size_t dim = core_.dim_;
-    const size_t span = core_.gather_span_;
-    const float* s = core_.s_.data();
-    const float* w = core_.wp_;
-    float* ds = ds_.data();
-    float* dw = dw_.data();
+    if (count > room_)
+    {
+        room_ = 0;
+        s_.Assign((sh.z_max + 1) * count * n);
+        ds_.Assign((sh.span + 1) * count * n);
+        room_ = count;
+    }
+    const size_t groups = sh.Groups();
+    const size_t per_group = sh.z_max * sh.span + 1;
+    sums_.assign(groups * per_group, 0.0);
+    if (grad == nullptr)
+    {
+        ++t_;
+        bc1_ = 1.f - std::pow(cfg_.beta1, static_cast<float>(t_));
+        bc2_ = 1.f - std::pow(cfg_.beta2, static_cast<float>(t_));
+    }
 
+    lcn::Workers& workers = *core_.workers_;
+    const size_t threads = workers.Size();
+    lcn::Barrier barrier(threads);
+    workers.Run([&](size_t t) {
+        const size_t lo = sh.ShareStart(t, threads);
+        const size_t hi = sh.ShareStart(t + 1, threads);
+        size_t turn = 0;
+        const std::function<void()> wait = [&] { barrier.Wait(++turn); };
+        // history slot i; the zero slots before the input are not kept
+        const auto slot = [&](size_t i) {
+            return s_.data() + (i + 1 - sh.span) * room_ * n;
+        };
+        for (size_t s = 0; s < count; ++s)
+            std::copy_n(inputs.data() + s * n + lo, hi - lo,
+                        slot(sh.span - 1) + s * n + lo);
+        lcn::WithChunk(sh.dim, [&](auto chunk) {
+            constexpr size_t C = decltype(chunk)::value;
+            for (size_t z = 0; z < sh.z_max; ++z)
+            {
+                wait(); // a depth reads vertices that other threads wrote
+                lcn::ForwardDepth<C>(sh, core_.w_.data(), z, count, lo, hi, slot);
+            }
+            Backward<C>(targets.data(), width, count, lo, hi, grad, wait);
+        });
+    });
+
+    // Add up the groups, in group order. The self-taps get their step last:
+    // all vertices share them.
+    const size_t selves = per_group - 1;
+    std::vector<float> self_grad(selves);
+    double loss = 0.0;
+    for (size_t j = 0; j < per_group; ++j)
+    {
+        double sum = 0.0;
+        for (size_t g = 0; g < groups; ++g)
+            sum += sums_[g * per_group + j];
+        if (j < selves)
+            self_grad[j] = static_cast<float>(sum);
+        else
+            loss = sum;
+    }
+    const size_t at = sh.SelfOffset(0, 0);
+    if (grad != nullptr)
+        std::ranges::copy(self_grad, grad + at);
+    else
+        Adam(at, self_grad.data(), selves);
+    return static_cast<float>(loss);
+}
+
+template <size_t C>
+void Training::Backward(const float* targets, size_t width, size_t count,
+                        size_t lo, size_t hi, float* grad,
+                        const std::function<void()>& wait)
+{
+    const lcn::Shape& sh = core_.shape_;
+    const size_t n = sh.n;
+    const size_t span = sh.span;
+    const float* w = core_.w_.data();
+    const auto slot = [&](size_t i) {
+        return s_.data() + (i + 1 - span) * room_ * n;
+    };
+    // Depth z needs the gradients of slots z .. z + span, so span + 1 slots
+    // are enough. A slot is cleared once its depth is done with it.
+    const auto dslot = [&](size_t i) {
+        return ds_.data() + (i % (span + 1)) * room_ * n;
+    };
+    const size_t per_group = sh.z_max * span + 1;
+    const size_t group_size = n / sh.Groups();
+    const auto sums = [&](size_t v0) {
+        return sums_.data() + v0 / group_size * per_group;
+    };
+
+    for (size_t i = 0; i <= span; ++i)
+        for (size_t s = 0; s < count; ++s)
+            std::fill(dslot(i) + s * n + lo, dslot(i) + s * n + hi, 0.f);
+    // The loss, and the output errors the way back starts from. Vertices
+    // past the target's width keep a zero.
+    const size_t top = sh.z_max + span - 1;
+    for (size_t v0 = lo; v0 < std::min(hi, width); v0 += C)
+        for (size_t s = 0; s < count; ++s)
+        {
+            const float* o = slot(top) + s * n + v0;
+            const float* y = targets + s * width + v0;
+            float* d = dslot(top) + s * n + v0;
+            const size_t m = std::min(C, width - v0);
+            float sum = 0.f;
+            for (size_t i = 0; i < m; ++i)
+            {
+                d[i] = o[i] - y[i];
+                sum += d[i] * d[i];
+            }
+            sums(v0)[per_group - 1] += 0.5 * static_cast<double>(sum);
+        }
+
+    // the gradient for one chunk of every tap of one depth; dim is at most
+    // 24 and the lookback 6
+    alignas(64) float chunk_grad[24 * 6 * C];
+    const auto tap_grad = [&](size_t axis, size_t k) {
+        return chunk_grad + (axis * span + k) * C;
+    };
     // reverse of Forward: depth z read slots z .. z+span-1, wrote slot z+span
-    for (size_t z = core_.z_max_; z-- > 0;)
+    for (size_t z = sh.z_max; z-- > 0;)
     {
-        float* inc = ds + (z + span) * n;
+        float* inc = dslot(z + span);
         // the last depth wrote its sum raw, so it has no tanh' factor
-        if (z + 1 < core_.z_max_)
-        {
-            const float* y = s + (z + span) * n;
-            for (size_t v = 0; v < n; ++v)
-                inc[v] *= (1.f - y[v] * y[v]);
-        }
+        if (z + 1 < sh.z_max)
+            for (size_t s = 0; s < count; ++s)
+            {
+                float* __restrict d = inc + s * n;
+                const float* __restrict y = slot(z + span) + s * n;
+                for (size_t v = lo; v < hi; ++v)
+                    d[v] *= 1.f - y[v] * y[v];
+            }
+        wait(); // the pass below reads other threads' part of inc
 
-        // Tap k read slot z+k. Slots below span-1 are the zero padding:
-        // the taps that read them have a zero dw, so skip them, as
-        // Forward does.
-        const size_t k0 = (z + 1 < span) ? span - 1 - z : 0;
-        // the self-tap: all vertices share its number, so their gradients
-        // add up
-        for (size_t k = k0; k < span; ++k)
-        {
-            const size_t off = core_.SelfOffset(z, k);
-            dw[off] += Core::Dot(inc, s + (z + k) * n, n);
-            // slot span-1 is the input: nothing reads its ds (see below)
-            if (z + k >= span)
-                Core::AddScaled(ds + (z + k) * n, inc, w[off], n);
-        }
-        for (size_t axis = 0; axis < dim; ++axis)
-        {
-            const size_t mask = size_t{1} << axis;
+        // First pass the gradient on to the slots this depth read, with the
+        // weights still as Forward used them. Slot span-1 is the input: no
+        // depth wrote it, so nothing needs its gradient.
+        const size_t k0 = sh.FirstTap(z);
+        const auto pass_on = [&](size_t v0, size_t first, size_t last) {
             for (size_t k = k0; k < span; ++k)
             {
-                const float* src = s + (z + k) * n;
-                float* dwv = dw + core_.TapOffset(z, axis, k);
-                // dwv[v] += inc[v] * src[v ^ mask]
-                Core::AddAxis(dwv, inc, src, n, mask);
-                // Slot span-1 is the input. No depth wrote it, so nothing
-                // reads its ds: only the weight gradient is needed.
                 if (z + k < span)
                     continue;
-                const float* wv = w + core_.TapOffset(z, axis, k);
-                float* dsrc = ds + (z + k) * n;
-                // dsrc[v ^ mask] += inc[v] * wv[v], indexed by destination
-                Core::AddAxisSwapped(dsrc, inc, wv, n, mask);
+                float* dsrc = dslot(z + k);
+                for (size_t s = first; s < last; ++s)
+                    lcn::AddScaled<C>(dsrc + s * n + v0, inc + s * n + v0,
+                                      w[sh.SelfOffset(z, k)]);
+                for (size_t axis = 0; axis < sh.dim; ++axis)
+                {
+                    const float* wv = w + sh.TapOffset(z, axis, k);
+                    for (size_t s = first; s < last; ++s)
+                        lcn::AddTap<C, true>(dsrc + s * n + v0, wv,
+                                             inc + s * n, v0, size_t{1} << axis);
+                }
             }
+        };
+        for (size_t v0 = lo; v0 < hi; v0 += C)
+            lcn::ForSampleGroups(count, [&](size_t first, size_t last) {
+                pass_on(v0, first, last);
+            });
+        wait(); // from here on the weights of this depth change
+
+        // Then the weights: the batch's gradient for the taps of one chunk
+        // of vertices at a time, used at once. Each thread steps its own
+        // vertices' weights.
+        for (size_t v0 = lo; v0 < hi; v0 += C)
+        {
+            for (size_t k = k0; k < span; ++k)
+            {
+                const float* src = slot(z + k);
+                float sum = 0.f;
+                for (size_t s = 0; s < count; ++s)
+                    sum += lcn::Dot<C>(inc + s * n + v0, src + s * n + v0);
+                sums(v0)[z * span + k] += static_cast<double>(sum);
+            }
+            std::fill_n(tap_grad(0, 0), sh.dim * span * C, 0.f);
+            lcn::ForSampleGroups(count, [&](size_t first, size_t last) {
+                for (size_t axis = 0; axis < sh.dim; ++axis)
+                    for (size_t k = k0; k < span; ++k)
+                    {
+                        const float* src = slot(z + k);
+                        for (size_t s = first; s < last; ++s)
+                            lcn::AddTap<C, false>(tap_grad(axis, k),
+                                                  inc + s * n + v0, src + s * n,
+                                                  v0, size_t{1} << axis);
+                    }
+            });
+            for (size_t axis = 0; axis < sh.dim; ++axis)
+                for (size_t k = k0; k < span; ++k)
+                {
+                    const size_t at = sh.TapOffset(z, axis, k) + v0;
+                    if (grad != nullptr)
+                        std::copy_n(tap_grad(axis, k), C, grad + at);
+                    else
+                        Adam(at, tap_grad(axis, k), C);
+                }
         }
+        for (size_t s = 0; s < count; ++s)
+            std::fill(inc + s * n + lo, inc + s * n + hi, 0.f);
     }
-
-    loss_serial_ = kNoLoss; // seed consumed; next Backward needs a new Loss
 }
 
-void Training::ZeroGrad()
+void Training::Adam(size_t at, const float* __restrict g, size_t n)
 {
-    std::ranges::fill(dw_, 0.f);
-}
-
-void Training::AccumulateGrad(std::span<const float> g)
-{
-    if (g.size() != dw_.size())
-        throw std::invalid_argument(
-            "Training::AccumulateGrad gradient must be Grad().size() long");
-    for (size_t i = 0; i < dw_.size(); ++i)
-        dw_[i] += g[i];
+    const float lr = lr_;
+    const float b1 = cfg_.beta1;
+    const float b2 = cfg_.beta2;
+    const float eps = cfg_.eps;
+    const float bc1 = bc1_;
+    const float bc2 = bc2_;
+    float* __restrict w = core_.w_.data() + at;
+    float* __restrict ms = m_.data() + at;
+    float* __restrict vs = v_.data() + at;
+    for (size_t i = 0; i < n; ++i)
+    {
+        const float m = b1 * ms[i] + (1.f - b1) * g[i];
+        ms[i] = m;
+        float v = b2 * vs[i] + (1.f - b2) * g[i] * g[i];
+        // Treat a second moment too small to be a normal float as zero.
+        // -ffast-math turns the square root below into a fast
+        // approximation that is wrong for such values and would make
+        // the weight NaN. On the main thread the toolchain's fast-math
+        // start-up code already zeroes them; other threads, and other
+        // toolchains, do not. The step is the same either way: a root
+        // this small adds nothing to eps.
+        if (v < std::numeric_limits<float>::min())
+            v = 0.f;
+        vs[i] = v;
+        w[i] -= lr * (m / bc1) / (std::sqrt(v / bc2) + eps);
+    }
 }
 
 void Training::Reset()
 {
-    std::ranges::fill(dw_, 0.f);
-    std::ranges::fill(m_, 0.f);
-    std::ranges::fill(v_, 0.f);
+    std::fill_n(m_.data(), m_.size(), 0.f);
+    std::fill_n(v_.data(), v_.size(), 0.f);
     t_ = 0;
     lr_ = cfg_.lr;
     best_w_.clear();
@@ -218,7 +350,8 @@ void Training::Observe(float metric, int epoch)
         return;
     if (!(metric < best_metric_))
         return;
-    best_w_ = core_.Weights(); // copy first: if it throws, metric and epoch are unchanged
+    const auto w = core_.Weights();
+    best_w_.assign(w.begin(), w.end()); // copy first: if it throws, metric and epoch are unchanged
     best_metric_ = metric;
     best_epoch_ = epoch;
 }
@@ -227,102 +360,5 @@ void Training::RestoreBest()
 {
     if (!cfg_.restore_best || best_w_.empty())
         return;
-    core_.LoadWeights(best_w_.data(), best_w_.size());
-}
-
-void Training::Adam()
-{
-    BeginStep();
-    AdamRange(0, dw_.size());
-}
-
-void Training::BeginStep()
-{
-    // stepping the weights makes the activations in s_ stale relative to
-    // them; force a fresh Forward + Loss before the next Backward
-    if (core_.owner_ != nullptr)
-        throw std::invalid_argument(
-            "Training: cannot step a Core that borrows its weights");
-    ++core_.forward_serial_;
-    ++core_.weights_serial_;
-    loss_serial_ = kNoLoss;
-    ++t_;
-}
-
-void Training::StepPart(std::span<const std::span<const float>> grads,
-                        size_t part, size_t parts)
-{
-    if (part >= parts)
-        throw std::invalid_argument("Training::StepPart part must be below parts");
-    if (core_.owner_ != nullptr)
-        throw std::invalid_argument(
-            "Training: cannot step a Core that borrows its weights");
-    if (t_ == 0)
-        throw std::invalid_argument("Training::StepPart needs BeginStep first");
-    for (const std::span<const float> g : grads)
-    {
-        if (g.size() != dw_.size())
-            throw std::invalid_argument(
-                "Training::StepPart gradient must be Grad().size() long");
-        // this call overwrites dw_ before it reads the gradients
-        if (g.data() == dw_.data())
-            throw std::invalid_argument(
-                "Training::StepPart gradients must not include this "
-                "Training's own Grad()");
-    }
-
-    // Work through the share in blocks small enough to stay in the
-    // core's cache across the passes below. A share is a whole number of
-    // blocks, so two parts never touch the same block.
-    constexpr size_t kBlock = 4096;
-    const size_t n = dw_.size();
-    const size_t blocks = (n + kBlock - 1) / kBlock;
-    const size_t first = part * blocks / parts;
-    const size_t last = (part + 1) * blocks / parts;
-    float* dw = dw_.data();
-    for (size_t blk = first; blk < last; ++blk)
-    {
-        const size_t lo = blk * kBlock;
-        const size_t hi = std::min(n, lo + kBlock);
-        for (size_t i = lo; i < hi; ++i)
-            dw[i] = 0.f;
-        for (const std::span<const float> g : grads)
-        {
-            const float* src = g.data();
-            for (size_t i = lo; i < hi; ++i)
-                dw[i] += src[i];
-        }
-        AdamRange(lo, hi);
-    }
-}
-
-void Training::AdamRange(size_t lo, size_t hi)
-{
-    const float lr = lr_;
-    const float b1 = cfg_.beta1;
-    const float b2 = cfg_.beta2;
-    const float eps = cfg_.eps;
-    const float bc1 = 1.f - std::pow(b1, static_cast<float>(t_));
-    const float bc2 = 1.f - std::pow(b2, static_cast<float>(t_));
-
-    float* w = core_.w_.data();
-    for (size_t i = lo; i < hi; ++i)
-    {
-        const float g = dw_[i];
-        m_[i] = b1 * m_[i] + (1.f - b1) * g;
-        float v = b2 * v_[i] + (1.f - b2) * g * g;
-        // Treat a second moment too small to be a normal float as zero.
-        // -ffast-math turns the square root below into a fast
-        // approximation that is wrong for such values and would make
-        // the weight NaN. On the main thread the toolchain's fast-math
-        // start-up code already zeroes them; other threads, and other
-        // toolchains, do not. The step is the same either way: a root
-        // this small adds nothing to eps.
-        if (v < std::numeric_limits<float>::min())
-            v = 0.f;
-        v_[i] = v;
-        const float mhat = m_[i] / bc1;
-        const float vhat = v / bc2;
-        w[i] -= lr * mhat / (std::sqrt(vhat) + eps);
-    }
+    core_.LoadWeights(best_w_);
 }

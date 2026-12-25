@@ -42,7 +42,7 @@ spectra. Scores are RMSE in raw counts.
 | Training | 1.418 |
 | Validation | 1.477 |
 
-Training takes **2 min 13 s**. That is all 350 epochs on
+Training takes **2 min 16 s**. That is all 350 epochs on
 eight threads of a laptop processor (Intel Core i9-13900HX),
 and it includes scoring the validation set after every epoch.
 
@@ -53,7 +53,7 @@ subtracting it from a spectrum leaves pristine peaks.
 
 A dim-12 cube does slightly better. It has 4096 vertices: the spectrum
 uses 2048 of them, and the other 2048 get no input and no target. It
-reaches **1.451** validation in 7 min 42 s. That experiment is
+reaches **1.451** validation in 4 min 3 s. That experiment is
 [RamanBaselineNarrowIO](../RamanBaselineNarrowIO/README.md).
 
 ### Against the fixed preprocessors
@@ -94,7 +94,7 @@ All of these are set in [BaselineExtractor.h](BaselineExtractor.h):
 | Training | 350 epochs, batch 24, Adam (β1 0.9, β2 0.999, ε 1e-8) |
 | Learning rate | 0.005, falling along a cosine curve to 1 % of that over the full run |
 | Kept epoch | `restore_best` on |
-| Threads | `kThreads = 8`. `0` means half the logical CPUs. On Windows, on a processor with fast and slow cores, each thread is pinned to a fast core of its own, which keeps run times steady |
+| Threads | `kThreads = 8`. `0` means half the logical CPUs. The results are the same for any number. On Windows, on a processor with fast and slow cores, each thread is pinned to a fast core of its own, which keeps run times steady |
 
 ## Dataset
 

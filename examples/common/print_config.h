@@ -13,15 +13,16 @@
 
 namespace lcn_ex {
 
-/// Print one "core: ..." line: the resolved Core config.
+/// Print one "core: ..." line: the resolved Core config, and how many of
+/// its threads are tied to a fast core.
 inline void PrintCoreConfig(const Core& core)
 {
     std::printf(
         "core: dim=%zu N=%zu z_max=%zu gather_span=%zu "
-        "seed=%llu |w|=%zu\n",
+        "seed=%llu |w|=%zu threads=%zu pinned=%zu\n",
         core.Dim(), core.N(), core.ZMax(), core.GatherSpan(),
         static_cast<unsigned long long>(core.Seed()),
-        core.Weights().size());
+        core.Weights().size(), core.Threads(), core.PinnedThreads());
     std::fflush(stdout);
 }
 

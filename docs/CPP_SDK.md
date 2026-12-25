@@ -58,10 +58,13 @@ Requirements:
 - A **C++23** compiler: GCC 13+, Clang 17+, or MSVC 2022+
 - **CMake ≥ 3.20**
 
-The library target is **`HypercubeLCNCore`**: `Core.cpp` and
-`Training.cpp` as a static library, with the repository root as its
-public include directory. `Core.cpp` also includes `Rng.h`, which sits
-beside it; copy that header too if you compile the sources yourself.
+The library target is **`HypercubeLCNCore`**: `Core.cpp`,
+`Training.cpp` and `Workers.cpp` as a static library, with the
+repository root as its public include directory. If you compile the
+sources yourself, copy the headers beside them too: `Core.h`,
+`Training.h`, `AlignedFloats.h`, `Kernels.h`, `Rng.h`, `Shape.h` and
+`Workers.h`. Your code includes only the first two. On Linux, also link
+the system's thread library (`-pthread`).
 
 ### From your own project
 
@@ -179,16 +182,9 @@ int main() {
     for (int epoch = 0; epoch < epochs; ++epoch) {
         train.SetEpoch(epoch, epochs);
         float loss_sum = 0.f;
-        for (int start = 0; start < count; start += batch) {
-            train.ZeroGrad();
-            for (int i = start; i < start + batch; ++i) {
-                core->Forward(std::span<const float>{&fields[i * N], N});
-                loss_sum += train.Loss(
-                    std::span<const float>{&targets[i * N], N});
-                train.Backward();
-            }
-            train.Adam();
-        }
+        for (int start = 0; start < count; start += batch)
+            loss_sum += train.Step({&fields[start * N], batch * N},
+                                   {&targets[start * N], batch * N});
         if (epoch % 10 == 0 || epoch == epochs - 1)
             std::printf("epoch=%d mean_loss=%.5f\n",
                         epoch, loss_sum / count);
@@ -197,11 +193,12 @@ int main() {
 }
 ```
 
-Three rules the program follows, which nothing enforces:
+`Step` takes a whole batch: its samples one after another, and their
+targets the same way.
 
-- **Scale every input to [−1, 1] yourself before `Forward`.** Nothing
-  does it for you.
-- Call `ZeroGrad` at the start of every batch.
+Two rules the program follows, which nothing enforces:
+
+- **Scale every input to [−1, 1] yourself.** Nothing does it for you.
 - Call `SetEpoch` at the start of every epoch.
 
 ### Keeping the best epoch
@@ -224,8 +221,16 @@ train.RestoreBest();
 
 ```cpp
 // x MUST already be in [-1, 1], scaled by you as the training data was
-core->Forward(std::span<const float>{x});
+core->Forward(x);
 const std::vector<float>& prediction = core->Output();
+```
+
+For many samples, one call with all of them is much faster than one call
+for each:
+
+```cpp
+std::vector<float> outputs(inputs.size());  // inputs: N floats per sample
+core->Forward(inputs, outputs);
 ```
 
 ## API reference
@@ -244,6 +249,8 @@ struct CoreConfig {
     uint64_t seed = ...;      // seed for the random initial weights
     size_t z_max = 0;         // depths; 0 = use dim, else must be >= 2
     size_t gather_span = 3;   // lookback: layers each depth reads [2, 6]
+    size_t threads = 1;       // 0 = half the logical processors
+    bool pin_threads = false; // Windows: tie each thread to a fast core
 };
 
 struct TrainingConfig {
@@ -263,6 +270,7 @@ struct TrainingConfig {
 | `z_max` | Each depth passes values one step along the cube, so two vertices whose addresses differ in z bits need z depths to affect each other. The default, dim, covers every pair. |
 | `gather_span` | The lookback: each depth reads the outputs of the last `gather_span` layers, with the input counted as one. A larger value adds weights in proportion. The Raman runs use 4. |
 | `seed` | Any value. A seed gives the same starting weights on every compiler and platform. |
+| `threads` | See [Threads](#threads). |
 | `restore_best` | Turn it on for real runs, and give `Observe` a validation score. |
 
 ### Core
@@ -270,12 +278,12 @@ struct TrainingConfig {
 | Member | What it does |
 |--------|--------------|
 | `Core::Create(cfg)` | Builds a network and returns a `unique_ptr<Core>`. Throws on a bad config. |
-| `Core::CreateBorrowing(owner)` | Builds a network of the same shape that reads `owner`'s weights instead of holding its own. `owner` must outlive it. See [Data-parallel training](#data-parallel-training). |
-| `Forward(span)` | Runs one pass on an input field. **Every value must be in [−1, 1]**; this is not checked. Throws if the length is not N. |
-| `Forward(ptr)` | The same, from a pointer to N floats. **Every value must be in [−1, 1]**. Neither the values nor the length is checked. |
-| `Output()` | The result of the last `Forward`: N floats, valid until the next one. Zeros before the first. |
-| `Weights()` | All weights, as one vector of `(N × dim + 1) × gather_span × z_max` floats: the neighbor weights, then the self-tap numbers. `Core.h` documents the order. |
-| `LoadWeights(span)`, `LoadWeights(ptr, count)` | Replaces all weights. Throws unless the count is exact. |
+| `Forward(input)` | Runs one pass on one input field, a span of N floats. **Every value must be in [−1, 1]**; this is not checked. Read the result with `Output()`. |
+| `Forward(inputs, outputs)` | Runs many fields, one after another in `inputs`, and writes their outputs to `outputs`. **Every value must be in [−1, 1]**; this is not checked. Leaves `Output()` as it was. |
+| `Output()` | The result of the last one-field `Forward`: N floats, valid until the next one. Zeros before the first. |
+| `Weights()` | All weights, as a span of `(N × dim + 1) × gather_span × z_max` floats: the neighbor weights, then the self-tap numbers. `Core.h` documents the order. |
+| `LoadWeights(weights)` | Replaces all weights. Throws unless the count is exact. |
+| `Threads()`, `PinnedThreads()` | The number of threads in use, and how many are tied to a fast core. |
 | `Dim()`, `N()`, `ZMax()`, `GatherSpan()`, `Seed()` | The values the network was built with. `ZMax()` is the real depth count, never the 0 placeholder. |
 | `Config()` | The same values as a `CoreConfig`. |
 
@@ -287,62 +295,54 @@ an output confined to (−1, 1), apply `std::tanh` to `Output()` yourself.
 | Member | What it does |
 |--------|--------------|
 | `Training(core, cfg)` | Binds a trainer to a `Core`, which must outlive it. Throws on a bad config. |
-| `ZeroGrad()` | Clears the accumulated gradient. Call it at the start of each batch. |
-| `Loss(span)` | Returns 0.5 × the sum of squared error against the last `Forward`. A target shorter than N is compared with the first vertices only. |
-| `Loss(ptr)`, `Loss(ptr, count)` | The same, from a pointer to N floats or to `count` floats. |
-| `Backward()` | Adds this sample's gradient to the accumulated gradient. Once per `Loss`. |
-| `Adam()` | Takes one step with the accumulated gradient. Does not clear it. |
+| `Step(inputs, targets)` | Trains on one batch: forward, loss, gradient and one Adam step. `inputs` holds the samples one after another, N floats each, **every value in [−1, 1]** (not checked). `targets` holds one target for each. Targets shorter than N are compared with the first vertices only. Returns 0.5 × the sum of squared error over the batch, taken before the step. |
+| `Gradient(inputs, targets, grad)` | Writes the gradient `Step` would use for this batch, laid out like `Weights()`, and returns the loss. Changes nothing. For checks and experiments; training does not need it. |
 | `SetEpoch(epoch, num_epochs)` | Sets the learning rate for this epoch. It falls along a cosine curve from `lr` to `lr × lr_min_frac`, over `lr_decay_epochs` if that is set, else over `num_epochs`. With neither, the rate stays at `lr`. |
 | `Lr()` | The learning rate now in effect. |
 | `Observe(metric, epoch)` | Reports an epoch's score. Lower is better. Does nothing unless `restore_best` is on. |
 | `RestoreBest()` | Writes the best epoch's weights back into the `Core`. |
 | `HasBest()`, `BestEpoch()`, `BestMetric()` | Whether a best epoch has been recorded, and its epoch and score. |
 | `Reset()` | Returns the trainer to its just-constructed state. The weights are untouched. |
-| `Grad()` | The accumulated gradient, laid out like `Weights()`. |
-| `AccumulateGrad(span)` | Adds another gradient into this one. Throws unless the length matches. |
-| `BeginStep()` | Starts an Adam step that is taken in parts. Call it once, then `StepPart` for every part. |
-| `StepPart(grads, part, parts)` | For one share of the weights: sets the gradient to the sum of `grads` and takes the Adam step. Different parts may run on different threads at once. `grads` must not include this trainer's own `Grad()`. |
 | `Config()` | The `TrainingConfig` it was built with. |
 | `CosineLR(lr_max, lr_min, epoch, num_epochs)` | The formula `SetEpoch` uses, as a free function. |
 
-### Data-parallel training
+### Threads
 
-The gradient is a sum, so a batch can be split across threads. Keep one
-main `Core` + `Training` pair, and give each thread a pair of its own.
-Build each thread's `Core` with `Core::CreateBorrowing(main)`: it reads
-the main weights directly, so no thread keeps or copies a set of its
-own. Then, for each batch:
+Set `CoreConfig::threads`, and `Forward` and `Step` run on that many
+threads. There is nothing else to do: call them from one thread, and do
+not split the batch yourself.
 
-1. Each thread calls `ZeroGrad` on its own `Training`, then computes the
-   gradient for its share of the batch on its own pair.
-2. The main `Training` calls `ZeroGrad`, adds in each thread's `Grad()`
-   with `AccumulateGrad`, in a fixed order, and takes the one `Adam`
-   step. Leave out either `ZeroGrad` and the gradient of earlier batches
-   is added in again, with no error.
-   To share this step across the threads too, call `BeginStep()` once
-   and then `StepPart(grads, t, T)` from each thread `t` of `T`. Each
-   call handles its own share of the weights, and the result is the
-   same. `StepPart` replaces the main `ZeroGrad`, `AccumulateGrad` and
-   `Adam` calls. Call `BeginStep` before every step: see
-   [Error handling](#error-handling).
+- **The results are the same for any number of threads,** bit for bit,
+  on the same build and processor.
+- **More threads need no more memory.** They share out the vertices, not
+  the samples.
+- **Small cubes use fewer.** A cube of dim 8 or less runs on one thread,
+  and larger ones on at most N / 128. `Threads()` says how many are in
+  use.
+- **Small batches gain less.** Very short steps, such as single samples
+  at dim 9, can be slower on several threads than on one.
+- **`pin_threads`** matters on Windows, on a processor that mixes fast
+  and slow cores. It ties each thread to a fast core of its own, so run
+  times stay steady. It takes the same cores every time, so leave it off
+  if several networks run at once. The calling thread is one of the
+  threads: it is tied during a call and then put back as it was.
 
-A borrowing `Core` can run `Forward`, and its `Training` can run `Loss`
-and `Backward`. Neither can change the weights: `LoadWeights`, `Adam`
-and `BeginStep` throw, and so does a `RestoreBest` that has weights to
-write. Only the main pair steps.
+One `Core` and its `Training` must not be used from two threads at once.
+Separate pairs share nothing and may run side by side.
 
-One pair must not be used from two threads at once, except for
-`StepPart` calls with different parts. Separate pairs may run on
-separate threads at the same time, but nothing may change the weights
-while a borrowing `Core` is in `Forward` or its `Training` in
-`Backward`: finish step 1 on every thread before step 2 starts.
+### Memory
 
-Giving each thread a `Core` from `Core::Create` and copying the main
-weights in with `LoadWeights` after every step gives the same results.
-It is slower: the examples take 14 to 40 % less time with borrowing.
+Training takes 12 bytes for each weight: 4 for the weight and 8 for
+Adam's two running averages. The gradient is never stored. On top of
+that come:
 
-The worked recipe is `examples/common/worker_pool.h`, used by the MNIST
-and Raman examples.
+- the batch's own fields: about (z_max + gather_span + 2) × N floats for
+  each sample
+- with `restore_best`, 4 more bytes for each weight, once there is a best
+  epoch to keep
+
+A network that only runs `Forward` needs the 4 bytes for each weight, plus
+the fields of up to 16 samples.
 
 ## Input data layout
 
@@ -376,7 +376,7 @@ for (float f : fields)
 for (float& f : fields)  f /= scale;
 for (float& t : targets) t /= scale;
 // ... train, then for a new sample x already divided by scale:
-core->Forward(std::span<const float>{x});
+core->Forward(x);
 std::vector<float> out = core->Output();
 for (float& o : out) o *= scale;         // back in your own units
 ```
@@ -400,12 +400,12 @@ vertex `v`, in the units you scaled the targets to.
   rest of the output. It is always the first vertices; you cannot pick
   a different set.
 
-The length of the target you pass to `Loss` is what selects between the
-two.
+The length of the targets you pass to `Step` is what selects between the
+two: divided by the number of samples, it is the length of one target.
+All targets in a batch have the same length.
 
-**Length checks.** `Forward` and `Loss` each take a `std::span` or a
-raw pointer. The span forms throw on a wrong length. The pointer forms
-cannot check, so the buffer must really hold the N (or `count`) floats.
+**Length checks.** `Forward` and `Step` take a `std::span` and throw on a
+length that does not fit.
 
 **Types.** Every value is `float`. Sizes and indices are `size_t`.
 
@@ -473,40 +473,18 @@ class `c`.
 The library throws `std::invalid_argument` for:
 
 - A config value out of range, from either constructor.
-- A wrong length passed to `Forward`, `Loss`, `LoadWeights`,
-  `AccumulateGrad`, or `StepPart`.
-- A `StepPart` whose part is not below `parts`, given the trainer's own
-  `Grad()`, or called before the first `BeginStep`.
-- A null pointer passed to a pointer overload.
-- A `Backward` out of order; see [Call order](#call-order).
-- A `LoadWeights`, `Adam`, `BeginStep`, `StepPart` or `RestoreBest` on
-  a `Core` that borrows its weights.
-- A `Backward` after the weights have changed with no `Forward` since.
+- A wrong length passed to `Forward`, `Step`, `Gradient` or
+  `LoadWeights`, or a batch with no samples.
 
 **Input values outside [−1, 1] are NOT caught.** The library never looks
 at the values. Scaling them is the caller's responsibility: see
 [Scaling your inputs](#scaling-your-inputs-required).
 
-**A `BeginStep` left out of a later step is NOT caught.** The step runs
-with the wrong step count, and `Backward` cannot tell that the weights
-changed. Call `BeginStep` once before each round of `StepPart` calls.
-
 A config too large for memory throws `std::bad_alloc` (or
 `std::length_error`) from allocation.
 
-### Call order
-
-For each sample, make these three calls in this order, with nothing
-between them:
-
-```cpp
-core->Forward(x);
-train.Loss(target);
-train.Backward();
-```
-
-If the order is broken, `Backward` throws `std::invalid_argument`
-rather than compute a wrong gradient.
+If the system cannot start the threads, `Core::Create` throws
+`std::system_error`.
 
 ## Model persistence
 
@@ -529,7 +507,7 @@ A minimal version, with `<fstream>`:
 ```cpp
 // save
 const CoreConfig cfg = core->Config();
-const std::vector<float>& w = core->Weights();
+const std::span<const float> w = core->Weights();
 std::ofstream out("model.bin", std::ios::binary);
 out.write(reinterpret_cast<const char*>(&cfg), sizeof cfg);
 out.write(reinterpret_cast<const char*>(w.data()), w.size() * sizeof(float));
@@ -558,7 +536,7 @@ the datasets described in [examples/README.md](../examples/README.md).
 
 | Symbol / term | Meaning |
 |---------------|---------|
-| Core, Training | The network (weights and forward pass), and its trainer (backward pass and Adam). |
+| Core, Training | The network (weights, forward pass and threads), and its trainer (backward pass and Adam). |
 | dim | Hypercube dimension. Valid range [4, 24]. |
 | N | Vertex count, N = 2<sup>dim</sup>. |
 | vertex | A cube address, an integer 0 .. N−1. Its neighbors are the dim addresses that differ from it in one bit. |
@@ -566,6 +544,6 @@ the datasets described in [examples/README.md](../examples/README.md).
 | depth, z_max | A depth is one layer: every vertex computes a new value from its neighbors and itself. A pass runs z_max of them. |
 | lookback, gather_span | Each depth reads values from the last `gather_span` layers (2 to 6), not only the one before it. The input counts as one of them. |
 | self-tap | Each vertex's read of its own value, from every layer in the lookback. Its weights, one number per depth and lookback step, are shared by all vertices. |
-| borrowing Core | A `Core` made by `Core::CreateBorrowing`: it has its own activations but reads another `Core`'s weights. |
+| batch | The samples one `Step` trains on. |
 | striped target | A class target on all N vertices: vertex v belongs to class v % num_classes; +1 on the correct class's vertices, −1 on the others. |
 | short target | A class target on the first num_classes vertices only: +1 at the label, −1 elsewhere. |

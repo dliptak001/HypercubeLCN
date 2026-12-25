@@ -173,6 +173,7 @@ net = hl.LCN(dim=dim, gather_span=3,
 net.fit(fields, targets, epochs=40, batch_size=16, verbose=True)
 
 prediction = net.forward(fields[0])   # (N,) float32; new inputs MUST be in [-1, 1] too
+predictions = net.forward(fields)     # (256, N): many at once is much faster
 ```
 
 ### Writing the loop yourself
@@ -185,12 +186,8 @@ validation inputs you add, must already be scaled to [−1, 1] by you:
 for epoch in range(epochs):
     net.set_epoch(epoch, epochs)          # this epoch's learning rate
     for start in range(0, count, batch_size):
-        net.zero_grad()
-        for i in range(start, min(start + batch_size, count)):
-            net.forward(fields[i])
-            net.loss(targets[i])          # the error for this sample
-            net.backward()                # adds its gradient to the batch's
-        net.adam()                        # one step per batch
+        stop = start + batch_size
+        net.step(fields[start:stop], targets[start:stop])  # one batch
     net.observe(val_metric, epoch)        # lower is better
 net.restore_best()
 ```
@@ -208,60 +205,48 @@ Calling `fit` again continues from the current weights, optimizer state
 and best-epoch record, and starts the learning-rate schedule over. Call
 `reset` first to clear all of that except the weights.
 
-Three rules the loop follows, which nothing enforces:
+Two rules the loop follows, which nothing enforces:
 
-- **Scale every input to [−1, 1] yourself before `forward`.** Nothing
-  does it for you.
-- Call `zero_grad` at the start of every batch.
+- **Scale every input to [−1, 1] yourself.** Nothing does it for you.
 - Call `set_epoch` at the start of every epoch.
 
-### Training on several threads
+### Threads
 
-The gradient is a sum, so a batch can be split across threads. Keep one
-main network, and give each of `T` threads a network of its own with the
-same `dim`, `z_max` and `gather_span`. Then, for each batch:
-
-1. Copy the main weights into each thread's network.
-2. Each thread computes the gradient for its share of the batch, on its
-   own network.
-3. The main network adds in each thread's `grad` with `accumulate_grad`,
-   in a fixed order, and takes the one `adam` step.
+Give the constructor a number of `threads`, and `fit`, `step` and
+`forward` run on that many:
 
 ```python
-workers = [hl.LCN(dim=net.dim, z_max=net.z_max,
-                  gather_span=net.gather_span) for _ in range(T)]
-
-for start in range(0, count, batch_size):
-    stop = min(start + batch_size, count)
-    for w in workers:
-        w.weights = net.weights           # copy the main weights
-    def work(w, lo):                      # every T-th sample, from lo
-        w.zero_grad()
-        for i in range(start + lo, stop, T):
-            w.forward(fields[i]); w.loss(targets[i]); w.backward()
-    threads = [threading.Thread(target=work, args=(w, k))
-               for k, w in enumerate(workers)]
-    for t in threads: t.start()
-    for t in threads: t.join()
-    net.zero_grad()
-    for w in workers:                     # same order every time
-        net.accumulate_grad(w.grad)
-    net.adam()
+net = hl.LCN(dim=11, gather_span=4, threads=4)
 ```
 
-Things to keep straight:
+- **The results are the same for any number of threads,** bit for bit,
+  on the same machine.
+- **More threads need no more memory.** They share out the vertices, not
+  the samples.
+- **Small cubes use fewer.** A cube of dim 8 or less runs on one thread,
+  and larger ones on at most N / 128. `net.threads` says how many are in
+  use.
+- **`pin_threads=True`** matters on Windows, on a processor that mixes
+  fast and slow cores. It ties each thread to a fast core of its own, so
+  run times stay steady. Leave it off if several networks run at once.
 
-- The threads really run in parallel. The package releases Python's
-  global interpreter lock during `forward`, `loss` and `backward`.
-- One network must not be used from two threads at once.
-- Call `set_epoch`, `observe` and `restore_best` on the main network
-  only.
-- Results are repeatable for a given `T`. They differ slightly from a
-  one-thread run, because the floats are summed in a different order.
+Python's global interpreter lock is released while the network works, so
+your other Python threads keep running. One network must not be used from
+two threads at once.
 
-The C++ MNIST and Raman examples split each batch the same way. Their
-threads read the main weights directly instead of copying them, which
-this package does not offer.
+On Linux, a network with more than one thread does not work in a process
+made by `fork` after the network was built. Build or load it in the new
+process.
+
+### Memory
+
+Training takes 12 bytes for each weight: 4 for the weight and 8 for the
+optimizer. On top of that come:
+
+- the batch's own fields: about (z_max + gather_span + 2) × N floats for
+  each sample
+- with `restore_best`, 4 more bytes for each weight, once there is a best
+  epoch to keep
 
 ## API reference
 
@@ -283,18 +268,17 @@ keyword-only.
 | `beta1` | `float` | `0.9` | Adam first-moment decay, **[0, 1)**. |
 | `beta2` | `float` | `0.999` | Adam second-moment decay, **[0, 1)**. |
 | `eps` | `float` | `1e-8` | Adam epsilon. Finite, > 0. |
+| `threads` | `int` | `1` | Threads to train and run on. 0 means half the logical processors. See [Threads](#threads). |
+| `pin_threads` | `bool` | `False` | On Windows, tie each thread to a fast core of its own. |
 
 ### Methods
 
 | Method | What it does |
 |--------|--------------|
-| `forward(x)` | Runs one pass on `x`, whose values **must all be in [−1, 1]** (not checked), and returns the output: N float32 values, as a new array. |
+| `forward(x)` | Runs the network on one field or many, whose values **must all be in [−1, 1]** (not checked), and returns the output as a new float32 array. |
 | `fit(fields, targets, *, epochs, batch_size=32, shuffle_seed=1, verbose=False)` | Trains on the whole sample set. **Every value in `fields` must be in [−1, 1]**; this is not checked. It shuffles, batches, and sets the learning rate each epoch. Ends on the best epoch if `restore_best` is on. Returns `self`. |
-| `zero_grad()` | Clears the accumulated gradient. Call it at the start of each batch. |
-| `loss(target)` | Returns 0.5 × the sum of squared error against the last `forward`. A target shorter than N is compared with the first vertices only. |
-| `backward()` | Adds this sample's gradient to the accumulated gradient. Once per `loss`. |
-| `adam()` | Takes one step with the accumulated gradient. Does not clear it. |
-| `accumulate_grad(g)` | Adds another gradient into this one. The length must match. |
+| `step(fields, targets)` | Trains on one batch: one optimizer step. **Every value in `fields` must be in [−1, 1]**; this is not checked. Returns 0.5 × the sum of squared error over the batch, taken before the step. |
+| `gradient(fields, targets)` | Returns `(loss, grad)`: the loss and gradient `step` would use for this batch, in the same order as `weights`. Changes nothing. For checks and experiments; training does not need it. |
 | `set_epoch(epoch, num_epochs=0)` | Sets the learning rate for this epoch. It falls along a cosine curve from `lr` to `lr × lr_min_frac`, over `lr_decay_epochs` if that is set, else over `num_epochs`. With neither, the rate stays at `lr`. |
 | `observe(metric, epoch)` | Reports an epoch's score. Lower is better. Does nothing unless `restore_best` is on. |
 | `restore_best()` | Writes the best epoch's weights back into the network. |
@@ -314,7 +298,7 @@ yourself.
 | `gather_span`, `seed` | As passed to the constructor. |
 | `num_weights` | (N × dim + 1) × gather_span × z_max. |
 | `weights` | A copy of all weights, as a float32 array: the neighbor weights, then the self-tap numbers. **Settable**; the length must be `num_weights`. |
-| `grad` | A copy of the accumulated gradient, in the same order as `weights`. |
+| `threads` | The number of threads in use. |
 | `lr` | The learning rate now in effect. |
 | `has_best`, `best_epoch`, `best_metric` | Whether a best epoch has been recorded, and its epoch and score. Before any: `False`, `-1`, `inf`. |
 
@@ -371,7 +355,10 @@ vertex `v`, in the units you scaled the targets to.
 | Call | Input | Target |
 |------|-------|--------|
 | `fit(fields, targets)` | `(count, N)` | `(count, N)`, or `(count, k)` with k below N |
-| `forward(x)`, `loss(target)` | any array holding N values | any array holding 1 to N values |
+| `step(fields, targets)`, `gradient(fields, targets)` | the same, or one field of N values | the same, or one target of 1 to N values |
+| `forward(x)` | `(count, N)`, or one field: N values in any other shape | |
+
+`forward` returns `(count, N)` for many fields and `(N,)` for one.
 
 **Types.** Arrays are `float32`. Other dtypes are converted.
 
@@ -432,10 +419,9 @@ class `c`.
 Bad input raises `ValueError`:
 
 - A constructor setting out of range.
-- A wrong array shape or length, in `fit`, `forward`, `loss`,
-  `accumulate_grad`, or an assignment to `weights`.
+- A wrong array shape or length, in `fit`, `step`, `gradient`,
+  `forward`, or an assignment to `weights`.
 - An empty sample set, or `epochs` / `batch_size` below 1.
-- A `backward` out of order; see [Call order](#call-order).
 
 **Input values outside [−1, 1] are NOT caught.** The package never looks
 at the values. Scaling them is the caller's responsibility: see
@@ -448,20 +434,6 @@ Other exception types:
   after `dim`. `LCN.load` also raises it for a pickle that is not an
   `LCN`.
 - **`MemoryError`:** the network does not fit in memory.
-
-### Call order
-
-For each sample, make these three calls in this order, with nothing
-between them:
-
-```python
-net.forward(x)
-net.loss(target)
-net.backward()
-```
-
-If the order is broken, `backward` raises `ValueError` rather than
-compute a wrong gradient.
 
 ## Model persistence
 
@@ -501,10 +473,11 @@ or the weight count will not match and the assignment raises
 
 ### Files from older versions
 
-Each saved model records a pickle version; it is currently 3.
+Each saved model records a pickle version; it is currently 4.
 
 | Saved by | Loads? |
 |----------|--------|
+| 1.5.0 (pickle version 3) | Yes. It runs on one thread, the default. |
 | 1.4.0 or earlier (pickle version 1 or 2) | No. Those networks have no self-tap numbers; retrain. |
 | A newer release of this package | No. The error says to upgrade. |
 
@@ -526,5 +499,6 @@ the package. Building from source needs the tools listed under
 | depth, z_max | A depth is one layer: every vertex computes a new value from its neighbors and itself. A pass runs z_max of them. |
 | lookback, gather_span | Each depth reads values from the last `gather_span` layers (2 to 6), not only the one before it. The input counts as one of them. |
 | self-tap | Each vertex's read of its own value, from every layer in the lookback. Its weights, one number per depth and lookback step, are shared by all vertices. |
+| batch | The samples one `step` trains on. |
 | striped target | A class target on all N vertices: vertex v belongs to class v % num_classes; +1 on the correct class's vertices, −1 on the others. |
 | short target | A class target on the first num_classes vertices only: +1 at the label, −1 elsewhere. |

@@ -32,7 +32,7 @@ test_fields, test_targets = make_set(64)
 
 net.fit(fields, targets, epochs=EPOCHS, batch_size=16, verbose=True)
 
-pred = np.stack([net.forward(f) for f in test_fields])
+pred = net.forward(test_fields)
 mse = float(np.mean((pred - test_targets) ** 2))
 print(f"held-out MSE: {mse:.6f}")
 print(net)

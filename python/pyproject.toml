@@ -44,11 +44,16 @@ wheel.packages = ["hypercube_lcn"]
 # in both places. Keep this list in step with CORE_SOURCES there.
 # sdist.force-include needs scikit-build-core 1.0 or later.
 [tool.scikit-build.sdist.force-include]
+"../AlignedFloats.h" = "core/AlignedFloats.h"
 "../Core.cpp" = "core/Core.cpp"
 "../Core.h" = "core/Core.h"
+"../Kernels.h" = "core/Kernels.h"
 "../Rng.h" = "core/Rng.h"
+"../Shape.h" = "core/Shape.h"
 "../Training.cpp" = "core/Training.cpp"
 "../Training.h" = "core/Training.h"
+"../Workers.cpp" = "core/Workers.cpp"
+"../Workers.h" = "core/Workers.h"
 
 # Version: edit only hypercube_lcn/_version.py
 [tool.scikit-build.metadata.version]

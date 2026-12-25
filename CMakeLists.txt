@@ -37,13 +37,16 @@ else()
 endif()
 
 # SDK surface: Core and Training, nothing else. The Python wheel
-# compiles these two sources itself (PIC); keep python/CMakeLists.txt
+# compiles these sources itself (PIC); keep python/CMakeLists.txt
 # CORE_SOURCES in step with this list, and the sdist.force-include list
 # in python/pyproject.toml, which puts them in the Python source package.
 # That list also names every header these sources include (Rng.h is one).
+find_package(Threads REQUIRED)
 add_library(HypercubeLCNCore STATIC
         Core.cpp
-        Training.cpp)
+        Training.cpp
+        Workers.cpp)
+target_link_libraries(HypercubeLCNCore PUBLIC Threads::Threads)
 target_include_directories(HypercubeLCNCore PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR})
 
@@ -104,11 +107,9 @@ target_include_directories(lcn_mnist PRIVATE
 
 enable_testing()
 
-# The API contract of Core and Training, one printed line per check. It
-# runs worker threads, as the examples do.
-find_package(Threads REQUIRED)
+# The API contract of Core and Training, one printed line per check.
 add_executable(lcn_smoketest tests/smoketest.cpp)
-target_link_libraries(lcn_smoketest PRIVATE HypercubeLCNCore Threads::Threads)
+target_link_libraries(lcn_smoketest PRIVATE HypercubeLCNCore)
 add_test(NAME smoketest COMMAND lcn_smoketest)
 
 add_executable(lcn_test_embedding

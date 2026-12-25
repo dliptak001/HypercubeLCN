@@ -48,6 +48,10 @@ is the one that program prints. On the transforms it is trained by
 `train_transforms.cpp`, which only hands the library the examples, in
 the same order and batches the Butterfly network gets.
 
+`train_transforms.cpp` was written for the library as it was in release
+1.5.0 and does not compile against later versions, which train on a whole
+batch in one call. To build it, check out the tag `v1.5.0`.
+
 The library here has the self-tap: each vertex also reads its own
 value from the fields its layer reads. `hypercube-lcn` 1.4.0, the
 package on PyPI when these runs were made, does not have it. One run
