@@ -15,7 +15,7 @@ namespace lcn_ex {
 
 /// Print one "core: ..." line: the resolved Core config, and how many of
 /// its threads are tied to a fast core.
-inline void PrintCoreConfig(const Core& core)
+inline void PrintCoreConfig(const lcn::Core& core)
 {
     std::printf(
         "core: dim=%zu N=%zu z_max=%zu gather_span=%zu "
@@ -30,7 +30,7 @@ inline void PrintCoreConfig(const Core& core)
 /// Print one "train: ..." line: the run's epoch count and batch size,
 /// which are host constants rather than TrainingConfig fields, then the
 /// TrainingConfig fields.
-inline void PrintTrainingConfig(const TrainingConfig& t, int epochs, int batch)
+inline void PrintTrainingConfig(const lcn::TrainingConfig& t, int epochs, int batch)
 {
     std::printf(
         "train: epochs=%d batch=%d lr=%.6g lr_min_frac=%.6g lr_decay_epochs=%d "

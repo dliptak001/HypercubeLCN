@@ -14,6 +14,8 @@
 #include <numbers>
 #include <stdexcept>
 
+namespace lcn {
+
 // How the weights are stepped. These are fixed: they held up on every task
 // tried, and the learning rate is what is left to choose.
 namespace {
@@ -82,7 +84,7 @@ float Training::Gradient(std::span<const float> inputs,
 float Training::Run(std::span<const float> inputs,
                     std::span<const float> targets, float* grad)
 {
-    const lcn::Shape& sh = core_.shape_;
+    const Shape& sh = core_.shape_;
     const size_t n = sh.n;
     if (inputs.empty() || inputs.size() % n != 0)
         throw std::invalid_argument(
@@ -144,9 +146,9 @@ float Training::Run(std::span<const float> inputs,
             / (1.0 - std::pow(kKeep, done)));
     }
 
-    lcn::Workers& workers = *core_.workers_;
+    Workers& workers = *core_.workers_;
     const size_t threads = workers.Size();
-    lcn::Barrier barrier(threads);
+    Barrier barrier(threads);
     workers.Run([&](size_t t) {
         const size_t lo = sh.ShareStart(t, threads);
         const size_t hi = sh.ShareStart(t + 1, threads);
@@ -162,8 +164,8 @@ float Training::Run(std::span<const float> inputs,
         for (size_t z = 0; z < sh.z_max; ++z)
         {
             wait(); // a depth reads vertices that other threads wrote
-            lcn::ForwardDepth(sh, core_.w_.data(), core_.shared_.data(), z,
-                              count, lo, hi, slot);
+            ForwardDepth(sh, core_.w_.data(), core_.shared_.data(), z,
+                         count, lo, hi, slot);
         }
         Backward(targets.data(), width, count, lo, hi, grad, wait);
     });
@@ -223,7 +225,7 @@ void Training::Backward(const float* targets, size_t width, size_t count,
                         size_t lo, size_t hi, float* grad,
                         const std::function<void()>& wait)
 {
-    const lcn::Shape& sh = core_.shape_;
+    const Shape& sh = core_.shape_;
     const size_t n = sh.n;
     const size_t span = sh.span;
     const int16_t* w = core_.w_.data();
@@ -248,13 +250,13 @@ void Training::Backward(const float* targets, size_t width, size_t count,
     // The loss, and the output errors the way back starts from. Vertices
     // past the target's width keep a zero.
     const size_t top = sh.z_max + span - 1;
-    for (size_t v0 = lo; v0 < std::min(hi, width); v0 += lcn::kChunk)
+    for (size_t v0 = lo; v0 < std::min(hi, width); v0 += kChunk)
         for (size_t s = 0; s < count; ++s)
         {
             const float* o = slot(top) + s * n + v0;
             const float* y = targets + s * width + v0;
             float* d = dslot(top) + s * n + v0;
-            const size_t m = std::min(lcn::kChunk, width - v0);
+            const size_t m = std::min(kChunk, width - v0);
             float sum = 0.f;
             for (size_t i = 0; i < m; ++i)
             {
@@ -266,9 +268,9 @@ void Training::Backward(const float* targets, size_t width, size_t count,
 
     // one chunk for every tap of one depth: first the weights as floats,
     // later the gradient
-    alignas(64) float chunks[lcn::kMostTaps * lcn::kChunk];
+    alignas(64) float chunks[kMostTaps * kChunk];
     const auto tap_chunk = [&](size_t axis, size_t k) {
-        return chunks + (axis * span + k) * lcn::kChunk;
+        return chunks + (axis * span + k) * kChunk;
     };
     // reverse of Forward: depth z read slots z .. z+span-1, wrote slot z+span
     for (size_t z = sh.z_max; z-- > 0;)
@@ -296,25 +298,25 @@ void Training::Backward(const float* targets, size_t width, size_t count,
                     continue;
                 float* dsrc = dslot(z + k);
                 for (size_t s = first; s < last; ++s)
-                    lcn::AddScaled(dsrc + s * n + v0, inc + s * n + v0,
-                                   shared[sh.SelfOffset(z, k)]);
+                    AddScaled(dsrc + s * n + v0, inc + s * n + v0,
+                              shared[sh.SelfOffset(z, k)]);
                 for (size_t axis = 0; axis < sh.dim; ++axis)
                     for (size_t s = first; s < last; ++s)
-                        lcn::AddTap<true>(dsrc + s * n + v0, tap_chunk(axis, k),
-                                          inc + s * n, v0, size_t{1} << axis);
+                        AddTap<true>(dsrc + s * n + v0, tap_chunk(axis, k),
+                                     inc + s * n, v0, size_t{1} << axis);
             }
         };
-        for (size_t v0 = lo; v0 < hi; v0 += lcn::kChunk)
+        for (size_t v0 = lo; v0 < hi; v0 += kChunk)
         {
             for (size_t axis = 0; axis < sh.dim; ++axis)
                 for (size_t k = k0; k < span; ++k)
                     if (z + k >= span)
-                        lcn::ReadWeights(
+                        ReadWeights(
                             tap_chunk(axis, k),
                             w + sh.TapOffset(z, axis, k)
-                                + lcn::NeighborChunk(v0, size_t{1} << axis),
+                                + NeighborChunk(v0, size_t{1} << axis),
                             shared[sh.Tap(z, axis, k)]);
-            lcn::ForSampleGroups(count, [&](size_t first, size_t last) {
+            ForSampleGroups(count, [&](size_t first, size_t last) {
                 pass_on(v0, first, last);
             });
         }
@@ -325,26 +327,26 @@ void Training::Backward(const float* targets, size_t width, size_t count,
         // Then the weights: the batch's gradient for the taps of one chunk
         // of vertices at a time, used at once. Each thread steps its own
         // vertices' weights.
-        for (size_t v0 = lo; v0 < hi; v0 += lcn::kChunk)
+        for (size_t v0 = lo; v0 < hi; v0 += kChunk)
         {
             for (size_t k = k0; k < span; ++k)
             {
                 const float* src = slot(z + k);
                 float sum = 0.f;
                 for (size_t s = 0; s < count; ++s)
-                    sum += lcn::Dot(inc + s * n + v0, src + s * n + v0);
+                    sum += Dot(inc + s * n + v0, src + s * n + v0);
                 sums(v0)[sh.SelfOffset(z, k)] += static_cast<double>(sum);
             }
-            std::fill_n(chunks, sh.dim * span * lcn::kChunk, 0.f);
-            lcn::ForSampleGroups(count, [&](size_t first, size_t last) {
+            std::fill_n(chunks, sh.dim * span * kChunk, 0.f);
+            ForSampleGroups(count, [&](size_t first, size_t last) {
                 for (size_t axis = 0; axis < sh.dim; ++axis)
                     for (size_t k = k0; k < span; ++k)
                     {
                         const float* src = slot(z + k);
                         for (size_t s = first; s < last; ++s)
-                            lcn::AddTap<false>(tap_chunk(axis, k),
-                                               inc + s * n + v0, src + s * n,
-                                               v0, size_t{1} << axis);
+                            AddTap<false>(tap_chunk(axis, k),
+                                          inc + s * n + v0, src + s * n,
+                                          v0, size_t{1} << axis);
                     }
             });
             for (size_t axis = 0; axis < sh.dim; ++axis)
@@ -356,11 +358,11 @@ void Training::Backward(const float* targets, size_t width, size_t count,
                     // the scale's gradient, with the weights as Forward
                     // used them
                     float sum = 0.f;
-                    for (size_t i = 0; i < lcn::kChunk; ++i)
+                    for (size_t i = 0; i < kChunk; ++i)
                         sum += g[i] * static_cast<float>(w[at + i]);
-                    sums(v0)[tap] += static_cast<double>(sum * lcn::kWeightUnit);
+                    sums(v0)[tap] += static_cast<double>(sum * kWeightUnit);
                     if (grad != nullptr)
-                        std::copy_n(g, lcn::kChunk, grad + at);
+                        std::copy_n(g, kChunk, grad + at);
                     else
                         sums(v0)[core_.shared_.size() + tap] +=
                             static_cast<double>(StepChunk(z, axis, k, v0, g));
@@ -399,33 +401,33 @@ void Training::Measure(size_t z, const float* inc, const float* in,
 float Training::StepChunk(size_t z, size_t axis, size_t k, size_t v0,
                           float* __restrict g)
 {
-    const lcn::Shape& sh = core_.shape_;
+    const Shape& sh = core_.shape_;
     const size_t mask = size_t{1} << axis;
     const size_t tap = sh.Tap(z, axis, k);
     // Slot z + k is the newest input of depth z + k - (span - 1).
     const float* __restrict even_error = even_.data() + z * sh.n + v0;
     const float* __restrict even_value = even_.data()
-        + (sh.z_max + z + k + 1 - sh.span) * sh.n + lcn::NeighborChunk(v0, mask);
-    const size_t inside = mask < lcn::kChunk ? mask : 0;
-    for (size_t i = 0; i < lcn::kChunk; ++i)
+        + (sh.z_max + z + k + 1 - sh.span) * sh.n + NeighborChunk(v0, mask);
+    const size_t inside = mask < kChunk ? mask : 0;
+    for (size_t i = 0; i < kChunk; ++i)
         g[i] *= even_error[i] * even_value[i ^ inside];
-    const float squares = lcn::Dot(g, g);
+    const float squares = Dot(g, g);
     if (!(per_size_[tap] > 0.f))
         return squares;
 
     // A key of its own for every step, tap and chunk, whichever thread it
     // is on.
-    lcn::RoundingNoise noise(core_.rng_seed_ + t_ * 0xD1342543DE82EF95ULL
-                             + tap * 0xA0761D6478BD642FULL
-                             + v0 * 0xE7037ED1A0B428DBULL);
-    alignas(64) int32_t draws[lcn::kChunk];
+    RoundingNoise noise(core_.rng_seed_ + t_ * 0xD1342543DE82EF95ULL
+                        + tap * 0xA0761D6478BD642FULL
+                        + v0 * 0xE7037ED1A0B428DBULL);
+    alignas(64) int32_t draws[kChunk];
     const size_t at = tap * sh.n + v0;
     noise.Fill(draws);
-    lcn::Remember(m_.data() + at, g, per_size_[tap], static_cast<float>(kKeep), draws);
+    Remember(m_.data() + at, g, per_size_[tap], static_cast<float>(kKeep), draws);
     noise.Fill(draws);
     // under a negative scale the stored number moves the other way
-    lcn::Nudge(core_.w_.data() + at, g,
-               core_.shared_[tap] < 0.f ? -rate_ : rate_, draws);
+    Nudge(core_.w_.data() + at, g,
+          core_.shared_[tap] < 0.f ? -rate_ : rate_, draws);
     return squares;
 }
 
@@ -483,3 +485,5 @@ void Training::RestoreBest()
         return;
     core_.LoadWeights(best_w_, best_shared_);
 }
+
+} // namespace lcn

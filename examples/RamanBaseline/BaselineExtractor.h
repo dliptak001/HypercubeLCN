@@ -38,9 +38,9 @@ constexpr uint64_t kShuffleSeed = 1;
 constexpr size_t kThreads = 8;
 
 // The dim-11 baseline: one 2048-bin spectrum on the whole cube.
-inline CoreConfig MakeCoreConfig()
+inline lcn::CoreConfig MakeCoreConfig()
 {
-    return CoreConfig{
+    return lcn::CoreConfig{
         .dim = kDim,
         .seed = 4,
         .z_max = 6,
@@ -87,9 +87,9 @@ inline void PrintGridConfig(const GridConfig& grid)
     std::fflush(stdout);
 }
 
-inline TrainingConfig MakeTrainConfig()
+inline lcn::TrainingConfig MakeTrainConfig()
 {
-    return TrainingConfig{
+    return lcn::TrainingConfig{
         .lr = 1e-2f,
         .lr_min_frac = 0.01f, // 1 = constant.
         .lr_decay_epochs = 0, // 0 = the num_epochs Train passes (kEpochs)
@@ -126,7 +126,8 @@ public:
     ///         than N covers the first vertices, so the spectrum has to
     ///         sit there).
     /// @throws std::logic_error if the cube has fewer than kN vertices.
-    BaselineExtractor(const CoreConfig& core_cfg, const TrainingConfig& train_cfg,
+    BaselineExtractor(const lcn::CoreConfig& core_cfg,
+                      const lcn::TrainingConfig& train_cfg,
                       const GridConfig& grid_cfg);
     ~BaselineExtractor() = default;
 
@@ -137,13 +138,16 @@ public:
 
     [[nodiscard]] size_t Dim() const { return core_->Dim(); }
     [[nodiscard]] size_t N() const { return core_->N(); }
-    [[nodiscard]] const CoreConfig& core_config() const { return core_cfg_; }
-    [[nodiscard]] const TrainingConfig& train_config() const { return train_cfg_; }
+    [[nodiscard]] const lcn::CoreConfig& core_config() const { return core_cfg_; }
+    [[nodiscard]] const lcn::TrainingConfig& train_config() const
+    {
+        return train_cfg_;
+    }
     /// The placement, with an empty shape already replaced by one axis
     /// of length N.
     [[nodiscard]] const GridConfig& grid_config() const { return grid_cfg_; }
-    [[nodiscard]] Core& core() { return *core_; }
-    [[nodiscard]] const Core& core() const { return *core_; }
+    [[nodiscard]] lcn::Core& core() { return *core_; }
+    [[nodiscard]] const lcn::Core& core() const { return *core_; }
 
     /// @brief Train for kEpochs on @p split, batch kBatch, shuffled with
     /// kShuffleSeed, then restore the best epoch if restore_best is on.
@@ -196,10 +200,10 @@ private:
     void ToBins(const RamanNorm& nrm, std::span<const float> output,
                 std::span<float> baseline);
 
-    CoreConfig core_cfg_{};
-    TrainingConfig train_cfg_{};
-    std::unique_ptr<Core> core_;
-    std::unique_ptr<Training> train_;
+    lcn::CoreConfig core_cfg_{};
+    lcn::TrainingConfig train_cfg_{};
+    std::unique_ptr<lcn::Core> core_;
+    std::unique_ptr<lcn::Training> train_;
     GridConfig grid_cfg_{};             // shape resolved: never empty
     // Bin order <-> vertex order. Transform on inputs and labels,
     // InverseTransform on the output.

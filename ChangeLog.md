@@ -14,7 +14,9 @@ Weights are now stored and trained in two bytes instead of four. Training takes 
 - Remove `beta1`, `beta2` and `eps`. Training has three settings left, `lr`, `lr_min_frac` and `lr_decay_epochs`, and the `restore_best` switch.
 - Check your learning rate. The default `lr` is 0.01 (was 0.005), and a rate tuned for 2.0.0 may not be the best one now.
 - C++: `Core::Weights()` is a span of `int16_t` and holds the neighbor weights only. `Core::Shared()` holds the scales and the self-tap numbers. Save both, and pass both to `LoadWeights(weights, shared)`. `Training::Gradient` writes one value for each of the first, then one for each of the second.
+- C++: `Core`, `CoreConfig`, `Training`, `TrainingConfig` and `CosineLR` are now in the namespace `lcn`. Write `lcn::Core`, or add `using namespace lcn;`.
 - C++: if you compile the sources yourself, `AlignedFloats.h` is now `AlignedBlock.h`.
+- CMake: a project that adds this folder now gets only the library, without the examples and tests. It is compiled as portable code there, not for the machine that builds; set `HYPERCUBE_ARCH=native` for the old behavior. You no longer need to set C++23 yourself.
 - Python: `weights` is int16 and can no longer be assigned to. Use `load_weights(weights, shared)`, with the new `shared` property. `gradient` returns `(loss, grad, shared_grad)`, and `num_weights` counts the neighbor weights only.
 
 ### Examples

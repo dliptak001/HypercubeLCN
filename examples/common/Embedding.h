@@ -47,7 +47,7 @@ enum class EmbeddingMode
 ///
 /// The shape lists the grid's axis sizes, slowest first. Each axis is a
 /// power of two >= 2, and N is their product, 2^dim with dim in [1, 24].
-/// (Core further requires dim in [4, 24].) The permutation is built once
+/// (Core further requires dim in [7, 24].) The permutation is built once
 /// at construction; @ref Transform applies it and @ref InverseTransform
 /// undoes it.
 ///

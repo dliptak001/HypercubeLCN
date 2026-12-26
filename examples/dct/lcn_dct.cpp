@@ -22,6 +22,11 @@
 #include <string>
 #include <vector>
 
+using lcn::Core;
+using lcn::CoreConfig;
+using lcn::Training;
+using lcn::TrainingConfig;
+
 // Teach the network a discrete cosine transform (DCT-II) of 1,024 values
 // from examples alone. The program makes its own data: signals of random
 // numbers and their exact transforms.

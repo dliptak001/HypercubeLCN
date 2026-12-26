@@ -16,6 +16,8 @@ static_assert(sizeof(size_t) >= 8,
               "HypercubeLCN requires a 64-bit build: the weight-count "
               "arithmetic (N * dim * span * z_max) overflows 32-bit size_t");
 
+namespace lcn {
+
 Core::Core(const CoreConfig& cfg) : rng_seed_(cfg.seed), pin_(cfg.pin_threads)
 {
     if (cfg.dim < 7 || cfg.dim > 24)
@@ -43,7 +45,7 @@ Core::Core(const CoreConfig& cfg) : rng_seed_(cfg.seed), pin_(cfg.pin_threads)
     // approximation under fast-math.
     std::mt19937_64 rng(rng_seed_);
     const double sd = PortableInvSqrt(shape_.dim * shape_.span);
-    static_assert(lcn::kWeightStart == 512);
+    static_assert(kWeightStart == 512);
     start_scale_ = static_cast<float>(sd * 64.0); // 512 stands for sd
     int16_t* w = w_.data();
     for (size_t i = 0; i < w_.size(); ++i)
@@ -52,8 +54,8 @@ Core::Core(const CoreConfig& cfg) : rng_seed_(cfg.seed), pin_(cfg.pin_threads)
     for (size_t i = shape_.Taps(); i < shared_.size(); ++i)
         shared_[i] = static_cast<float>(RngNormal(rng) * sd);
     const size_t threads =
-        cfg.threads == 0 ? lcn::Workers::DefaultCount() : cfg.threads;
-    workers_ = std::make_unique<lcn::Workers>(
+        cfg.threads == 0 ? Workers::DefaultCount() : cfg.threads;
+    workers_ = std::make_unique<Workers>(
         std::min(threads, shape_.MostThreads()), pin_);
 }
 
@@ -105,7 +107,7 @@ void Core::Forward(std::span<const float> inputs, std::span<float> outputs)
     const auto slot = [this, slots](size_t i) {
         return s_.data() + (i % slots) * s_room_ * shape_.n;
     };
-    lcn::Barrier barrier(threads);
+    Barrier barrier(threads);
     workers_->Run([&](size_t t) {
         const size_t lo = shape_.ShareStart(t, threads);
         const size_t hi = shape_.ShareStart(t + 1, threads);
@@ -122,8 +124,8 @@ void Core::Forward(std::span<const float> inputs, std::span<float> outputs)
                 // a depth reads its neighbors' vertices in the slots before
                 // it: all of those must be finished
                 barrier.Wait(++turn);
-                lcn::ForwardDepth(shape_, w_.data(), shared_.data(), z, count,
-                                  lo, hi, slot);
+                ForwardDepth(shape_, w_.data(), shared_.data(), z, count,
+                             lo, hi, slot);
             }
             const float* out = slot(shape_.z_max + shape_.span - 1);
             for (size_t s = 0; s < count; ++s)
@@ -134,3 +136,5 @@ void Core::Forward(std::span<const float> inputs, std::span<float> outputs)
         }
     });
 }
+
+} // namespace lcn

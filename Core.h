@@ -11,6 +11,8 @@
 #include <span>
 #include <vector>
 
+namespace lcn {
+
 /// @brief Settings for @ref Core. All fixed at construction.
 struct CoreConfig
 {
@@ -44,7 +46,7 @@ struct CoreConfig
 };
 
 class Training;
-namespace lcn { class Workers; }
+class Workers;
 
 /// @brief The network: a locally connected net on a Boolean hypercube.
 ///
@@ -114,6 +116,7 @@ public:
     /// result is available from @ref Output until the next call of this
     /// form.
     /// @throws std::invalid_argument if @p input_field is not length N.
+    /// @throws std::bad_alloc as the form below does.
     void Forward(std::span<const float> input_field);
 
     /// @brief Run the forward pass on many fields. Much faster than one
@@ -125,6 +128,9 @@ public:
     /// is left as it was.
     /// @throws std::invalid_argument if @p inputs is empty or not a whole
     ///         number of fields, or @p outputs is not the same length.
+    /// @throws std::bad_alloc if the memory for the fields does not fit. It
+    ///         is taken by the first call, and again by a call with more
+    ///         fields, up to 16.
     void Forward(std::span<const float> inputs, std::span<float> outputs);
 
     /// @brief Output field of the most recent one-field @ref Forward:
@@ -190,16 +196,18 @@ public:
 private:
     explicit Core(const CoreConfig& cfg);
 
-    lcn::Shape shape_;
+    Shape shape_;
     uint64_t rng_seed_ = 0;
     bool pin_ = false;
-    lcn::AlignedBlock<int16_t> w_;  // laid out as Weights() says
+    AlignedBlock<int16_t> w_;       // laid out as Weights() says
     std::vector<float> shared_;     // laid out as Shared() says
     float start_scale_ = 0.f;       // every scale at the start
     // The span + 1 history slots Forward needs at any one time, reused in
     // turn, with room for s_room_ samples in each. Grown when first needed.
-    lcn::AlignedBlock<float> s_;
+    AlignedBlock<float> s_;
     size_t s_room_ = 0;
     std::vector<float> o_;          // output of the last one-field Forward
-    std::unique_ptr<lcn::Workers> workers_;
+    std::unique_ptr<Workers> workers_;
 };
+
+} // namespace lcn

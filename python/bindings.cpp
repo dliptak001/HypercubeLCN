@@ -19,6 +19,10 @@
 #include "Training.h"
 
 namespace py = pybind11;
+using lcn::Core;
+using lcn::CoreConfig;
+using lcn::Training;
+using lcn::TrainingConfig;
 
 using FloatArray = py::array_t<float, py::array::c_style | py::array::forcecast>;
 using WeightArray = py::array_t<int16_t, py::array::c_style>;

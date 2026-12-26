@@ -11,6 +11,8 @@
 #include <span>
 #include <vector>
 
+namespace lcn {
+
 class Core;
 
 /// @brief Settings for @ref Training. All fixed at construction.
@@ -47,7 +49,8 @@ struct TrainingConfig
 /// most 4 times the usual size, so that one unusual batch cannot throw the
 /// weights far off. Its running average, as in Adam, gives the direction.
 /// Learning rate times that is the change, for a gradient of the usual
-/// size. The change is rounded up or down to a whole step of the stored
+/// size, while the tap's scale is what it was at the start; the change grows
+/// and shrinks with the scale. The change is rounded up or down to a whole step of the stored
 /// weight at random, so changes far smaller than one step still add up. The
 /// random numbers follow from CoreConfig::seed and the step count: a run can
 /// be repeated exactly. The shared numbers (Core::Shared) are few, and get a
@@ -106,7 +109,8 @@ public:
     /// @throws std::invalid_argument if @p inputs is empty or not a whole
     ///         number of fields, or @p targets does not divide into that
     ///         many targets of 1 .. N values.
-    /// @throws std::bad_alloc if the memory for training does not fit. The
+    /// @throws std::bad_alloc if the memory for training does not fit: at the
+    ///         first call, or at one with a larger batch than before. The
     ///         weights are then as they were.
     float Step(std::span<const float> inputs, std::span<const float> targets);
 
@@ -122,6 +126,7 @@ public:
     /// @return the batch's loss, as Step does.
     /// @throws std::invalid_argument as Step does, or if @p grad is not
     ///         Core::Weights().size() + Core::Shared().size() long.
+    /// @throws std::bad_alloc if the memory for the batch does not fit.
     float Gradient(std::span<const float> inputs,
                    std::span<const float> targets, std::span<float> grad);
 
@@ -146,6 +151,8 @@ public:
     /// low, snapshot the Core's weights with @p metric and @p epoch; ties
     /// keep the earlier epoch. Non-finite metrics are ignored. No-op when
     /// @c restore_best is false.
+    /// @throws std::bad_alloc if the memory for the first snapshot does not
+    ///         fit. Nothing is recorded then.
     void Observe(float metric, int epoch);
 
     /// @brief Write the best-weights snapshot back into the Core. No-op
@@ -184,13 +191,13 @@ private:
     TrainingConfig cfg_;
     float lr_;                    // current rate, set by SetEpoch
     // All of this, down to ready_, is empty until the first Step.
-    lcn::AlignedBlock<int8_t> m_; // running direction of each weight
+    AlignedBlock<int8_t> m_;      // running direction of each weight
     // Per depth and vertex: the usual square of the vertex's error (the
     // first z_max fields), and of its value in the depth's newest input (the
     // next z_max). even_ is what each means for a step: 1 over its root,
     // relative to the field's average.
-    lcn::AlignedBlock<float> square_;
-    lcn::AlignedBlock<float> even_;
+    AlignedBlock<float> square_;
+    AlignedBlock<float> even_;
     std::vector<double> size_;    // per tap: usual square of a gradient
     std::vector<double> shared_m_, shared_v_; // Adam's averages for Core::Shared
     // For the step being taken: 1 / usual gradient size per tap (0 while
@@ -201,10 +208,10 @@ private:
     // The batch's fields, with room for room_ samples in each slot. s_ is
     // the history from the input on; ds_ is the gradient of the loss with
     // respect to the span + 1 history slots in use, reused in turn.
-    lcn::AlignedBlock<float> s_;
-    lcn::AlignedBlock<float> ds_;
+    AlignedBlock<float> s_;
+    AlignedBlock<float> ds_;
     size_t room_ = 0;
-    // Per group of vertices (lcn::Shape::Groups): the gradient of the shared
+    // Per group of vertices (Shape::Groups): the gradient of the shared
     // numbers, then the sum of g^2 for each tap, then the loss.
     std::vector<double> sums_;
     std::vector<int16_t> best_w_; // best-weights snapshot
@@ -214,3 +221,5 @@ private:
     int best_epoch_ = -1;         // its epoch; -1 if none
     uint64_t t_ = 0;              // steps taken
 };
+
+} // namespace lcn

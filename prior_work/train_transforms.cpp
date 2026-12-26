@@ -52,6 +52,10 @@
 #include <vector>
 
 namespace fs = std::filesystem;
+using lcn::Core;
+using lcn::CoreConfig;
+using lcn::Training;
+using lcn::TrainingConfig;
 
 namespace {
 

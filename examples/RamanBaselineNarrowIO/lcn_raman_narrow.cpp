@@ -83,8 +83,8 @@ int main()
         }
 
         const std::string stem(kNarrowModelStem);
-        const CoreConfig core_cfg = MakeNarrowCoreConfig();
-        const TrainingConfig train_cfg = MakeTrainConfig();
+        const lcn::CoreConfig core_cfg = MakeNarrowCoreConfig();
+        const lcn::TrainingConfig train_cfg = MakeTrainConfig();
         const GridConfig grid_cfg = MakeNarrowGridConfig();
 
         BaselineExtractor ex(core_cfg, train_cfg, grid_cfg);

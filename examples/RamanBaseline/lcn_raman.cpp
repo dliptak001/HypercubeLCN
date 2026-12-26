@@ -82,8 +82,8 @@ int main()
         }
 
         const std::string stem(kRamanModelStem);
-        const CoreConfig core_cfg = MakeCoreConfig();
-        const TrainingConfig train_cfg = MakeTrainConfig();
+        const lcn::CoreConfig core_cfg = MakeCoreConfig();
+        const lcn::TrainingConfig train_cfg = MakeTrainConfig();
         const GridConfig grid_cfg = MakeGridConfig();
 
         BaselineExtractor ex(core_cfg, train_cfg, grid_cfg);

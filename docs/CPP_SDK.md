@@ -39,8 +39,9 @@ The library is two classes:
 - `Core` owns the weights and runs the forward pass.
 - `Training` runs the pass backwards and steps the weights.
 
-They live in `Core.h` and `Training.h` at the repository root, written in
-C++23 with no dependencies beyond the standard library.
+They live in `Core.h` and `Training.h` at the repository root, in the
+namespace `lcn`, written in C++23 with no dependencies beyond the standard
+library. This guide leaves out the `lcn::` in its text.
 
 The Python package: **[Python_SDK.md](Python_SDK.md)**.  
 Worked programs: **[examples/README.md](../examples/README.md)**.
@@ -71,13 +72,15 @@ sources yourself, copy the headers beside them too: `Core.h`,
 `Workers.h`. Your code includes only the first two. On Linux, also link
 the system's thread library (`-pthread`).
 
+The compiler flags are then yours to set, and the speed depends on them.
+With GCC use `-O3 -ffast-math`, with MSVC `/O2 /fp:fast`. With Clang use
+`-O3 -ffast-math -fno-finite-math-only`: without the last one, Clang may
+drop the library's checks for infinite and NaN values.
+
 ### From your own project
 
 ```cmake
-set(CMAKE_CXX_STANDARD 23)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-
-add_subdirectory(path/to/HypercubeLCN EXCLUDE_FROM_ALL)
+add_subdirectory(path/to/HypercubeLCN)
 add_executable(my_app main.cpp)
 target_link_libraries(my_app PRIVATE HypercubeLCNCore)
 ```
@@ -87,11 +90,15 @@ target_link_libraries(my_app PRIVATE HypercubeLCNCore)
 #include "Training.h"
 ```
 
-Your own code needs the C++23 setting too, because `Core.h` uses C++20
-features and many compilers still default to C++17.
+Your project gets the library only, not the examples or the tests. A
+target that links it is compiled as C++23, because `Core.h` needs C++20 or
+later.
 
-`EXCLUDE_FROM_ALL` builds only the library you link. Without it, the
-example executables build too.
+Build your project in Release: the library is only optimized there. Inside
+your project it is compiled for any x86-64 processor from about 2011 on, so
+that your program runs on other machines too. If it will only run on the
+machine that builds it, configure with `-DHYPERCUBE_ARCH=native`, which can
+be faster.
 
 If the HypercubeLCN folder is not inside your project, `add_subdirectory`
 needs a second argument naming a build folder for it.
@@ -113,14 +120,14 @@ Generators that fix the configuration up front, such as Ninja, ignore
 them.
 
 Use **Release** for real runs. With GCC or Clang, Release compiles with
-`-O3 -ffast-math`, plus `-march` as set by the `HYPERCUBE_ARCH` cache
-variable:
+`-O3 -ffast-math` (and `-fno-finite-math-only` for Clang), plus `-march` as
+set by the `HYPERCUBE_ARCH` cache variable:
 
 | `HYPERCUBE_ARCH` | Effect |
 |------------------|--------|
-| `native` (default) | `-march=native`, for local builds |
-| `x86-64-v2` | Portable x86-64 binaries |
-| `none` | No `-march` flag (ARM, MSVC) |
+| `native` | `-march=native`, for the machine that builds. The default for this repository on its own |
+| `x86-64-v2` | Portable x86-64 binaries. The default inside another project on x86-64 |
+| `none` | No `-march` flag (ARM, MSVC). The default inside another project elsewhere |
 
 With MSVC, Release compiles with `/O2 /fp:fast`, and `HYPERCUBE_ARCH`
 has no effect.
@@ -157,6 +164,8 @@ figures depend on the compiler and its standard library.
 #include <cstdio>
 #include <random>
 #include <vector>
+
+using namespace lcn;
 
 int main() {
     CoreConfig cfg;
@@ -352,6 +361,9 @@ not split the batch yourself.
 One `Core` and its `Training` must not be used from two threads at once.
 Separate pairs share nothing and may run side by side.
 
+On Linux and macOS, a `Core` with more than one thread does not work in a
+process made by `fork` after it was created. Create it in the new process.
+
 ### Memory
 
 Training takes 3 bytes for each weight: 2 for the weight and 1 for the
@@ -504,9 +516,15 @@ at the values. Scaling them is the caller's responsibility: see
 [Scaling your inputs](#scaling-your-inputs-required).
 
 A network too large for memory throws `std::bad_alloc` (or
-`std::length_error`) from `Core::Create`. If the network fits but training
-it does not, the first `Step` throws `std::bad_alloc`, and the weights stay
-as they were.
+`std::length_error`) from `Core::Create`. Some memory is taken only when it
+is first needed, so these can throw `std::bad_alloc` too:
+
+- `Forward`, at its first call or one with more samples than before
+- `Step` and `Gradient`, at the first call or one with a larger batch than
+  before
+- `Observe`, at the first best epoch
+
+The weights then stay as they were.
 
 If the system cannot start the threads, `Core::Create` throws
 `std::system_error`.

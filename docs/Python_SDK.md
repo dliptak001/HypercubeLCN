@@ -104,6 +104,11 @@ exists:
 pip install --no-binary hypercube-lcn hypercube-lcn
 ```
 
+A package compiled this way is tuned for the processor it was built on, and
+may crash on an older one. To build one for other machines, add
+`-C cmake.define.HYPERCUBE_ARCH=x86-64-v2` to the `pip install` command, or
+`=none` on ARM. The wheels on PyPI are not tuned to one machine.
+
 **From a clone of the repository.**
 
 ```bash
@@ -430,7 +435,7 @@ class `c`.
 
 Bad input raises `ValueError`:
 
-- A constructor setting out of range.
+- A constructor setting out of range, or a `dim` that is not an integer.
 - A wrong array shape or length, in `fit`, `step`, `gradient`,
   `forward` or `load_weights`.
 - An empty sample set, or `epochs` / `batch_size` below 1.
@@ -445,7 +450,8 @@ Other exception types:
   negative number for `z_max` or `gather_span`, or a positional argument
   after `dim`. `load_weights` raises it for weights that are not int16,
   and `LCN.load` for a pickle that is not an `LCN`.
-- **`MemoryError`:** the network does not fit in memory.
+- **`MemoryError`:** the network does not fit in memory, or training it or
+  a larger batch does not. The weights stay as they were.
 
 ## Model persistence
 

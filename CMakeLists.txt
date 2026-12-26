@@ -7,9 +7,19 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Family convention (matches HypercubeCascade): fast-math in Release,
 # everywhere — the exes and the Python wheel compile the same way.
 # HYPERCUBE_ARCH controls -march (same knob as python/CMakeLists.txt).
-# Defaults to "native" for local dev builds; release packaging pins
-# "x86-64-v2" for portable exes; "none" skips -march (ARM, MSVC).
-set(HYPERCUBE_ARCH "native" CACHE STRING
+# "native" tunes for the machine that builds, and is the default when this
+# repository is built on its own. Inside another project the default is
+# portable, because that program may be run elsewhere: "x86-64-v2" on
+# x86-64, and "none", which skips -march, on anything else.
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+    set(_HLCN_ARCH "native")
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$"
+       AND NOT CMAKE_OSX_ARCHITECTURES)
+    set(_HLCN_ARCH "x86-64-v2")
+else()
+    set(_HLCN_ARCH "none")
+endif()
+set(HYPERCUBE_ARCH "${_HLCN_ARCH}" CACHE STRING
     "Target architecture for -march (native, x86-64-v2, none)")
 
 if(MSVC)
@@ -47,8 +57,17 @@ add_library(HypercubeLCNCore STATIC
         Training.cpp
         Workers.cpp)
 target_link_libraries(HypercubeLCNCore PUBLIC Threads::Threads)
+# Core.h needs C++20 or later: whatever links the library is compiled as
+# C++23 too.
+target_compile_features(HypercubeLCNCore PUBLIC cxx_std_23)
 target_include_directories(HypercubeLCNCore PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR})
+
+# The examples and tests are for this repository built on its own. Another
+# project that adds this folder gets the library and nothing else.
+if(NOT CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+    return()
+endif()
 
 # examples/common/Embedding is an example helper (grid order <-> vertex
 # order), not SDK surface: each target that uses it compiles it in.

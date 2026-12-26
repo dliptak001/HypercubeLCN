@@ -16,9 +16,9 @@
 constexpr size_t kNarrowDim = 12;
 constexpr size_t kNarrowN = size_t{1} << kNarrowDim;
 
-inline CoreConfig MakeNarrowCoreConfig()
+inline lcn::CoreConfig MakeNarrowCoreConfig()
 {
-    CoreConfig cfg = MakeCoreConfig();
+    lcn::CoreConfig cfg = MakeCoreConfig();
     cfg.dim = kNarrowDim;
     return cfg;
 }

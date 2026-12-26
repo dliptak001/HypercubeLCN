@@ -7,8 +7,8 @@
 // version, batches against single samples, the training step against a
 // plain version of it, the same results on any number of threads, a short
 // training run that has to learn, the best-weights snapshot, the
-// learning-rate schedule, and loading weights. Every cube is small, so the
-// whole run takes a few seconds. Registered with CTest; exit code
+// learning-rate schedule, and loading weights. All cubes but one are small,
+// so the whole run takes a few seconds. Registered with CTest; exit code
 // 0 when every check passes.
 
 #include "Core.h"
@@ -26,6 +26,12 @@
 #include <span>
 #include <stdexcept>
 #include <vector>
+
+using lcn::Core;
+using lcn::CoreConfig;
+using lcn::CosineLR;
+using lcn::Training;
+using lcn::TrainingConfig;
 
 namespace {
 
@@ -441,9 +447,10 @@ void CheckReference()
     {
         size_t dim, z_max, span, width;
     };
-    // width below N is a loss on vertices 0 .. width - 1 only
+    // width below N is a loss on vertices 0 .. width - 1 only. From dim 16
+    // on, a group of vertices (lcn::Shape::Groups) is more than one chunk.
     const Shape shapes[] = {{7, 3, 2, 128}, {7, 7, 6, 10}, {7, 2, 2, 1}, {8, 5, 4, 256},
-                            {9, 4, 3, 300}, {10, 3, 2, 1024}};
+                            {9, 4, 3, 300}, {10, 3, 2, 1024}, {16, 2, 2, 40000}};
     // more than the 4 samples that are worked through together
     constexpr size_t kBatch = 6;
     std::mt19937_64 rng(3);
@@ -464,7 +471,8 @@ void CheckReference()
         const std::vector<float> ts = Field(rng, kBatch * sh.width);
 
         std::vector<double> want_out, want_grad(count, 0.0);
-        double want_loss = 0.0;
+        std::vector<double> last_grad; // the last sample's own
+        double want_loss = 0.0, last_loss = 0.0;
         for (size_t i = 0; i < kBatch; ++i)
         {
             const std::vector<float> x(&xs[i * n], &xs[i * n] + n);
@@ -472,14 +480,16 @@ void CheckReference()
             std::vector<double> s;
             const std::vector<double> out = ReferenceForward(*core, x, s);
             want_out.insert(want_out.end(), out.begin(), out.end());
+            last_loss = 0.0;
             for (size_t v = 0; v < sh.width; ++v)
             {
                 const double d = out[v] - static_cast<double>(target[v]);
-                want_loss += 0.5 * d * d;
+                last_loss += 0.5 * d * d;
             }
-            const std::vector<double> g = ReferenceGradient(*core, s, out, target);
-            for (size_t j = 0; j < g.size(); ++j)
-                want_grad[j] += g[j];
+            want_loss += last_loss;
+            last_grad = ReferenceGradient(*core, s, out, target);
+            for (size_t j = 0; j < last_grad.size(); ++j)
+                want_grad[j] += last_grad[j];
         }
         std::vector<float> got(xs.size()), grad(count);
         core->Forward(xs, got);
@@ -491,12 +501,20 @@ void CheckReference()
               sh.dim, sh.z_max, sh.span, sh.width);
         // rounding errors grow with the terms that are added up, also where
         // these cancel to almost nothing
-        double largest = 0.0;
-        for (const double g : want_grad)
-            largest = std::max(largest, std::fabs(g));
-        CHECK(AllNear(grad, want_grad, 1e-4, 1e-5 + 1e-6 * largest),
-              "dim %zu, %zu depths, lookback %zu: gradient",
+        const auto near_gradient = [&](const std::vector<double>& want) {
+            double largest = 0.0;
+            for (const double g : want)
+                largest = std::max(largest, std::fabs(g));
+            return AllNear(grad, want, 1e-4, 1e-5 + 1e-6 * largest);
+        };
+        CHECK(near_gradient(want_grad), "dim %zu, %zu depths, lookback %zu: gradient",
               sh.dim, sh.z_max, sh.span);
+        // now with memory laid out for more samples than the batch has
+        const float one = train.Gradient(std::span<const float>(xs).last(n),
+                                         std::span<const float>(ts).last(sh.width), grad);
+        CHECK(Near(one, last_loss) && near_gradient(last_grad),
+              "dim %zu, %zu depths, lookback %zu: one sample after a batch of %zu",
+              sh.dim, sh.z_max, sh.span, kBatch);
         CHECK(Same(*core, before), "Gradient changes no weight");
     }
 }

@@ -60,12 +60,12 @@ BaselineExtractor::BaselineExtractor()
 {
 }
 
-BaselineExtractor::BaselineExtractor(const CoreConfig& core_cfg,
-                                     const TrainingConfig& train_cfg,
+BaselineExtractor::BaselineExtractor(const lcn::CoreConfig& core_cfg,
+                                     const lcn::TrainingConfig& train_cfg,
                                      const GridConfig& grid_cfg)
     : core_cfg_(core_cfg), train_cfg_(train_cfg),
-      core_(Core::Create(core_cfg)),
-      train_(std::make_unique<Training>(*core_, train_cfg)),
+      core_(lcn::Core::Create(core_cfg)),
+      train_(std::make_unique<lcn::Training>(*core_, train_cfg)),
       grid_cfg_(ResolveGrid(grid_cfg, core_->N())),
       embedding_(grid_cfg_.shape, grid_cfg_.embed),
       grid_(core_->N(), 0.f), field_(core_->N())
