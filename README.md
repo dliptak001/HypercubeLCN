@@ -210,7 +210,7 @@ The extract recovers not only the baseline but the spectrum's random
 noise along with it, so subtracting it from a spectrum leaves pristine
 peaks.
 
-Training takes **2 minutes 7 seconds**: all 350 epochs, on eight
+Training takes **2 minutes 4 seconds**: all 350 epochs, on eight
 threads of a laptop processor (Intel Core i9-13900HX).
 
 The figure shows four validation spectra. Grey is the raw spectrum,
@@ -230,7 +230,7 @@ loss: free hidden units.
 
 Result: **1.25 training / 1.33 validation**, 8 % below the dim-11
 baseline. The network has 1,179,648 weights. It trains in
-**3 minutes 52 seconds** on the same eight threads. The write-up is
+**3 minutes 55 seconds** on the same eight threads. The write-up is
 [`examples/RamanBaselineNarrowIO/`](examples/RamanBaselineNarrowIO/README.md).
 
 

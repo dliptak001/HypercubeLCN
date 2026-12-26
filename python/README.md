@@ -179,7 +179,7 @@ The extract recovers not only the baseline but the spectrum's random
 noise along with it, so subtracting it from a spectrum leaves pristine
 peaks.
 
-Training takes **2 minutes 7 seconds**: all 350 epochs, on eight
+Training takes **2 minutes 4 seconds**: all 350 epochs, on eight
 threads of a laptop processor (Intel Core i9-13900HX).
 
 The figure shows four validation spectra. Grey is the raw spectrum,
@@ -191,7 +191,7 @@ you see only blue, the extract and the true baseline agree.
 
 A second experiment runs a dim-12 cube, so that half the vertices
 carry neither input nor target (free hidden units). It scores
-**1.25 / 1.33** and trains in **3 minutes 52 seconds**. The write-ups
+**1.25 / 1.33** and trains in **3 minutes 55 seconds**. The write-ups
 are
 [examples/RamanBaseline/](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaseline/README.md) and
 [examples/RamanBaselineNarrowIO/](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaselineNarrowIO/README.md).

@@ -42,7 +42,7 @@ spectra. Scores are RMSE in raw counts.
 | Training | 1.381 |
 | Validation | 1.446 |
 
-Training takes **2 min 7 s**. That is all 350 epochs on
+Training takes **2 min 4 s**. That is all 350 epochs on
 eight threads of a laptop processor (Intel Core i9-13900HX),
 and it includes scoring the validation set after every epoch.
 
@@ -54,7 +54,7 @@ subtracting it from a spectrum leaves pristine peaks.
 
 A dim-12 cube does better. It has 4096 vertices: the spectrum
 uses 2048 of them, and the other 2048 get no input and no target. It
-reaches **1.334** validation in 3 min 52 s. That experiment is
+reaches **1.334** validation in 3 min 55 s. That experiment is
 [RamanBaselineNarrowIO](../RamanBaselineNarrowIO/README.md).
 
 ### Against the fixed preprocessors

@@ -83,7 +83,7 @@ The recorded run:
 | Test accuracy | **99.32 %** |
 | Train accuracy | 99.46 % |
 | Kept epoch | 46, counting from 0, of 60 |
-| Training time | **4.6 min** on 4 threads of a laptop processor (Intel Core i9-13900HX), plus one thread that prepares the images |
+| Training time | **5.0 min** on 4 threads of a laptop processor (Intel Core i9-13900HX), plus one thread that prepares the images |
 
 The time includes scoring the 10,000 test images after every epoch.
 

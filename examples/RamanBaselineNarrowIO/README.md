@@ -11,7 +11,7 @@ they help.
 
 They do: validation RMSE falls from 1.446 to 1.334, an 8 %
 improvement, for about twice the weights.
-Training takes 3 min 52 s.
+Training takes 3 min 55 s.
 
 ## How the example works
 
@@ -44,8 +44,8 @@ spectra. Scores are RMSE in raw counts.
 
 | Cube | Vertices carrying the spectrum | Training | Validation | Training time |
 |------|--------------------------------|---------:|-----------:|--------------:|
-| dim 11, N = 2048 | all 2048 | 1.381 | 1.446 | 2 min 7 s |
-| **dim 12, N = 4096** | **2048 of 4096** | **1.253** | **1.334** | **3 min 52 s** |
+| dim 11, N = 2048 | all 2048 | 1.381 | 1.446 | 2 min 4 s |
+| **dim 12, N = 4096** | **2048 of 4096** | **1.253** | **1.334** | **3 min 55 s** |
 
 The times are for all 350 epochs on
 eight threads of a laptop processor (Intel Core i9-13900HX),
