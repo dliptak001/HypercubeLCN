@@ -1,11 +1,31 @@
 # HypercubeLCN - Change Log
 
 ## Unreleased
-Weights are now stored and trained in two bytes instead of four. Training takes 3 bytes of memory for each weight (was 12), plus the fields of the batch, and a network that only runs forward takes 2 (was 4). **Models saved by 2.0.0 or earlier do not load; retrain them.**
+**Weights now take two bytes instead of four, in training too.** Training takes 3 bytes of memory for each weight (was 12): 2 for the weight and 1 for the direction it has been moving in. Running a network takes 2 (was 4). The batch's own fields come on top, as before. **Models saved by 2.0.0 or earlier do not load; retrain them.**
+
+### Two-byte weights
+- Store each neighbor weight as a whole number from -32767 to 32767. All vertices share one trained scale for each depth, axis and tap, and the weight is `scale * stored / 32768`. The self-tap numbers stay floats.
+- Train the two-byte weights directly, without a float copy. Changes smaller than one stored step are rounded up or down at random, so that they still add up. The random numbers follow from the seed, so a run can be repeated exactly, and the result is still the same for any number of threads.
+- Keep one byte of optimizer state for each weight, the direction it has been moving in, where Adam's two running averages took eight. As in 2.0.0, the gradient is never stored.
+- Speed: a forward pass reads half as many bytes of weights, and training moves a quarter as many, counting what the optimizer keeps. At dim 11 and 12 training takes about as long as with 2.0.0. Larger cubes have not been compared.
+- Accuracy: the Raman and MNIST examples score slightly better than with 2.0.0. The Walsh-Hadamard transform scores worse. The numbers are below.
+
+Memory for training in batches of 32, calculated, not measured, for `z_max` = dim and a lookback of 4. It leaves out your own data. The batch's fields are floats in both versions, so the totals shrink by less than the weights do. 1 MB is 1,000,000 bytes.
+
+<table>
+<tr><td colspan="3" align="center"><b>Network</b></td><td colspan="2" align="center"><b>Weights only</b></td><td colspan="3" align="center"><b>Everything, in training</b></td></tr>
+<tr><td align="center"><b>dim</b></td><td align="center"><b>N</b></td><td align="center"><b>Weights</b></td><td align="center"><b>2.0.0,<br>12 bytes each</b></td><td align="center"><b>Now,<br>3 bytes each</b></td><td align="center"><b>Batch's fields</b></td><td align="center"><b>Total,<br>2.0.0</b></td><td align="center"><b>Total,<br>now</b></td></tr>
+<tr><td align="right">8</td><td align="right">256</td><td align="right">65,536</td><td align="right">0.79 MB</td><td align="right"><b>0.20 MB</b></td><td align="right">0.46 MB</td><td align="right">1.2 MB</td><td align="right"><b>0.71 MB</b></td></tr>
+<tr><td align="right">10</td><td align="right">1,024</td><td align="right">409,600</td><td align="right">4.9 MB</td><td align="right"><b>1.2 MB</b></td><td align="right">2.1 MB</td><td align="right">7.0 MB</td><td align="right"><b>3.6 MB</b></td></tr>
+<tr><td align="right">12</td><td align="right">4,096</td><td align="right">2,359,296</td><td align="right">28.3 MB</td><td align="right"><b>7.1 MB</b></td><td align="right">9.4 MB</td><td align="right">37.8 MB</td><td align="right"><b>17.6 MB</b></td></tr>
+<tr><td align="right">14</td><td align="right">16,384</td><td align="right">12,845,056</td><td align="right">154 MB</td><td align="right"><b>38.5 MB</b></td><td align="right">41.9 MB</td><td align="right">196 MB</td><td align="right"><b>85.9 MB</b></td></tr>
+<tr><td align="right">16</td><td align="right">65,536</td><td align="right">67,108,864</td><td align="right">805 MB</td><td align="right"><b>201 MB</b></td><td align="right">185 MB</td><td align="right">990 MB</td><td align="right"><b>407 MB</b></td></tr>
+<tr><td align="right">18</td><td align="right">262,144</td><td align="right">339,738,624</td><td align="right">4,077 MB</td><td align="right"><b>1,019 MB</b></td><td align="right">805 MB</td><td align="right">4,883 MB</td><td align="right"><b>1,907 MB</b></td></tr>
+</table>
+
+The READMEs and both SDK guides have this table, and one for running a network.
 
 ### The network
-- Store each neighbor weight as a whole number from -32767 to 32767. All vertices share one trained scale for each depth, axis and tap, and the weight is `scale * stored / 32768`. The self-tap numbers stay floats.
-- Training changes the two-byte weights directly, without a float copy. Changes smaller than one stored step are rounded up or down at random, so that they still add up. The random numbers follow from the seed, so a run can be repeated exactly, and the result is still the same for any number of threads.
 - One unusual batch can no longer throw the weights far off: a gradient counts as at most 4 times its usual size.
 - The smallest `dim` is 7 (was 4).
 

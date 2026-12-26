@@ -16,6 +16,55 @@ HypercubeLCN is a **Locally Connected Network** on a Boolean
 hypercube: a deep feedforward network whose connectivity is the
 cube's own edges and whose weights are trained.
 
+## What it is for
+
+It suits data where **every sample has the same length and each position
+has its own meaning**, such as the wavelengths of a spectrum. The length is
+a power of two, from 128 to 16,777,216 values; shorter samples are padded.
+Shown in this repository:
+
+| Data | Task | Result |
+|------|------|--------|
+| Spectra, 2048 values | [Raman baseline extraction](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaseline/README.md) | Validation error 1.45 raw counts, or 1.33 with [a larger cube](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaselineNarrowIO/README.md) |
+| Small images | [MNIST digits](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/mnist/README.md) | 99.32 % test accuracy |
+| Signals, 1,024 values | [Learning a cosine transform](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/dct/README.md) from examples | Error 0.0013, where 1.0 means nothing was learned |
+
+By the same reasoning it should suit other measurements taken on a fixed
+axis: infrared or mass spectra, chromatograms, readings from a fixed set of
+sensors, and signals cut to a fixed length. The tasks would be removing
+noise or background, correcting an instrument, or predicting one curve
+from another.
+
+Look elsewhere if:
+
+- **Samples differ in length**, as text does.
+- **You need a GPU.** This is processor code only.
+
+## Main features
+
+- **The reach of a dense network, with far fewer weights.** With the default
+  number of layers, every output can depend on every input, as in a fully
+  connected network. But at 2048 values a layer has about 47 times fewer
+  weights than a dense one, even reading four earlier layers, and the gap
+  grows with size.
+- **Two bytes for each weight, in training too.** Training adds one more
+  byte for each weight, which remembers the direction the weight has been
+  moving in. That is 3 bytes in all, where float weights with Adam need 12:
+  4 for the weight and 8 for Adam's two running averages.
+  [Two-byte weights](#two-byte-weights) has the details, and the memory
+  needed at dim 8 to 18.
+- **Quick to train on a laptop.** 350 passes over 10,000 spectra take about
+  2 minutes on eight threads. The result is the same for any number of
+  threads.
+- **Should suit an FPGA well.** The wiring is fixed and regular: a neighbor's
+  address is the vertex's own with one bit flipped. Weights are 16-bit
+  whole numbers, and the Raman network's take 1.1 MB, small enough for the
+  on-chip memory of many FPGAs.
+- **Little to set up.** NumPy is the only package it needs, and training has
+  three settings.
+
+## How it is built
+
 Each layer has a **lookback**: a vertex reads its neighbors' values
 not only from the layer just before it, but from the last few layers
 (two to six).
@@ -76,17 +125,81 @@ that same number.
 The lookback means a vertex reads not just each neighbor's newest
 value but its last few. It works like a short skip connection.
 
-Each neighbor weight is stored in **two bytes**, as a whole number from
-−32767 to 32767. A trained **scale** turns it into the weight's value:
-scale × stored / 32768. All vertices share one scale for each field a
-layer reads across each bit. Training changes the stored numbers
-directly, so it never needs a larger copy of the weights: it takes 3
-bytes for each weight in all, plus the fields of the batch.
-
 Training runs the forward pass in reverse and updates the weights at
 every layer. Both passes are short enough to read directly:
 [Core.cpp](https://github.com/dliptak001/HypercubeLCN/blob/main/Core.cpp) and
 [Training.cpp](https://github.com/dliptak001/HypercubeLCN/blob/main/Training.cpp). The code calls a layer a depth.
+
+### Two-byte weights
+
+Each neighbor weight is stored in **two bytes**, as a whole number from
+−32767 to 32767. A trained **scale** turns it into the weight's value:
+scale × stored / 32768. All vertices share one scale for each field a
+layer reads across each bit.
+
+Training works on those two bytes directly:
+
+- **There is no float copy of the weights.** A change is often much
+  smaller than one step of the stored number. It is rounded up or down at
+  random, with the odds set so that small changes add up correctly.
+- **The gradient is never stored.** Each small piece of it is worked out,
+  used and dropped.
+- **The optimizer keeps one byte for each weight:** the direction the weight
+  has been moving in. Adam keeps two floats for each weight, which is eight
+  bytes. The optimizer also keeps four floats for each vertex and layer.
+
+That makes **3 bytes for each weight in training**, 2 for the weight and 1
+for its direction, **where float weights with Adam need 12**. Running the
+network takes 2 instead of 4.
+
+The tables show the weights and everything else apart. The weights shrink
+to a quarter in training and to half when running. The fields, the values
+at every vertex for every sample in the batch, are floats either way, so
+the totals shrink by less. On small cubes the fields are the larger part.
+
+**Training,** in batches of 32:
+
+<table>
+<tr><td colspan="3" align="center"><b>Network</b></td><td colspan="2" align="center"><b>Weights only</b></td><td colspan="3" align="center"><b>Everything, in training</b></td></tr>
+<tr><td align="center"><b>dim</b></td><td align="center"><b>N</b></td><td align="center"><b>Weights</b></td><td align="center"><b>Float,<br>12 bytes each</b></td><td align="center"><b>Two-byte,<br>3 bytes each</b></td><td align="center"><b>Batch's fields</b></td><td align="center"><b>Total,<br>float</b></td><td align="center"><b>Total,<br>two-byte</b></td></tr>
+<tr><td align="right">8</td><td align="right">256</td><td align="right">65,536</td><td align="right">0.79 MB</td><td align="right"><b>0.20 MB</b></td><td align="right">0.46 MB</td><td align="right">1.2 MB</td><td align="right"><b>0.71 MB</b></td></tr>
+<tr><td align="right">10</td><td align="right">1,024</td><td align="right">409,600</td><td align="right">4.9 MB</td><td align="right"><b>1.2 MB</b></td><td align="right">2.1 MB</td><td align="right">7.0 MB</td><td align="right"><b>3.6 MB</b></td></tr>
+<tr><td align="right">12</td><td align="right">4,096</td><td align="right">2,359,296</td><td align="right">28.3 MB</td><td align="right"><b>7.1 MB</b></td><td align="right">9.4 MB</td><td align="right">37.8 MB</td><td align="right"><b>17.6 MB</b></td></tr>
+<tr><td align="right">14</td><td align="right">16,384</td><td align="right">12,845,056</td><td align="right">154 MB</td><td align="right"><b>38.5 MB</b></td><td align="right">41.9 MB</td><td align="right">196 MB</td><td align="right"><b>85.9 MB</b></td></tr>
+<tr><td align="right">16</td><td align="right">65,536</td><td align="right">67,108,864</td><td align="right">805 MB</td><td align="right"><b>201 MB</b></td><td align="right">185 MB</td><td align="right">990 MB</td><td align="right"><b>407 MB</b></td></tr>
+<tr><td align="right">18</td><td align="right">262,144</td><td align="right">339,738,624</td><td align="right">4,077 MB</td><td align="right"><b>1,019 MB</b></td><td align="right">805 MB</td><td align="right">4,883 MB</td><td align="right"><b>1,907 MB</b></td></tr>
+</table>
+
+The two-byte total also has the optimizer's four floats for each vertex
+and layer, 75.5 MB at dim 18. The fields grow with the batch: batches of 8
+need a quarter as much. Keeping the best epoch (`restore_best`) adds 2
+bytes for each weight, or 4 with float weights.
+
+**Running,** 16 or more samples in a call:
+
+<table>
+<tr><td></td><td colspan="2" align="center"><b>Weights only</b></td><td colspan="3" align="center"><b>Everything, when running</b></td></tr>
+<tr><td align="center"><b>dim</b></td><td align="center"><b>Float,<br>4 bytes each</b></td><td align="center"><b>Two-byte,<br>2 bytes each</b></td><td align="center"><b>Fields for 16 samples</b></td><td align="center"><b>Total,<br>float</b></td><td align="center"><b>Total,<br>two-byte</b></td></tr>
+<tr><td align="right">8</td><td align="right">0.26 MB</td><td align="right"><b>0.13 MB</b></td><td align="right">0.08 MB</td><td align="right">0.35 MB</td><td align="right"><b>0.22 MB</b></td></tr>
+<tr><td align="right">10</td><td align="right">1.6 MB</td><td align="right"><b>0.82 MB</b></td><td align="right">0.33 MB</td><td align="right">2.0 MB</td><td align="right"><b>1.2 MB</b></td></tr>
+<tr><td align="right">12</td><td align="right">9.4 MB</td><td align="right"><b>4.7 MB</b></td><td align="right">1.3 MB</td><td align="right">10.8 MB</td><td align="right"><b>6.0 MB</b></td></tr>
+<tr><td align="right">14</td><td align="right">51.4 MB</td><td align="right"><b>25.7 MB</b></td><td align="right">5.3 MB</td><td align="right">56.7 MB</td><td align="right"><b>31.0 MB</b></td></tr>
+<tr><td align="right">16</td><td align="right">268 MB</td><td align="right"><b>134 MB</b></td><td align="right">21.2 MB</td><td align="right">290 MB</td><td align="right"><b>155 MB</b></td></tr>
+<tr><td align="right">18</td><td align="right">1,359 MB</td><td align="right"><b>679 MB</b></td><td align="right">84.9 MB</td><td align="right">1,444 MB</td><td align="right"><b>764 MB</b></td></tr>
+</table>
+
+All figures are calculated, not measured, for `z_max` = dim and a lookback
+of 4, and leave out your own data. "Float weights" is the same network with
+4-byte weights, trained by Adam. 1 MB is 1,000,000 bytes.
+
+**Speed.** A forward pass reads half as many bytes of weights, and
+training moves a quarter as many, counting what the optimizer keeps. At dim
+11 and 12, where the examples run, that has not made training clearly
+faster: it takes about as long as with float weights. Larger cubes have
+not been compared.
+
+How the scores compare, and what earlier work this builds on, is in the
+[project README](https://github.com/dliptak001/HypercubeLCN#two-byte-weights).
 
 ---
 
@@ -332,7 +445,8 @@ net.restore_best()
 - **Threads.** `threads=4` trains and runs on four. The results are the
   same for any number.
 - **Low memory.** A weight takes 2 bytes. Training takes 3 for each
-  weight, plus the batch's own fields.
+  weight, plus the batch's own fields. See
+  [Two-byte weights](#two-byte-weights).
 - **Few settings.** Training has three: `lr`, `lr_min_frac` and
   `lr_decay_epochs`, plus a switch to keep the best epoch.
 - **Sizes.** dim 7 to 24, with N = 2<sup>dim</sup> values per sample; `z_max`
