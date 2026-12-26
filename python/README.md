@@ -42,7 +42,8 @@ Look elsewhere if:
   weights than a dense one, even reading four earlier layers, and the gap
   grows with size.
 - **Trains using little memory.** At dim 12, training takes about 14 MB in
-  batches of 32. The same network with float weights and Adam takes 38 MB.
+  batches of 32. The same network with float weights and Adam takes 38 MB,
+  and a fully connected MLP of the same width and depth about 2.4 GB.
   [Two-byte weights](#two-byte-weights) explains how.
 - **Quick to train on a laptop.** 350 passes over 10,000 spectra take about
   2 minutes on eight threads.
