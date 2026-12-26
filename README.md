@@ -172,15 +172,15 @@ ones before it.
 
 **How they compare.** We ran the LCN against Butterfly networks on
 three tasks, using the Butterfly authors' own code for the matrix
-multiplication. This was an earlier release of the LCN, with four-byte
-weights:
+multiplication:
 
-- **Raman baselines**: a tie, at about the same weight count.
+- **Raman baselines**: a narrow win for the LCN, at about the same
+  weight count. Its average error was 4.3 % lower.
 - **Discrete cosine transform**: a clear win for the LCN, at about the
-  same weight count. Its average error was 0.041, against 0.345. The
+  same weight count. Its average error was 0.022, against 0.345. The
   values were reordered to suit the hypercube wiring.
 - **Walsh-Hadamard transform**: a clear win for the Butterfly. A single
-  matrix learned the exact answer. The LCN's error was about 1 %, with
+  matrix learned the exact answer. The LCN's error was about 2.4 %, with
   20 times as many weights.
 
 The method, the charts and the training times are in the report,

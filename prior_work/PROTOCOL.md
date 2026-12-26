@@ -744,6 +744,72 @@ The results are written up in two documents:
   `lcn_package.py`. No score in the final report comes from it. That
   file and the LCN parts of `run_transforms.py` and `checks.py` are gone
   from here and remain in the history at commit `f0a60b9`.
+- **2026-12-25, the LCN is run again with two-byte weights.** The library
+  now stores and trains each neighbor weight in two bytes, with a new
+  training method, so the LCN's scores and times in the final report are
+  replaced. The Butterfly networks were not run again. Every score above
+  was known.
+
+  | Task | Setting | Three seeds | Average | Four-byte weights |
+  |------|---------|-------------|---------|-------------------|
+  | Raman, 250 epochs | 0.01 falling to 1 % | 1.488307, 1.499493, 1.480144 | 1.489315 | 1.533670 |
+  | Cosine, reordered | 0.01 falling to 5 % | 0.026669, 0.032469, 0.025578 | 0.028239 | 0.041069 |
+  | | **0.02 falling to 5 %** | 0.022065, 0.023835, 0.020395 | 0.022098 | |
+  | Walsh-Hadamard | 0.015 falling to 0.05 % | 0.027744, 0.020458, 0.030233 | 0.026145 | 0.010785 |
+  | | **0.03 falling to 0.05 %** | 0.022587, 0.030619, 0.020033 | 0.024413 | |
+
+  The seeds are 2, 3 and 4 on Raman and 1, 2 and 3 on the transforms.
+  On each transform the setting of the four-byte runs came first. Then
+  half and double its learning rate were tried with seed 1: 0.052326 and
+  0.022065 on the cosine transform, 0.027726 and 0.022587 on
+  Walsh-Hadamard. Double was better on both and is the reported setting,
+  in bold. It is also the highest rate tried, and the edge rule was not
+  applied: no higher rate was run. The inputs are scaled as before.
+
+  On Raman the settings are those of `lcn_raman`, with 250 epochs in
+  place of 350. The four-byte runs let the rate fall to 5 %, so not all
+  of the gain there comes from the new weights. The Butterfly network's
+  final rate was not tuned.
+
+  By the rule in this file the LCN beats the 12 matrices on Raman: its
+  worst seed is 1.499493 and their best is 1.548938. The averages are
+  4.3 % apart, and the final report now calls it a narrow win. The other
+  two verdicts do not change.
+
+  Training times, measured as before on 8 threads, are 112.4 s on Raman
+  (seed 4), 41.4 s on the cosine transform and 43.6 s on Walsh-Hadamard
+  (both seed 1). The LCN is 59, 49 and 44 times faster. The printouts are
+  the `lcn_two_byte_` files in `results/timing/`. The 17 runs are rows of
+  `results/all_runs.csv`. The four-byte rows are no longer marked
+  `in_report`, and their files stay for comparison.
+- **2026-12-25, the LCN is also run for 350 epochs on the transforms.**
+  The final report has two more charts, which show what the LCN reaches
+  when it trains for longer and still takes far less time than the
+  Butterfly network. The 100-epoch comparison above does not change.
+
+  The training settings were searched first, with seed 1 and the same
+  network: 24 runs of 100 epochs, 8 of 350, one of 850 and one of 950.
+  Learning rate, its floor, input range and batch size were varied. The
+  runs were compared by their validation scores, the same scores the
+  report uses, and every earlier score was known. The Butterfly networks
+  did not get more epochs, larger or smaller batches, or a search like
+  this one, so these two charts are not a comparison at equal effort.
+
+  | Task | Setting, 350 epochs | Seeds 1, 2, 3 | Average | Average time |
+  |------|---------------------|---------------|---------|--------------|
+  | Cosine, reordered | 0.04 falling to 0.05 %, inputs up to 0.25, batch 24 | 0.006867, 0.007741, 0.006674 | 0.007094 | 144.0 s |
+  | Walsh-Hadamard | 0.06 falling to 0.05 %, inputs up to 0.05, batch 192 | 0.007967, 0.008164, 0.009179 | 0.008437 | 98.7 s |
+
+  On the cosine transform, batch 12 scored lower with seed 1 (0.005962
+  and 0.006041). Batch 24 was kept. The longer runs reached 0.003057 on
+  the cosine transform (850 epochs) and 0.007127 on Walsh-Hadamard (950
+  epochs); they have one seed each and are not in the report.
+
+  The six runs were timed on 8 pinned threads. The Butterfly times are
+  those measured before, for 100 epochs. The LCN is 14 and 20 times
+  faster. As in the first two charts, the error chart shows the exact
+  single matrix on Walsh-Hadamard and the time chart the 20 matrices.
+  All 40 runs are rows of `results/all_runs.csv`.
 
 ---
 
@@ -777,5 +843,5 @@ The results are written up in two documents:
 | natural order, reordered | The two orders the discrete cosine transform is run in: values at their own positions, or moved as Task 2 describes. |
 | bit-reversed | The value with number k sits at the position whose dim-bit number is k's bits read backwards. |
 | experimental log | The document that holds every score and every run. |
-| `all_runs.csv` | The table of every run, one row each. `lr` is the starting learning rate and `lr_floor` the fraction of it reached at the end. `input_range` is the largest input value after scaling. `file` is the run's own file under `results/`. |
+| `all_runs.csv` | The table of every run, one row each. `lr` is the starting learning rate and `lr_floor` the fraction of it reached at the end. `input_range` is the largest input value after scaling. `extras` also gives the batch size of an LCN run on the transforms where it is not 24. `file` is the run's own file under `results/`; it is empty for the search runs of 2026-12-25, whose files were not kept here. |
 | final report | The short document that holds only the important metrics: `docs/LCN vs Butterfly.docx`. |
