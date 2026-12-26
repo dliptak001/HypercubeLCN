@@ -165,10 +165,13 @@ it is one.
 positions whose numbers differ in one bit. Both give every position
 its own weights on what it reads from others.
 
-**Where they part.** A Butterfly matrix is one large matrix written as
-a product of dim sparse ones, called stages. It is a cheap stand-in
-for a dense weight matrix inside some other network. The LCN is the
-network itself.
+**What the LCN does differently.** A Butterfly matrix is one large matrix
+written as a product of dim sparse ones, called stages. It is a stand-in for
+a dense weight matrix inside some other network. The LCN is the network
+itself, and each layer does much more than a stage. A stage mixes across one
+bit. An LCN layer mixes across all of them, looks back at several layers
+before it, and applies a nonlinearity, all but the last. A network built from
+Butterfly matrices gets one nonlinearity per matrix, after all dim stages.
 
 | | Butterfly matrix | LCN |
 |---|------------------|-----|
@@ -184,31 +187,28 @@ Kaleidoscope matrices are products of Butterfly matrices and their
 transposes. Monarch matrices are products of two block-diagonal
 matrices. Both are still single linear maps.
 
-**What it costs.** The LCN is the more expensive of the two. A
-Butterfly matrix at N = 2048 has about 45,000 weights. The Raman
-dim-11 network has 540,672, which is 12 times as many. The LCN is not
-a cheaper way to do a Butterfly matrix's job. It is also CPU code,
-where Monarch matrices were designed to run well on GPUs.
+**How they compare.** We ran the LCN against Butterfly networks on three
+tasks, using the Butterfly authors' own code for the matrix multiplication.
+**The LCN won two of the three, and trained 49 to 59 times faster on both:**
 
-**What we claim.** Not the wiring. The claim is the network built on
-it. A network that uses Butterfly matrices applies its nonlinearity
-once per matrix, after all dim stages. The LCN applies one after every
-layer but the last, mixes every bit at every layer, and lets each layer
-read several before it.
+| Task | | LCN | Butterfly |
+|------|---|----:|----------:|
+| Raman baselines | Average error | **1.489 counts** | 1.557 counts |
+| | Training time | **1 min 52 s** | 1 h 51 min |
+| Discrete cosine transform | Average error | **0.022** | 0.345 |
+| | Training time | **41 s** | 34 min |
 
-**How they compare.** We ran the LCN against Butterfly networks on
-three tasks, using the Butterfly authors' own code for the matrix
-multiplication:
+Both sides had about as many weights and trained for the same number of
+epochs. To match the LCN's weights, the Butterfly was a chain of 12 matrices
+on Raman and 20 on the cosine transform. The Raman win is narrow. On the
+cosine transform the LCN's error is about 15 times smaller.
 
-- **Raman baselines**: a narrow win for the LCN, over a chain of 12
-  Butterfly matrices with about as many weights in all. After 250 epochs its
-  average error was 1.489 counts, against 1.557.
-- **Discrete cosine transform**: a clear win for the LCN, over a chain of 20
-  matrices with about as many weights in all. Its average error was 0.022,
-  against 0.345. The values were reordered to suit the hypercube wiring.
-- **Walsh-Hadamard transform**: a clear win for the Butterfly. A single
-  matrix learned the exact answer. The LCN's average error was 0.024, with
-  20 times as many weights.
+**When to use a Butterfly matrix instead.** Use one when a single matrix fits
+the job exactly. The third task, the Walsh-Hadamard transform, is such a job:
+one matrix learned the exact answer, while the LCN's average error was 0.024
+with 20 times as many weights. A single matrix is also far smaller, about
+45,000 weights at N = 2048 against 540,672 for the Raman network. And if you
+need a GPU, Monarch matrices were designed for one.
 
 The method, the charts and the training times are in the report,
 [LCN vs Butterfly](https://github.com/dliptak001/HypercubeLCN/blob/main/docs/LCN_vs_Butterfly.md).
