@@ -235,12 +235,15 @@ hadamard,LCN,,10,410040,batch 96,two-byte weights,,,0.04,0.0005,0.05,100,1,1,1,o
 hadamard,LCN,,10,410040,batch 96,two-byte weights,,,0.06,0.0005,0.05,100,1,1,1,ok,99,0.011167074971626468,0.011167074971626468,,
 hadamard,LCN,,10,410040,batch 96,two-byte weights,,,0.12,0.0005,0.05,100,1,1,1,ok,99,0.01739770207887458,0.01739770207887458,,
 hadamard,LCN,,10,410040,batch 96,two-byte weights,,,0.06,0.0005,0.05,350,1,1,1,ok,349,0.008946616381551852,0.008946616381551852,,
-dct_reordered,LCN,,10,410040,,two-byte weights,,,0.04,0.0005,0.25,350,1,1,8,ok,348,0.0068666217701527695,0.006867498472573659,yes,transforms/lcn_two_byte/dct_reordered_ep350_lr0.04_min0.0005_in0.25_s1.json
-dct_reordered,LCN,,10,410040,,two-byte weights,,,0.04,0.0005,0.25,350,2,2,8,ok,349,0.007741436655071173,0.007741436655071173,yes,transforms/lcn_two_byte/dct_reordered_ep350_lr0.04_min0.0005_in0.25_s2.json
-dct_reordered,LCN,,10,410040,,two-byte weights,,,0.04,0.0005,0.25,350,3,3,8,ok,349,0.006673601607841612,0.006673601607841612,yes,transforms/lcn_two_byte/dct_reordered_ep350_lr0.04_min0.0005_in0.25_s3.json
+dct_reordered,LCN,,10,410040,,two-byte weights,,,0.04,0.0005,0.25,350,1,1,8,ok,348,0.0068666217701527695,0.006867498472573659,,transforms/lcn_two_byte/dct_reordered_ep350_lr0.04_min0.0005_in0.25_s1.json
+dct_reordered,LCN,,10,410040,,two-byte weights,,,0.04,0.0005,0.25,350,2,2,8,ok,349,0.007741436655071173,0.007741436655071173,,transforms/lcn_two_byte/dct_reordered_ep350_lr0.04_min0.0005_in0.25_s2.json
+dct_reordered,LCN,,10,410040,,two-byte weights,,,0.04,0.0005,0.25,350,3,3,8,ok,349,0.006673601607841612,0.006673601607841612,,transforms/lcn_two_byte/dct_reordered_ep350_lr0.04_min0.0005_in0.25_s3.json
 hadamard,LCN,,10,410040,batch 192,two-byte weights,,,0.06,0.0005,0.05,350,1,1,8,ok,348,0.007966521466413648,0.007966553788825574,yes,transforms/lcn_two_byte/hadamard_ep350_lr0.06_min0.0005_in0.05_b192_s1.json
 hadamard,LCN,,10,410040,batch 192,two-byte weights,,,0.06,0.0005,0.05,350,2,2,8,ok,348,0.00816418457233012,0.008164308685907545,yes,transforms/lcn_two_byte/hadamard_ep350_lr0.06_min0.0005_in0.05_b192_s2.json
 hadamard,LCN,,10,410040,batch 192,two-byte weights,,,0.06,0.0005,0.05,350,3,3,8,ok,349,0.009179202947149348,0.009179202947149348,yes,transforms/lcn_two_byte/hadamard_ep350_lr0.06_min0.0005_in0.05_b192_s3.json
+dct_reordered,LCN,,14,574056,,two-byte weights,,,0.08,0.0005,0.1,350,1,1,8,ok,349,0.0009007878434565345,0.0009007878434565345,yes,transforms/lcn_two_byte/dct_reordered_z14_ep350_lr0.08_min0.0005_in0.1_s1.json
+dct_reordered,LCN,,14,574056,,two-byte weights,,,0.08,0.0005,0.1,350,2,2,8,ok,349,0.0008361413302512227,0.0008361413302512227,yes,transforms/lcn_two_byte/dct_reordered_z14_ep350_lr0.08_min0.0005_in0.1_s2.json
+dct_reordered,LCN,,14,574056,,two-byte weights,,,0.08,0.0005,0.1,350,3,3,8,ok,349,0.0013062785554643957,0.0013062785554643957,yes,transforms/lcn_two_byte/dct_reordered_z14_ep350_lr0.08_min0.0005_in0.1_s3.json
 hadamard,LCN without self-tap,,8,327680,,,,,0.0015,0.05,not scaled,100,1,1,1,ok,99,0.1700006420608773,0.1700006420608773,,transforms/hadamard/lcn_u16_none_lr0.0015_s1.json
 hadamard,LCN without self-tap,,8,327680,,,,,0.005,0.05,not scaled,100,1,1,1,ok,99,0.1538532132149511,0.1538532132149511,,transforms/hadamard/lcn_u16_none_lr0.005_s1.json
 hadamard,LCN without self-tap,,8,327680,,,,,0.005,0.05,not scaled,100,2,2,1,ok,99,0.1533677418643485,0.1533677418643485,,transforms/hadamard/lcn_u16_none_lr0.005_s2.json

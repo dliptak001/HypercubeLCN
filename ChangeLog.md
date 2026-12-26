@@ -24,11 +24,11 @@ Weights are now stored and trained in two bytes instead of four. Training takes 
 - New: `lcn_dct` learns a cosine transform of 1,024 values from examples. It makes its own data, random signals and their exact transforms. Its error on random signals it did not train on is 0.0013, where 1.0 means nothing was learned.
 
 ### Comparison with Butterfly networks
-- `docs/LCN vs Butterfly.docx` now has the scores, charts and training times of the two-byte LCN. The Butterfly networks were not run again.
+- The report is now a Markdown page, `docs/LCN_vs_Butterfly.md` (was a Word file). It has the scores, charts and training times of the two-byte LCN. The Butterfly networks were not run again.
 - Raman baselines: a narrow win for the LCN, with an average error 4.3 % below the Butterfly's. It was called a tie at 1.5 %. The LCN's learning rate now falls to 1 % here (was 5 %), so not all of the gain comes from the new weights.
 - Discrete cosine transform: the LCN's average error is 0.022 (was 0.041).
 - Walsh-Hadamard transform: the LCN's average error is 0.024 (was 0.011), so it does worse than with four-byte weights. The Butterfly is still exact.
-- Two new charts show the LCN after 350 epochs with training settings tuned further, against the same Butterfly results. Its average error is 0.007 on the cosine transform and 0.008 on Walsh-Hadamard, and it still trains 14 and 20 times faster. The Butterfly did not get the extra epochs or tuning.
+- The report now also says how far the LCN can go on the cosine transform: with four more layers and 350 epochs, its error is about 0.001. On Walsh-Hadamard, 350 epochs and more tuning bring the same LCN to 0.008. The Butterfly was not given extra weights or training.
 
 ## v2.0.0 (Dec 25, 2026)
 Training now takes a whole batch in one call, and the library does its own threading. Training takes 12 bytes of memory for each weight, whatever the number of threads, plus the fields of the batch. It used to take 16 bytes plus 4 more for each thread when several shared the work. **Code that calls the trainer needs changes; saved models still load.**

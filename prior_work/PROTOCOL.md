@@ -810,6 +810,19 @@ The results are written up in two documents:
   faster. As in the first two charts, the error chart shows the exact
   single matrix on Walsh-Hadamard and the time chart the 20 matrices.
   All 40 runs are rows of `results/all_runs.csv`.
+- **2026-12-26, the two 350-epoch charts are dropped.** The final report
+  is back to two charts. In their place it has two short notes. The one
+  on Walsh-Hadamard gives the 350-epoch average from the entry above,
+  0.008437. The one on the cosine transform is about a larger network:
+  with z_max 14 and 350 epochs the LCN's error is about 0.001. The
+  setting is 0.08 falling to 0.05 %, inputs up to 0.1, batch 24. Seeds 1, 2 and 3 scored 0.000901, 0.000836 and 0.001306, average
+  0.001014, in 189.7, 170.5 and 171.1 s on 8 pinned threads. The network
+  has 574,056 weights, 40 % more than the one in the charts, so this is
+  not a comparison at equal size, epochs or tuning. The setting was
+  chosen by a search of 24 runs with seed 1, which are not in the table.
+  `train_transforms.cpp` runs z_max 10 only; the three runs came from a
+  copy with that number changed. The example `lcn_dct` trains the same
+  network with the same training settings on data it makes itself.
 
 ---
 
@@ -844,4 +857,4 @@ The results are written up in two documents:
 | bit-reversed | The value with number k sits at the position whose dim-bit number is k's bits read backwards. |
 | experimental log | The document that holds every score and every run. |
 | `all_runs.csv` | The table of every run, one row each. `lr` is the starting learning rate and `lr_floor` the fraction of it reached at the end. `input_range` is the largest input value after scaling. `extras` also gives the batch size of an LCN run on the transforms where it is not 24. `file` is the run's own file under `results/`; it is empty for the search runs of 2026-12-25, whose files were not kept here. |
-| final report | The short document that holds only the important metrics: `docs/LCN vs Butterfly.docx`. |
+| final report | The short document that holds only the important metrics: `docs/LCN_vs_Butterfly.md`. It was a Word file until 2026-12-26. |

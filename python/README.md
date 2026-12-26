@@ -149,11 +149,11 @@ multiplication:
   same weight count. Its average error was 0.022, against 0.345. The
   values were reordered to suit the hypercube wiring.
 - **Walsh-Hadamard transform**: a clear win for the Butterfly. A single
-  matrix learned the exact answer. The LCN's error was about 2.4 %, with
+  matrix learned the exact answer. The LCN's average error was 0.024, with
   20 times as many weights.
 
 The method, the charts and the training times are in the report,
-[LCN vs Butterfly](https://github.com/dliptak001/HypercubeLCN/blob/main/docs/LCN%20vs%20Butterfly.docx).
+[LCN vs Butterfly](https://github.com/dliptak001/HypercubeLCN/blob/main/docs/LCN_vs_Butterfly.md).
 
 **What is not shown.** We have not run the LCN against Kaleidoscope or
 Monarch matrices.
@@ -384,7 +384,7 @@ The data is made up to show the API. Its scores are not results.
 |-----|----------------|
 | **[docs/Python_SDK.md](https://github.com/dliptak001/HypercubeLCN/blob/main/docs/Python_SDK.md)** | The Python reference: every method, array shapes, saving and loading |
 | [docs/CPP_SDK.md](https://github.com/dliptak001/HypercubeLCN/blob/main/docs/CPP_SDK.md) | The C++ library |
-| [LCN vs Butterfly report](https://github.com/dliptak001/HypercubeLCN/blob/main/docs/LCN%20vs%20Butterfly.docx) | The LCN and Butterfly networks run side by side on three tasks (Word document) |
+| [LCN vs Butterfly report](https://github.com/dliptak001/HypercubeLCN/blob/main/docs/LCN_vs_Butterfly.md) | The LCN and Butterfly networks run side by side on three tasks |
 | [Project README](https://github.com/dliptak001/HypercubeLCN#readme) | How the network works, and the Raman results in full |
 | [examples/README.md](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/README.md) | The C++ example programs and their datasets |
 

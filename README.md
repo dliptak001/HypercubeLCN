@@ -180,11 +180,11 @@ multiplication:
   same weight count. Its average error was 0.022, against 0.345. The
   values were reordered to suit the hypercube wiring.
 - **Walsh-Hadamard transform**: a clear win for the Butterfly. A single
-  matrix learned the exact answer. The LCN's error was about 2.4 %, with
+  matrix learned the exact answer. The LCN's average error was 0.024, with
   20 times as many weights.
 
 The method, the charts and the training times are in the report,
-[LCN vs Butterfly](docs/LCN%20vs%20Butterfly.docx).
+[LCN vs Butterfly](docs/LCN_vs_Butterfly.md).
 
 **What is not shown.** We have not run the LCN against Kaleidoscope or
 Monarch matrices.
