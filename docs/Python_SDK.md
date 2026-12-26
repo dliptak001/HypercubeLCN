@@ -290,16 +290,16 @@ are floats.
 | 16 | 65,536 | 990 MB | **328 MB** |
 | 18 | 262,144 | 4.9 GB | **1.6 GB** |
 
-**Memory to run,** 16 or more samples in a call:
+**Memory to run:**
 
 | dim | Float | Two-byte |
 |--:|--:|--:|
-| 8 | 0.3 MB | **0.2 MB** |
-| 10 | 2 MB | **1.2 MB** |
-| 12 | 11 MB | **6 MB** |
-| 14 | 57 MB | **31 MB** |
-| 16 | 290 MB | **155 MB** |
-| 18 | 1.4 GB | **0.8 GB** |
+| 8 | 0.27 MB | **0.14 MB** |
+| 10 | 1.7 MB | **0.85 MB** |
+| 12 | 9.5 MB | **4.8 MB** |
+| 14 | 52 MB | **26 MB** |
+| 16 | 270 MB | **136 MB** |
+| 18 | 1.4 GB | **0.7 GB** |
 
 The figures are calculated, not measured, for `z_max` = dim and a lookback
 of 4, and leave out your own data. "Float" is the same network with 4-byte

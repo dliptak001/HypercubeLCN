@@ -10,6 +10,13 @@ HypercubeLCN is a **Locally Connected Network** on a Boolean
 hypercube: a deep feedforward network whose connectivity is the
 cube's own edges and whose weights are trained.
 
+HypercubeLCN is an experiment in the **HypercubeAI** project —
+our quest to systematically re-implement classical neural architectures
+on a Boolean hypercube topology instead of Euclidean grids or random
+graphs. The central thesis is the hypercube's algebraic structure
+(vertex-transitive symmetry, Hamming geometry, bitwise addressing) can
+serve as a first-class computational substrate.
+
 ## What it is for
 
 It suits data where **every sample has the same length and each position
@@ -63,17 +70,6 @@ Kaleidoscope matrices.
 [Prior work](#prior-work-butterfly-kaleidoscope-and-monarch-matrices)
 says what the LCN shares with them and where it differs.
 
----
-
-HypercubeLCN is an experiment in the **HypercubeAI** project —
-our quest to systematically re-implement classical neural architectures
-on a Boolean hypercube topology instead of Euclidean grids or random
-graphs. The central thesis is the hypercube's algebraic structure
-(vertex-transitive symmetry, Hamming geometry, bitwise addressing) can
-serve as a first-class computational substrate.
-
----
-
 ## The LCN
 
 A **locally connected network** is wired like a convolutional layer
@@ -97,24 +93,13 @@ the **self-tap**. Here the weights are shared: each layer has one
 trained number per field, and every vertex multiplies its own value by
 that same number.
 
-The forward pass:
+At each layer, every vertex multiplies each value it reads by its weight,
+adds them up, and puts the sum through tanh. The last layer skips the tanh,
+so the output is not confined to (−1, 1).
 
-1. Start with the input field. Put enough all-zero fields in front of
-   it to fill the lookback, because the first layers look further back
-   than the input.
-2. For each layer, every vertex takes each neighbor's value from each
-   field in the lookback, multiplies each by its own weight, and adds
-   them up. It adds its own value from each of those fields too, times
-   the layer's self-tap number for that field. The sum goes through
-   tanh, and the results are written as the next field.
-3. The last layer skips the tanh, so the output is not confined to
-   (−1, 1). The field it writes is the output.
-
-Training runs the same steps in reverse and updates the weights at
-every layer. Both passes are short enough to read directly:
-[`Core.cpp`](Core.cpp), [`Training.cpp`](Training.cpp) and the inner
-loops they share, [`Kernels.h`](Kernels.h). The code
-calls a layer a depth.
+Training runs the same steps in reverse. The code is short enough to read:
+[`Core.cpp`](Core.cpp), [`Training.cpp`](Training.cpp) and the inner loops
+they share, [`Kernels.h`](Kernels.h). It calls a layer a depth.
 
 ### Two-byte weights
 
@@ -126,28 +111,18 @@ Each neighbor weight is stored in **two bytes**, as a whole number from
 scale × stored / 32768. All vertices share one scale for each field a
 layer reads across each bit.
 
-Training works on those two bytes directly:
+Training works on the two bytes directly, with no float copy. A change is
+often smaller than one step of the stored number, so it is rounded up or
+down at random, with the odds set so that small changes add up correctly.
 
-- **There is no float copy of the weights.** A change is often much
-  smaller than one step of the stored number. It is rounded up or down at
-  random, with the odds set so that small changes add up correctly.
-- **The gradient is never stored.** Each small piece of it is worked out,
-  used and dropped.
-- **The optimizer keeps one byte for each weight:** the direction the weight
-  has been moving in. Adam keeps two floats for each weight, which is eight
-  bytes. The optimizer also keeps four floats for each vertex and layer.
+The optimizer keeps one more byte for each weight: the direction it has
+been moving in. That makes **3 bytes for each weight, where float weights
+with Adam need 12**. The gradient is used piece by piece and never stored.
 
-That makes **3 bytes for each weight in training**, 2 for the weight and 1
-for its direction, **where float weights with Adam need 12**. Running the
-network takes 2 instead of 4.
-
-**The batch's fields take less too.** Training has to save what every layer
-wrote, at every vertex and for every sample, until the way back. It saves
-each of those values in two bytes, rounded to the nearest step of 1/32767.
-Only the layers in use, the lookback plus one, are floats. The forward
-pass never reads the rounded values, so predictions and the loss are not
-affected. When running, nothing has to be saved, and the few fields in use
-are floats.
+**Training also saves every layer's output for the way back,** for each
+sample in the batch. Those values take two bytes each instead of four.
+They are used only to work out the gradient, so predictions are not
+affected.
 
 **Where the savings come from:**
 
@@ -168,16 +143,16 @@ are floats.
 | 16 | 65,536 | 990 MB | **328 MB** |
 | 18 | 262,144 | 4.9 GB | **1.6 GB** |
 
-**Memory to run,** 16 or more samples in a call:
+**Memory to run:**
 
 | dim | Float | Two-byte |
 |--:|--:|--:|
-| 8 | 0.3 MB | **0.2 MB** |
-| 10 | 2 MB | **1.2 MB** |
-| 12 | 11 MB | **6 MB** |
-| 14 | 57 MB | **31 MB** |
-| 16 | 290 MB | **155 MB** |
-| 18 | 1.4 GB | **0.8 GB** |
+| 8 | 0.27 MB | **0.14 MB** |
+| 10 | 1.7 MB | **0.85 MB** |
+| 12 | 9.5 MB | **4.8 MB** |
+| 14 | 52 MB | **26 MB** |
+| 16 | 270 MB | **136 MB** |
+| 18 | 1.4 GB | **0.7 GB** |
 
 The figures are calculated, not measured, for `z_max` = dim and a lookback
 of 4, and leave out your own data. "Float" is the same network with 4-byte
