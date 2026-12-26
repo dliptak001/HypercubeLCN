@@ -19,7 +19,7 @@
 ### Memory
 Memory to train in batches of 32, calculated for `z_max` = dim and a lookback of 4, without your own data:
 
-| dim | Values per sample | 2.0.0 | Now |
+| dim | Input size (N) | 2.0.0 | Now |
 |--:|--:|--:|--:|
 | 8 | 256 | 1.2 MB | **0.5 MB** |
 | 10 | 1,024 | 7 MB | **2.7 MB** |

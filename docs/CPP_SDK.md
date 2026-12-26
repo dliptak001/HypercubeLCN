@@ -377,7 +377,7 @@ are floats.
 
 **Memory needed:**
 
-| dim | Values per sample | To train, batches of 32 | To run |
+| dim | Input size (N) | To train, batches of 32 | To run |
 |--:|--:|--:|--:|
 | 8 | 256 | 0.5 MB | 0.14 MB |
 | 10 | 1,024 | 2.7 MB | 0.85 MB |
