@@ -41,16 +41,11 @@ Look elsewhere if:
   connected network. But at 2048 values a layer has about 47 times fewer
   weights than a dense one, even reading four earlier layers, and the gap
   grows with size.
-- **Two bytes for each weight, in training too.** Training adds one more
-  byte for each weight, which remembers the direction the weight has been
-  moving in. That is 3 bytes in all, where float weights with Adam need 12:
-  4 for the weight and 8 for Adam's two running averages. The values that
-  training saves for each sample take two bytes as well.
-  [Two-byte weights](#two-byte-weights) has the details, and the memory
-  needed at dim 8 to 18.
+- **Trains in little memory.** At dim 12, training takes about 14 MB in
+  batches of 32. The same network with float weights and Adam takes 38.
+  [Two-byte weights](#two-byte-weights) explains how.
 - **Quick to train on a laptop.** 350 passes over 10,000 spectra take about
-  2 minutes on eight threads. The result is the same for any number of
-  threads.
+  2 minutes on eight threads.
 - **Should suit an FPGA well.** The wiring is fixed and regular: a neighbor's
   address is the vertex's own with one bit flipped. Weights are 16-bit
   whole numbers, and the Raman network's take 1.1 MB, small enough for the
