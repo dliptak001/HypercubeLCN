@@ -6,10 +6,10 @@ is to recover that baseline, so that it can be subtracted and leave
 only the peaks. In this dataset the spectrum's random noise is part of
 the baseline.
 
-This is where conventional methods fail. Polynomial fits, asymmetric
-least squares and ordinary convolutional networks follow the baseline
-where there are no peaks, then either rise into the peaks or dip under
-them.
+This is where conventional methods fail. Polynomial fits and asymmetric
+least squares follow the baseline where there are no peaks, then either
+rise into the peaks or dip under them. In our own work on this same task,
+ordinary convolutional networks failed the same way.
 
 ## How the example works
 

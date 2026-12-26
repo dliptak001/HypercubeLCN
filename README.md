@@ -236,7 +236,8 @@ Monarch matrices.
 The task is to recover the slow fluorescence background, the baseline,
 under a spectrum's sharp molecular peaks. Polynomial fits and asymmetric
 least squares follow the baseline where there are no peaks, then either
-rise into the peaks or dip under them.
+rise into the peaks or dip under them. In our own work on this same task,
+ordinary convolutional networks failed the same way.
 
 The dataset is 10,000 synthetic LiCoO₂ (lithium cobalt oxide)
 training spectra and 2,000 validation spectra, scored as RMSE in raw
