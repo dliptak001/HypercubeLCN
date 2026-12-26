@@ -20,8 +20,8 @@ uint32_t GrayEncode(uint32_t n)
 
 // Grid index -> per-axis coordinates, row-major. Axis j has bits[j] bits;
 // bits[0] is the slowest axis (high bits), so coordinates are peeled off
-// from the low end, last axis first. rank <= 24 (each axis has >= 1 bit,
-// dim <= 24), so callers' 32-entry buffers suffice.
+// from the low end, last axis first. rank <= 18 (each axis has >= 1 bit,
+// dim <= 18), so callers' 32-entry buffers suffice.
 void CoordsOf(uint32_t index, const uint32_t* bits, uint32_t rank, uint32_t* coord)
 {
     for (uint32_t j = rank; j > 0; --j)
@@ -140,11 +140,11 @@ Embedding::Embedding(std::span<const size_t> shape, EmbeddingMode mode)
                 + "; each axis must be a power of two >= 2");
         }
         const auto width = static_cast<uint32_t>(std::countr_zero(axis));
-        if (width > 24 || dim > 24u - width)
+        if (width > 18 || dim > 18u - width)
         {
             throw std::invalid_argument(
                 "Embedding: shape " + ShapeText(axes)
-                + " has dimension above 24 (Core's maximum)");
+                + " has dimension above 18 (Core's maximum)");
         }
         bits[j] = width;
         dim += width;

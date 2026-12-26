@@ -32,7 +32,7 @@ The READMEs and both SDK guides have the figures for running a network too.
 
 ### The network
 - One unusual batch can no longer throw the weights far off: a gradient counts as at most 4 times its usual size.
-- The smallest `dim` is 7 (was 4).
+- `dim` is now 7 to 18 (was 4 to 24). Larger cubes would take days to train, by our estimate.
 
 ### What you need to change
 - Retrain saved models. The Python package refuses older pickles, and the Raman examples refuse older `.w` files, each with a message that says to retrain.

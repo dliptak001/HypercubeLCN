@@ -47,9 +47,9 @@ from ._version import __version__
 
 __all__ = ["LCN", "__version__"]
 
-# Valid hypercube dimensions (matches the C++ Core constructor [7, 24] check).
+# Valid hypercube dimensions (matches the C++ Core constructor [7, 18] check).
 _DIM_MIN = 7
-_DIM_MAX = 24
+_DIM_MAX = 18
 
 
 def _to_float32(arr):
@@ -77,7 +77,7 @@ class LCN:
     Parameters
     ----------
     dim : int
-        Hypercube dimension (7-24). N = 2^dim field length.
+        Hypercube dimension (7-18). N = 2^dim field length.
     seed : int
         Weight-init seed. Each weight is close to normal, with standard
         deviation 1 / sqrt(dim * gather_span) and never beyond 6 standard

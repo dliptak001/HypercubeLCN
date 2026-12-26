@@ -20,8 +20,8 @@ namespace lcn {
 
 Core::Core(const CoreConfig& cfg) : rng_seed_(cfg.seed), pin_(cfg.pin_threads)
 {
-    if (cfg.dim < 7 || cfg.dim > 24)
-        throw std::invalid_argument("Core::Core dim must be [7..24]");
+    if (cfg.dim < 7 || cfg.dim > kMostDim)
+        throw std::invalid_argument("Core::Core dim must be [7..18]");
     const size_t z_max = cfg.z_max == 0 ? cfg.dim : cfg.z_max;
     if (z_max < 2)
         throw std::invalid_argument("Core::Core z_max must be >= 2");
@@ -29,7 +29,8 @@ Core::Core(const CoreConfig& cfg) : rng_seed_(cfg.seed), pin_(cfg.pin_threads)
         throw std::invalid_argument("Core::Core gather_span must be [2..6]");
     shape_ = {.dim = cfg.dim, .n = size_t{1} << cfg.dim, .z_max = z_max,
               .span = cfg.gather_span};
-    // per_depth <= (2^24 * 24 + 1) * 6 fits easily; z_max is the only factor
+    static_assert(kMostDim == 18);
+    // per_depth <= (2^18 * 18 + 1) * 6 fits easily; z_max is the only factor
     // that could wrap the weight count and silently shrink the buffers
     const size_t per_depth = (shape_.n * shape_.dim + 1) * shape_.span;
     if (z_max > std::numeric_limits<size_t>::max() / per_depth)

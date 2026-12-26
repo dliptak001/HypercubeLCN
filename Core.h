@@ -16,7 +16,7 @@ namespace lcn {
 /// @brief Settings for @ref Core. All fixed at construction.
 struct CoreConfig
 {
-    /// Hypercube dimension; N = 2^dim vertices. Must be in [7, 24].
+    /// Hypercube dimension; N = 2^dim vertices. Must be in [7, 18].
     size_t dim = 8;
     /// Seed for the initial weight draw: each weight is close to normal,
     /// with mean 0 and standard deviation 1 / sqrt(dim * gather_span), and
@@ -91,7 +91,7 @@ class Core
 
 public:
     /// @brief Validate @p cfg, allocate state, and draw initial weights.
-    /// @throws std::invalid_argument if @c dim is not in [7, 24],
+    /// @throws std::invalid_argument if @c dim is not in [7, 18],
     ///         resolved @c z_max is < 2 or so large the weight count
     ///         overflows, or @c gather_span is not in [2, 6].
     /// @throws std::bad_alloc (or std::length_error) if the state or weight

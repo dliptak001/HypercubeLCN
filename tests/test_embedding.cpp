@@ -210,7 +210,7 @@ void CheckInvalid()
     ExpectThrow("axis 1", "power of two", [] { const size_t s[] = {1}; Embedding emb(s); });
     ExpectThrow("axis 3", "power of two", [] { const size_t s[] = {3}; Embedding emb(s); });
     ExpectThrow("axis 6", "power of two", [] { const size_t s[] = {4, 6}; Embedding emb(s); });
-    ExpectThrow("dim 25", "24", [] { const size_t s[] = {1u << 20, 32}; Embedding emb(s); });
+    ExpectThrow("dim 19", "18", [] { const size_t s[] = {1u << 14, 32}; Embedding emb(s); });
     ExpectThrow("hilbert rectangle", "HilbertGray", [] {
         const size_t s[] = {8, 4};
         Embedding emb(s, EmbeddingMode::HilbertGray);

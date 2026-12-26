@@ -27,8 +27,11 @@ namespace lcn {
 constexpr size_t kChunk = 128;
 /// The longest lookback.
 constexpr size_t kMostSpan = 6;
-/// Most taps one depth can have: dim is at most 24.
-constexpr size_t kMostTaps = 24 * kMostSpan;
+/// The largest cube's dimension. By estimate, one of dim 20 would take days
+/// to train.
+constexpr size_t kMostDim = 18;
+/// Most taps one depth can have.
+constexpr size_t kMostTaps = kMostDim * kMostSpan;
 
 /// What a stored weight of 1 stands for, before its tap's scale. The scale
 /// is thus the weight that a stored value of 32768 would have.

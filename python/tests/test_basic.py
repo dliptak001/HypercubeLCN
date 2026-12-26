@@ -58,7 +58,7 @@ def test_dim_bounds():
     with pytest.raises(ValueError):
         hl.LCN(dim=6)
     with pytest.raises(ValueError):
-        hl.LCN(dim=25)
+        hl.LCN(dim=19)
 
 
 def test_dim_accepts_any_integer_type():

@@ -210,7 +210,9 @@ void CheckConstruction()
     CHECK(defaults->Config().z_max == 7, "Config returns the resolved z_max");
 
     CHECK(Throws([] { (void)Core::Create({.dim = 6}); }), "dim 6 should throw");
-    CHECK(Throws([] { (void)Core::Create({.dim = 25}); }), "dim 25 should throw");
+    CHECK(Throws([] { (void)Core::Create({.dim = 19}); }), "dim 19 should throw");
+    CHECK(!Throws([] { (void)Core::Create({.dim = 18, .z_max = 2, .gather_span = 2}); }),
+          "dim 18, the largest, is accepted");
     CHECK(Throws([] { (void)Core::Create({.dim = 7, .gather_span = 1}); }),
           "gather_span 1 should throw");
     CHECK(Throws([] { (void)Core::Create({.dim = 7, .gather_span = 7}); }),

@@ -10,6 +10,11 @@ HypercubeLCN is a **Locally Connected Network** on a Boolean
 hypercube: a deep feedforward network whose connectivity is the
 cube's own edges and whose weights are trained.
 
+The wiring is not new: it is the bit-flip pattern of Butterfly and
+Kaleidoscope matrices.
+[Prior work](#prior-work-butterfly-kaleidoscope-and-monarch-matrices)
+explains what the LCN shares with them and where it differs.
+
 HypercubeLCN is an experiment in the **HypercubeAI** project —
 our quest to systematically re-implement classical neural architectures
 on a Boolean hypercube topology instead of Euclidean grids or random
@@ -20,19 +25,14 @@ serve as a first-class computational substrate.
 ## What it is for
 
 It suits data where **every sample has the same length and each position
-has its own meaning**, such as the wavelengths of a spectrum. The length is
-a power of two, from 128 to 16,777,216 values; shorter samples are padded.
-Shown in this repository:
-
-| Data | Task | Result |
-|------|------|--------|
-| Spectra, 2048 values | [Raman baseline extraction](examples/RamanBaseline/README.md) | Validation error 1.45 raw counts, or 1.34 with [a larger cube](examples/RamanBaselineNarrowIO/README.md) |
-| Small images | [MNIST digits](examples/mnist/README.md) | 99.34 % test accuracy |
-| Signals, 1,024 values | [Learning a cosine transform](examples/dct/README.md) from examples | Error 0.0012 on average over four seeds, where 1.0 means nothing was learned |
+has its own meaning**, such as the wavelengths of a spectrum or the pixels
+of a small grayscale image (up to 512 × 512).
 
 Look elsewhere if:
 
 - **Samples differ in length**, as text does.
+- **A sample has more than 262,144 values.** That is dim 18, the largest cube
+  the library takes.
 - **You need a GPU.** This is processor code only.
 
 ## Main features
@@ -64,11 +64,6 @@ forward pass: one field in, one field out.
 
 The **Training** class runs that same pass in reverse and steps the
 weights of every layer, one batch at a time.
-
-The wiring is not new: it is the bit-flip pattern of Butterfly and
-Kaleidoscope matrices.
-[Prior work](#prior-work-butterfly-kaleidoscope-and-monarch-matrices)
-says what the LCN shares with them and where it differs.
 
 ## The LCN
 
@@ -137,32 +132,24 @@ to work out the gradient, so predictions are not affected.
 **What is not new.** Training in 16-bit numbers with random rounding goes
 back to [Gupta et al., ICML 2015](https://arxiv.org/abs/1502.02551), and
 [NITI](https://arxiv.org/abs/2009.13108) trains networks in integers only.
-Our claim is narrower: this network trains in 3 bytes for each weight, on
-an ordinary processor, with the same result for any number of threads.
 
 ### Weight count against an MLP
 
-Take an MLP of the same shape: N units per layer and the same number
-of layers. It differs from the LCN in one thing, how many units each
-unit reads. In each field an LCN vertex reads only itself and its dim
-neighbors; a dense unit reads all N units.
+Compare the LCN with an MLP of the same size: as many layers, and N units
+in each. A unit in the MLP reads all N values of a layer. A vertex in the
+LCN reads only its own value and those of its dim neighbors.
 
-At dim 11 (N = 2048) with a lookback of four fields, the shape of the
-Raman baseline below:
+For example, the network in the [Raman example](#raman-baseline-extraction-a-vibrational-spectroscopy-application)
+has dim 11 (N = 2048), six layers and a lookback of four:
 
 | Network | Weights per layer | Total, 6 layers | Against the LCN |
 |---------|-------------------|-----------------|-----------------|
-| LCN | N × dim × 4 + 48 = 90,160 | 540,960 | 1× |
+| LCN | N × dim × 4 = 90,112 | 540,672 | 1× |
 | Plain MLP, no lookback | N × N = 4,194,304 | 25,165,824 | 47× |
 | Dense, same 4-field lookback | N × N × 4 = 16,777,216 | 100,663,296 | 186× |
 
-The number of layers multiplies every row equally, so the ratios hold
-for any number of layers. Leaving out the 48 shared numbers, too few
-to matter, they are N / (dim × 4) against the plain MLP, and N / dim
-against a dense network with the same lookback. Both grow with the
-cube.
-
-The LCN also has no biases, where an MLP would add N per layer.
+The LCN also has no biases and does well without them. An MLP would add N
+per layer.
 
 ---
 

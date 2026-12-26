@@ -255,7 +255,7 @@ config and throw `std::invalid_argument` on a value out of range.
 
 ```cpp
 struct CoreConfig {
-    size_t dim = 8;           // hypercube dimension [7, 24]; N = 1 << dim
+    size_t dim = 8;           // hypercube dimension [7, 18]; N = 1 << dim
     uint64_t seed = ...;      // seed for the random initial weights
     size_t z_max = 0;         // depths; 0 = use dim, else must be >= 2
     size_t gather_span = 3;   // lookback: layers each depth reads [2, 6]
@@ -601,7 +601,7 @@ the datasets described in [examples/README.md](../examples/README.md).
 | Symbol / term | Meaning |
 |---------------|---------|
 | Core, Training | The network (weights, forward pass and threads), and its trainer (backward pass and steps). |
-| dim | Hypercube dimension. Valid range [7, 24]. |
+| dim | Hypercube dimension. Valid range [7, 18]. |
 | N | Vertex count, N = 2<sup>dim</sup>. |
 | vertex | A cube address, an integer 0 .. N−1. Its neighbors are the dim addresses that differ from it in one bit. |
 | field | N floats, one per vertex. Inputs, outputs and full-length targets are fields. |

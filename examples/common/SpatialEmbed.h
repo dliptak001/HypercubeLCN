@@ -88,7 +88,7 @@ enum class SpatialEmbedMode {
  */
 struct SpatialEmbedConfig {
     /// Hypercube dimension. Capacity N = 2^dim. Must be in [1, 30] here;
-    /// Core itself accepts only [7, 24].
+    /// Core itself accepts only [7, 18].
     int dim = 10;
 
     SpatialEmbedMode mode = SpatialEmbedMode::PadLow;

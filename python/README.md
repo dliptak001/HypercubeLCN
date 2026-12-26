@@ -16,6 +16,11 @@ HypercubeLCN is a **Locally Connected Network** on a Boolean
 hypercube: a deep feedforward network whose connectivity is the
 cube's own edges and whose weights are trained.
 
+The wiring is not new: it is the bit-flip pattern of Butterfly and
+Kaleidoscope matrices.
+[Prior work](#prior-work-butterfly-kaleidoscope-and-monarch-matrices)
+explains what the LCN shares with them and where it differs.
+
 HypercubeLCN is an experiment in the **HypercubeAI** project —
 our quest to systematically re-implement classical neural architectures
 on a Boolean hypercube topology instead of Euclidean grids or random
@@ -26,19 +31,14 @@ serve as a first-class computational substrate.
 ## What it is for
 
 It suits data where **every sample has the same length and each position
-has its own meaning**, such as the wavelengths of a spectrum. The length is
-a power of two, from 128 to 16,777,216 values; shorter samples are padded.
-Shown in this repository:
-
-| Data | Task | Result |
-|------|------|--------|
-| Spectra, 2048 values | [Raman baseline extraction](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaseline/README.md) | Validation error 1.45 raw counts, or 1.34 with [a larger cube](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaselineNarrowIO/README.md) |
-| Small images | [MNIST digits](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/mnist/README.md) | 99.34 % test accuracy |
-| Signals, 1,024 values | [Learning a cosine transform](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/dct/README.md) from examples | Error 0.0012 on average over four seeds, where 1.0 means nothing was learned |
+has its own meaning**, such as the wavelengths of a spectrum or the pixels
+of a small grayscale image (up to 512 × 512).
 
 Look elsewhere if:
 
 - **Samples differ in length**, as text does.
+- **A sample has more than 262,144 values.** That is dim 18, the largest cube
+  the library takes.
 - **You need a GPU.** This is processor code only.
 
 ## Main features
@@ -72,11 +72,6 @@ The **Training** class runs that same pass in reverse and steps the
 weights of every layer, one batch at a time.
 
 In Python the two are wrapped by a single class, **`hypercube_lcn.LCN`**.
-
-The wiring is not new: it is the bit-flip pattern of Butterfly and
-Kaleidoscope matrices.
-[Prior work](#prior-work-butterfly-kaleidoscope-and-monarch-matrices)
-says what the LCN shares with them and where it differs.
 
 ## The LCN
 
@@ -384,7 +379,7 @@ for epoch in range(epochs):
   [Two-byte weights](#two-byte-weights).
 - **Few settings.** Training has three: `lr`, `lr_min_frac` and
   `lr_decay_epochs`.
-- **Sizes.** dim 7 to 24, with N = 2<sup>dim</sup> values per sample; `z_max`
+- **Sizes.** dim 7 to 18, with N = 2<sup>dim</sup> values per sample; `z_max`
   depths (default: dim); lookback `gather_span` 2 to 6.
 - **Inputs in [−1, 1], required.** You scale the inputs and targets, and
   convert the outputs back. Nothing is scaled or checked for you.
@@ -462,7 +457,7 @@ Apache 2.0.
 |---------------|---------|
 | LCN | Locally Connected Network. Also the Python class, `hypercube_lcn.LCN`. |
 | Core, Training | The two C++ classes the Python class wraps: the network, and its trainer. |
-| dim | Hypercube dimension. Valid range [7, 24]. |
+| dim | Hypercube dimension. Valid range [7, 18]. |
 | N | Vertex count, N = 2<sup>dim</sup>. |
 | vertex | A cube address, an integer 0 .. N−1. Its neighbors are the dim addresses that differ from it in one bit. |
 | field | N floats, one per vertex. Inputs, outputs and full-length targets are fields. |

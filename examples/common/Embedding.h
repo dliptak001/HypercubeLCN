@@ -46,8 +46,8 @@ enum class EmbeddingMode
 /// @brief Permutation between a length-N row-major grid and vertex order.
 ///
 /// The shape lists the grid's axis sizes, slowest first. Each axis is a
-/// power of two >= 2, and N is their product, 2^dim with dim in [1, 24].
-/// (Core further requires dim in [7, 24].) The permutation is built once
+/// power of two >= 2, and N is their product, 2^dim with dim in [1, 18].
+/// (Core further requires dim in [7, 18].) The permutation is built once
 /// at construction; @ref Transform applies it and @ref InverseTransform
 /// undoes it.
 ///
@@ -63,7 +63,7 @@ public:
     /// @param mode  Placement rule. Defaults to AxisGray.
     /// @throws std::invalid_argument if @p mode is not a known value,
     ///         @p shape is empty, an axis is not a power of two >= 2,
-    ///         the total dimension exceeds 24, or @p mode is HilbertGray
+    ///         the total dimension exceeds 18, or @p mode is HilbertGray
     ///         and the axes are not all the same size.
     explicit Embedding(std::span<const size_t> shape,
                        EmbeddingMode mode = EmbeddingMode::AxisGray);
