@@ -29,12 +29,6 @@ Shown in this repository:
 | Small images | [MNIST digits](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/mnist/README.md) | 99.34 % test accuracy |
 | Signals, 1,024 values | [Learning a cosine transform](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/dct/README.md) from examples | Error 0.0012 on average over four seeds, where 1.0 means nothing was learned |
 
-By the same reasoning it should suit other measurements taken on a fixed
-axis: infrared or mass spectra, chromatograms, readings from a fixed set of
-sensors, and signals cut to a fixed length. The tasks would be removing
-noise or background, correcting an instrument, or predicting one curve
-from another.
-
 Look elsewhere if:
 
 - **Samples differ in length**, as text does.
@@ -47,8 +41,8 @@ Look elsewhere if:
   connected network. But at 2048 values a layer has about 47 times fewer
   weights than a dense one, even reading four earlier layers, and the gap
   grows with size.
-- **Trains in little memory.** At dim 12, training takes about 14 MB in
-  batches of 32. The same network with float weights and Adam takes 38.
+- **Trains using little memory.** At dim 12, training takes about 14 MB in
+  batches of 32. The same network with float weights and Adam takes 38 MB.
   [Two-byte weights](#two-byte-weights) explains how.
 - **Quick to train on a laptop.** 350 passes over 10,000 spectra take about
   2 minutes on eight threads.
@@ -61,10 +55,6 @@ Look elsewhere if:
 
 ## How it is built
 
-Each layer has a **lookback**: a vertex reads its neighbors' values
-not only from the layer just before it, but from the last few layers
-(two to six).
-
 It is built from two core classes.
 
 The **Core** class is the network. It owns the weights and runs the
@@ -73,21 +63,12 @@ forward pass: one field in, one field out.
 The **Training** class runs that same pass in reverse and steps the
 weights of every layer, one batch at a time.
 
-That is the whole architecture. There is no preprocessor, no
-reservoir, no separate readout — the cube is the model. In Python the
-two are wrapped by a single class, **`hypercube_lcn.LCN`**.
+In Python the two are wrapped by a single class, **`hypercube_lcn.LCN`**.
 
 The wiring is not new: it is the bit-flip pattern of Butterfly and
 Kaleidoscope matrices.
 [Prior work](#prior-work-butterfly-kaleidoscope-and-monarch-matrices)
 says what the LCN shares with them and where it differs.
-
-This is the opposite bet from the sibling projects. HypercubeEtalon,
-HypercubeWTF, and HypercubeCascade all put a *frozen random*
-hypercube stage in front of a small trained readout, and the point of
-those experiments is how far fixed dynamics can carry a thin
-classifier. This project asks instead: can the hypercube do better
-when its own weights are trained?
 
 ---
 
@@ -109,17 +90,19 @@ train its own private weights.
 
 Here the hypercube supplies the neighborhoods. A vertex's neighbors
 are the vertices whose numbers differ from its own in one bit, and at
-every layer each vertex reads all of them. Each vertex has its own
-weights at every layer: one for each neighbor and each field it reads
-from that neighbor.
+every layer each vertex reads all of them.
+
+Each layer has a **lookback**: a vertex reads its neighbors' values
+not only from the layer just before it, but from the last few layers.
+It works like a short skip connection.
+
+Each vertex has its own weights at every layer: one for each neighbor
+and each field it reads from that neighbor.
 
 A vertex also reads its own value from each of those fields. This is
 the **self-tap**. Here the weights are shared: each layer has one
 trained number per field, and every vertex multiplies its own value by
 that same number.
-
-The lookback means a vertex reads not just each neighbor's newest
-value but its last few. It works like a short skip connection.
 
 Training runs the forward pass in reverse and updates the weights at
 every layer. Both passes are short enough to read directly:
