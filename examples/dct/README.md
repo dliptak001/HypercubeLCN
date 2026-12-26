@@ -71,13 +71,16 @@ The recorded run, with the settings above and seed 1:
 
 | Metric | Value |
 |--------|-------|
-| Test error | **0.0013** |
-| Validation error | 0.0013 |
-| Training error | 0.0012 |
+| Test error | **0.0017** |
+| Validation error | 0.0017 |
+| Training error | 0.0017 |
 | Training time | **3.0 min** on 8 threads of a laptop processor (Intel Core i9-13900HX) |
 
 The time includes scoring the 2,000 validation signals after every
 epoch. All the scores are on random signals like the ones it trained on.
+
+The error depends on the seed. Seeds 2, 3 and 4 gave test errors of
+0.0010, 0.0013 and 0.0009, which makes the average over the four 0.0012.
 
 The figure shows one of the test signals.
 

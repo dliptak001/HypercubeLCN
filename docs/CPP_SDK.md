@@ -302,7 +302,7 @@ an output confined to (−1, 1), apply `std::tanh` to `Output()` yourself.
 | Member | What it does |
 |--------|--------------|
 | `Training(core, cfg)` | Binds a trainer to a `Core`, which must outlive it. Throws on a bad config. |
-| `Step(inputs, targets)` | Trains on one batch: forward, loss, gradient and one step. `inputs` holds the samples one after another, N floats each, **every value in [−1, 1]** (not checked). `targets` holds one target for each. Targets shorter than N are compared with the first vertices only. Returns 0.5 × the sum of squared error over the batch, taken before the step. |
+| `Step(inputs, targets)` | Trains on one batch: forward, loss, gradient and one step. `inputs` holds the samples one after another, N floats each, **every value in [−1, 1]** (not checked). It is read in place, so do not change it before the call returns. `targets` holds one target for each. Targets shorter than N are compared with the first vertices only. Returns 0.5 × the sum of squared error over the batch, taken before the step. |
 | `Gradient(inputs, targets, grad)` | Writes the gradient `Step` would use for this batch and returns the loss. `grad` holds one float for each of `Weights()`, then one for each of `Shared()`. A weight's gradient is for its value, not for the stored number. Changes nothing. For checks and experiments; training does not need it. |
 | `SetEpoch(epoch, num_epochs)` | Sets the learning rate for this epoch. It falls along a cosine curve from `lr` to `lr × lr_min_frac`, over `lr_decay_epochs` if that is set, else over `num_epochs`. With neither, the rate stays at `lr`. |
 | `Lr()` | The learning rate now in effect. |
@@ -361,33 +361,40 @@ direction it has been moving in. The gradient is never stored. On top of
 that come:
 
 - 4 × z_max × N floats for the usual sizes of errors and values
-- the batch's own fields: about (z_max + gather_span + 2) × N floats for
-  each sample
+- the batch's own fields. Each sample takes gather_span + 1 fields of N
+  floats, and z_max − 1 fields of N two-byte numbers
 
 A network that only runs `Forward` needs the 2 bytes for each weight, plus
 the fields of up to 16 samples.
 
-The tables show the weights and everything else apart. The weights shrink
-to a quarter in training and to half when running. The fields, the values
-at every vertex for every sample in the batch, are floats either way, so
-the totals shrink by less. On small cubes the fields are the larger part.
+**The batch's fields take less too.** Training has to save what every layer
+wrote, at every vertex and for every sample, until the way back. It saves
+each of those values in two bytes, rounded to the nearest step of 1/32767.
+Only the layers in use, the lookback plus one, are floats. The forward
+pass never reads the rounded values, so predictions and the loss are not
+affected. When running, nothing has to be saved, and the few fields in use
+are floats.
+
+The tables show the weights and the fields apart. The weights shrink to a
+quarter in training and to half when running. The fields shrink by less,
+and on the smallest cubes they are the larger part.
 
 **Training,** in batches of 32:
 
 <table>
-<tr><td colspan="3" align="center"><b>Network</b></td><td colspan="2" align="center"><b>Weights only</b></td><td colspan="3" align="center"><b>Everything, in training</b></td></tr>
-<tr><td align="center"><b>dim</b></td><td align="center"><b>N</b></td><td align="center"><b>Weights</b></td><td align="center"><b>Float,<br>12 bytes each</b></td><td align="center"><b>Two-byte,<br>3 bytes each</b></td><td align="center"><b>Batch's fields</b></td><td align="center"><b>Total,<br>float</b></td><td align="center"><b>Total,<br>two-byte</b></td></tr>
-<tr><td align="right">8</td><td align="right">256</td><td align="right">65,536</td><td align="right">0.79 MB</td><td align="right"><b>0.20 MB</b></td><td align="right">0.46 MB</td><td align="right">1.2 MB</td><td align="right"><b>0.71 MB</b></td></tr>
-<tr><td align="right">10</td><td align="right">1,024</td><td align="right">409,600</td><td align="right">4.9 MB</td><td align="right"><b>1.2 MB</b></td><td align="right">2.1 MB</td><td align="right">7.0 MB</td><td align="right"><b>3.6 MB</b></td></tr>
-<tr><td align="right">12</td><td align="right">4,096</td><td align="right">2,359,296</td><td align="right">28.3 MB</td><td align="right"><b>7.1 MB</b></td><td align="right">9.4 MB</td><td align="right">37.8 MB</td><td align="right"><b>17.6 MB</b></td></tr>
-<tr><td align="right">14</td><td align="right">16,384</td><td align="right">12,845,056</td><td align="right">154 MB</td><td align="right"><b>38.5 MB</b></td><td align="right">41.9 MB</td><td align="right">196 MB</td><td align="right"><b>85.9 MB</b></td></tr>
-<tr><td align="right">16</td><td align="right">65,536</td><td align="right">67,108,864</td><td align="right">805 MB</td><td align="right"><b>201 MB</b></td><td align="right">185 MB</td><td align="right">990 MB</td><td align="right"><b>407 MB</b></td></tr>
-<tr><td align="right">18</td><td align="right">262,144</td><td align="right">339,738,624</td><td align="right">4,077 MB</td><td align="right"><b>1,019 MB</b></td><td align="right">805 MB</td><td align="right">4,883 MB</td><td align="right"><b>1,907 MB</b></td></tr>
+<tr><td colspan="3" align="center"><b>Network</b></td><td colspan="2" align="center"><b>Weights only</b></td><td colspan="2" align="center"><b>Batch's fields only</b></td><td colspan="2" align="center"><b>Everything, in training</b></td></tr>
+<tr><td align="center"><b>dim</b></td><td align="center"><b>N</b></td><td align="center"><b>Weights</b></td><td align="center"><b>Float,<br>12 bytes each</b></td><td align="center"><b>Two-byte,<br>3 bytes each</b></td><td align="center"><b>Float</b></td><td align="center"><b>Two-byte</b></td><td align="center"><b>Total,<br>float</b></td><td align="center"><b>Total,<br>two-byte</b></td></tr>
+<tr><td align="right">8</td><td align="right">256</td><td align="right">65,536</td><td align="right">0.79 MB</td><td align="right"><b>0.20 MB</b></td><td align="right">0.46 MB</td><td align="right"><b>0.28 MB</b></td><td align="right">1.2 MB</td><td align="right"><b>0.53 MB</b></td></tr>
+<tr><td align="right">10</td><td align="right">1,024</td><td align="right">409,600</td><td align="right">4.9 MB</td><td align="right"><b>1.2 MB</b></td><td align="right">2.1 MB</td><td align="right"><b>1.2 MB</b></td><td align="right">7.0 MB</td><td align="right"><b>2.7 MB</b></td></tr>
+<tr><td align="right">12</td><td align="right">4,096</td><td align="right">2,359,296</td><td align="right">28.3 MB</td><td align="right"><b>7.1 MB</b></td><td align="right">9.4 MB</td><td align="right"><b>5.5 MB</b></td><td align="right">37.8 MB</td><td align="right"><b>13.7 MB</b></td></tr>
+<tr><td align="right">14</td><td align="right">16,384</td><td align="right">12,845,056</td><td align="right">154 MB</td><td align="right"><b>38.5 MB</b></td><td align="right">41.9 MB</td><td align="right"><b>24.1 MB</b></td><td align="right">196 MB</td><td align="right"><b>68.1 MB</b></td></tr>
+<tr><td align="right">16</td><td align="right">65,536</td><td align="right">67,108,864</td><td align="right">805 MB</td><td align="right"><b>201 MB</b></td><td align="right">185 MB</td><td align="right"><b>105 MB</b></td><td align="right">990 MB</td><td align="right"><b>328 MB</b></td></tr>
+<tr><td align="right">18</td><td align="right">262,144</td><td align="right">339,738,624</td><td align="right">4,077 MB</td><td align="right"><b>1,019 MB</b></td><td align="right">805 MB</td><td align="right"><b>453 MB</b></td><td align="right">4,883 MB</td><td align="right"><b>1,554 MB</b></td></tr>
 </table>
 
 The two-byte total also has the optimizer's four floats for each vertex
-and layer, 75.5 MB at dim 18. The fields grow with the batch: batches of 8
-need a quarter as much.
+and layer, 75.5 MB at dim 18, and a few small items, 6 MB there. The fields
+grow with the batch: batches of 8 need a quarter as much.
 
 **Running,** 16 or more samples in a call:
 
@@ -430,6 +437,11 @@ outside the range raises no error. This holds for every sample you train
 on, every validation sample, and every new sample you run. The reason
 for the range is the tanh that every depth but the last applies: large
 values push it into its flat part, where the network learns poorly.
+
+**Do not make the inputs tiny either.** Training keeps each depth's
+output as a 16-bit number, in steps of 1/32767. A value near 0.001 is
+then off by about 1 %, and smaller ones by more. Values around 0.02, as in
+the cosine transform example, are still fine.
 
 **Scaling is your job on the way out too.** Scale the targets to
 match the inputs before training, and convert the output back to your

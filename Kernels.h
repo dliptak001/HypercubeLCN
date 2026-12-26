@@ -19,13 +19,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <type_traits>
 
 namespace lcn {
 
 /// Vertices worked through together. The smallest cube, dim 7, is one chunk.
 constexpr size_t kChunk = 128;
-/// Most taps one depth can have: dim is at most 24 and the lookback 6.
-constexpr size_t kMostTaps = 24 * 6;
+/// The longest lookback.
+constexpr size_t kMostSpan = 6;
+/// Most taps one depth can have: dim is at most 24.
+constexpr size_t kMostTaps = 24 * kMostSpan;
 
 /// What a stored weight of 1 stands for, before its tap's scale. The scale
 /// is thus the weight that a stored value of 32768 would have.
@@ -175,6 +178,41 @@ inline void ReadWeights(float* __restrict out, const int16_t* __restrict w,
         out[i] = unit * static_cast<float>(w[i]);
 }
 
+/// What a value in (-1, 1), a depth's output, is multiplied by to be kept in
+/// two bytes until the way back.
+constexpr float kValueTop = 32767.f;
+
+/// Keep one chunk of values from [-1, 1] in two bytes each, rounded to the
+/// nearest: off by at most half a step of 1/32767, and a hair more where the
+/// sum below is itself rounded.
+inline void PackValues(int16_t* __restrict out, const float* __restrict x)
+{
+    for (size_t i = 0; i < kChunk; ++i)
+    {
+        const float y = std::min(1.f, std::max(-1.f, x[i])) * kValueTop;
+        // shifted above zero, where the conversion rounds down
+        out[i] = static_cast<int16_t>(static_cast<int32_t>(y + 32768.5f) - 32768);
+    }
+}
+
+/// One chunk of kept values as floats again.
+inline void UnpackValues(float* __restrict out, const int16_t* __restrict x)
+{
+    constexpr float kUnit = 1.f / kValueTop;
+    for (size_t i = 0; i < kChunk; ++i)
+        out[i] = kUnit * static_cast<float>(x[i]);
+}
+
+/// dst[i] += a[i] * b[i], for one chunk; @p b may be kept values.
+template <class T>
+inline void AddProduct(float* __restrict dst, const float* __restrict a,
+                       const T* __restrict b)
+{
+    constexpr float kUnit = std::is_same_v<T, int16_t> ? 1.f / kValueTop : 1.f;
+    for (size_t i = 0; i < kChunk; ++i)
+        dst[i] += a[i] * (kUnit * static_cast<float>(b[i]));
+}
+
 /// Random numbers for rounding: eight xorshift generators side by side,
 /// started from one key. All in integers, so a key gives the same numbers
 /// on every processor.
@@ -281,15 +319,15 @@ void ForSampleGroups(size_t count, const Fn& fn)
 
 /// Run depth @p z for vertices @p lo .. @p hi - 1 of @p count samples.
 /// @p w holds the stored neighbor weights and @p shared the numbers all
-/// vertices share. @p slot(i) is where history slot i is kept: one n-float
+/// vertices share. @p slot(i) is where history slot i is: one n-float
 /// field for each sample, one after another. The depth reads slots
-/// z .. z + span - 1 and writes slot z + span.
+/// z .. z + span - 1 and writes slot z + span, which is @p out.
 template <class Slot>
 void ForwardDepth(const Shape& sh, const int16_t* w, const float* shared,
-                  size_t z, size_t count, size_t lo, size_t hi, const Slot& slot)
+                  size_t z, size_t count, size_t lo, size_t hi, const Slot& slot,
+                  float* out)
 {
     const size_t n = sh.n;
-    float* out = slot(z + sh.span);
     const size_t k0 = sh.FirstTap(z);
     // one chunk's weights for every tap of the depth, as floats
     alignas(64) float weights[kMostTaps * kChunk];

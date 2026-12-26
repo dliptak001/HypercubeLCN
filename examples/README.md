@@ -51,7 +51,7 @@ The same task on a dim-12 cube. The spectrum uses 2048 of the 4096
 vertices. The other 2048 are free hidden units: their input is zero,
 and the loss ignores their output.
 
-It scores 1.336 validation RMSE against the baseline's 1.447, and
+It scores 1.339 validation RMSE against the baseline's 1.449, and
 trains in 3 min 55 s against 2 min 4 s.
 
 The write-up and results are in
@@ -73,7 +73,7 @@ the LCN:
 - **Noise sweep (optional):** scores the trained network on test images
   with increasing added noise.
 
-The recorded run scores 99.25 % test accuracy and trains in 5.0
+The recorded run scores 99.34 % test accuracy and trains in 5.0
 minutes. The write-up, the results and the data files it needs are in
 [mnist/README.md](mnist/README.md).
 

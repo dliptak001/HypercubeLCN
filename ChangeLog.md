@@ -1,7 +1,7 @@
 # HypercubeLCN - Change Log
 
 ## Unreleased
-**Weights now take two bytes instead of four, in training too.** Training takes 3 bytes of memory for each weight (was 12): 2 for the weight and 1 for the direction it has been moving in. Running a network takes 2 (was 4). The batch's own fields come on top, as before. **Models saved by 2.0.0 or earlier do not load; retrain them.**
+**Weights now take two bytes instead of four, in training too.** Training takes 3 bytes of memory for each weight (was 12): 2 for the weight and 1 for the direction it has been moving in. Running a network takes 2 (was 4). The fields of the batch come on top, and they take about 40 % less than before. **Models saved by 2.0.0 or earlier do not load; retrain them.**
 
 ### Two-byte weights
 - Store each neighbor weight as a whole number from -32767 to 32767. All vertices share one trained scale for each depth, axis and tap, and the weight is `scale * stored / 32768`. The self-tap numbers stay floats.
@@ -10,17 +10,24 @@
 - Speed: a forward pass reads half as many bytes of weights, and training moves a quarter as many, counting what the optimizer keeps. At dim 11 and 12 training takes about as long as with 2.0.0. Larger cubes have not been compared.
 - Accuracy: the Raman examples score better than with 2.0.0, and MNIST about the same. The Walsh-Hadamard transform scores worse. The numbers are below.
 
-Memory for training in batches of 32, calculated, not measured, for `z_max` = dim and a lookback of 4. It leaves out your own data. The batch's fields are floats in both versions, so the totals shrink by less than the weights do. 1 MB is 1,000,000 bytes.
+### Two-byte fields
+- Training saves what every depth wrote, for every sample, until the way back. Each of those values now takes two bytes, rounded to the nearest step of 1/32767. Only the gather_span + 1 layers in use are floats, and the input is read from your own array instead of being copied.
+- The forward pass, the loss and the predictions do not use the rounded values. The gradient does: a value is off by up to about 0.003 % of the largest one.
+- The examples score about the same and train in about the same time as with float fields.
+- Do not change the inputs of a `Step` before it returns, from another thread for example. They are read on the way back too.
+
+### Memory
+Memory for training in batches of 32, calculated, not measured, for `z_max` = dim and a lookback of 4. It leaves out your own data. 1 MB is 1,000,000 bytes.
 
 <table>
-<tr><td colspan="3" align="center"><b>Network</b></td><td colspan="2" align="center"><b>Weights only</b></td><td colspan="3" align="center"><b>Everything, in training</b></td></tr>
-<tr><td align="center"><b>dim</b></td><td align="center"><b>N</b></td><td align="center"><b>Weights</b></td><td align="center"><b>2.0.0,<br>12 bytes each</b></td><td align="center"><b>Now,<br>3 bytes each</b></td><td align="center"><b>Batch's fields</b></td><td align="center"><b>Total,<br>2.0.0</b></td><td align="center"><b>Total,<br>now</b></td></tr>
-<tr><td align="right">8</td><td align="right">256</td><td align="right">65,536</td><td align="right">0.79 MB</td><td align="right"><b>0.20 MB</b></td><td align="right">0.46 MB</td><td align="right">1.2 MB</td><td align="right"><b>0.71 MB</b></td></tr>
-<tr><td align="right">10</td><td align="right">1,024</td><td align="right">409,600</td><td align="right">4.9 MB</td><td align="right"><b>1.2 MB</b></td><td align="right">2.1 MB</td><td align="right">7.0 MB</td><td align="right"><b>3.6 MB</b></td></tr>
-<tr><td align="right">12</td><td align="right">4,096</td><td align="right">2,359,296</td><td align="right">28.3 MB</td><td align="right"><b>7.1 MB</b></td><td align="right">9.4 MB</td><td align="right">37.8 MB</td><td align="right"><b>17.6 MB</b></td></tr>
-<tr><td align="right">14</td><td align="right">16,384</td><td align="right">12,845,056</td><td align="right">154 MB</td><td align="right"><b>38.5 MB</b></td><td align="right">41.9 MB</td><td align="right">196 MB</td><td align="right"><b>85.9 MB</b></td></tr>
-<tr><td align="right">16</td><td align="right">65,536</td><td align="right">67,108,864</td><td align="right">805 MB</td><td align="right"><b>201 MB</b></td><td align="right">185 MB</td><td align="right">990 MB</td><td align="right"><b>407 MB</b></td></tr>
-<tr><td align="right">18</td><td align="right">262,144</td><td align="right">339,738,624</td><td align="right">4,077 MB</td><td align="right"><b>1,019 MB</b></td><td align="right">805 MB</td><td align="right">4,883 MB</td><td align="right"><b>1,907 MB</b></td></tr>
+<tr><td colspan="3" align="center"><b>Network</b></td><td colspan="2" align="center"><b>Weights only</b></td><td colspan="2" align="center"><b>Batch's fields only</b></td><td colspan="2" align="center"><b>Everything, in training</b></td></tr>
+<tr><td align="center"><b>dim</b></td><td align="center"><b>N</b></td><td align="center"><b>Weights</b></td><td align="center"><b>2.0.0,<br>12 bytes each</b></td><td align="center"><b>Now,<br>3 bytes each</b></td><td align="center"><b>2.0.0</b></td><td align="center"><b>Now</b></td><td align="center"><b>Total,<br>2.0.0</b></td><td align="center"><b>Total,<br>now</b></td></tr>
+<tr><td align="right">8</td><td align="right">256</td><td align="right">65,536</td><td align="right">0.79 MB</td><td align="right"><b>0.20 MB</b></td><td align="right">0.46 MB</td><td align="right"><b>0.28 MB</b></td><td align="right">1.2 MB</td><td align="right"><b>0.53 MB</b></td></tr>
+<tr><td align="right">10</td><td align="right">1,024</td><td align="right">409,600</td><td align="right">4.9 MB</td><td align="right"><b>1.2 MB</b></td><td align="right">2.1 MB</td><td align="right"><b>1.2 MB</b></td><td align="right">7.0 MB</td><td align="right"><b>2.7 MB</b></td></tr>
+<tr><td align="right">12</td><td align="right">4,096</td><td align="right">2,359,296</td><td align="right">28.3 MB</td><td align="right"><b>7.1 MB</b></td><td align="right">9.4 MB</td><td align="right"><b>5.5 MB</b></td><td align="right">37.8 MB</td><td align="right"><b>13.7 MB</b></td></tr>
+<tr><td align="right">14</td><td align="right">16,384</td><td align="right">12,845,056</td><td align="right">154 MB</td><td align="right"><b>38.5 MB</b></td><td align="right">41.9 MB</td><td align="right"><b>24.1 MB</b></td><td align="right">196 MB</td><td align="right"><b>68.1 MB</b></td></tr>
+<tr><td align="right">16</td><td align="right">65,536</td><td align="right">67,108,864</td><td align="right">805 MB</td><td align="right"><b>201 MB</b></td><td align="right">185 MB</td><td align="right"><b>105 MB</b></td><td align="right">990 MB</td><td align="right"><b>328 MB</b></td></tr>
+<tr><td align="right">18</td><td align="right">262,144</td><td align="right">339,738,624</td><td align="right">4,077 MB</td><td align="right"><b>1,019 MB</b></td><td align="right">805 MB</td><td align="right"><b>453 MB</b></td><td align="right">4,883 MB</td><td align="right"><b>1,554 MB</b></td></tr>
 </table>
 
 The READMEs and both SDK guides have this table, and one for running a network.
@@ -43,12 +50,12 @@ The READMEs and both SDK guides have this table, and one for running a network.
 ### Examples
 - The learning rate is 0.01, falling to 1 % of that, in both Raman examples and MNIST. It was 0.005, falling to 1 % for Raman and 5 % for MNIST.
 - All scores are now from the last epoch. The 2.0.0 scores beside them are from its best epoch.
-- Raman: validation RMSE is 1.447 at dim 11 (was 1.477) and 1.336 at dim 12 (was 1.451), with the same networks and seed. The run times and figures are updated to match.
-- MNIST: 99.25 % test accuracy (was 99.24 %), with the same network and seed.
-- New: `lcn_dct` learns a cosine transform of 1,024 values from examples. It makes its own data, random signals and their exact transforms. Its error on random signals it did not train on is 0.0013, where 1.0 means nothing was learned.
+- Raman: validation RMSE is 1.449 at dim 11 (was 1.477) and 1.339 at dim 12 (was 1.451), with the same networks and seed. The run times and figures are updated to match.
+- MNIST: 99.34 % test accuracy (was 99.24 %), with the same network and seed.
+- New: `lcn_dct` learns a cosine transform of 1,024 values from examples. It makes its own data, random signals and their exact transforms. Its error on random signals it did not train on is 0.0012 on average over four seeds, where 1.0 means nothing was learned.
 
 ### Comparison with Butterfly networks
-- The report is now a Markdown page, `docs/LCN_vs_Butterfly.md` (was a Word file). It has the scores, charts and training times of the two-byte LCN. The Butterfly networks were not run again.
+- The report is now a Markdown page, `docs/LCN_vs_Butterfly.md` (was a Word file). It has the scores, charts and training times of the two-byte LCN. The Butterfly networks were not run again, and the LCN's scores there are from before the two-byte fields.
 - Raman baselines: a narrow win for the LCN, with an average error 4.3 % below the Butterfly's. It was called a tie at 1.5 %. The LCN's learning rate now falls to 1 % here (was 5 %), so not all of the gain comes from the new weights.
 - Discrete cosine transform: the LCN's average error is 0.022 (was 0.041).
 - Walsh-Hadamard transform: the LCN's average error is 0.024 (was 0.011), so it does worse than with four-byte weights. The Butterfly is still exact.

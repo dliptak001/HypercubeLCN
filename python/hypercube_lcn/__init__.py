@@ -106,9 +106,10 @@ class LCN:
     threads.
 
     A weight is stored in two bytes. Training needs 3 bytes per weight in
-    all, plus 4 * z_max * N floats, plus the batch's own fields: about
-    (z_max + gather_span + 2) * N floats per sample. A network that only
-    runs :meth:`forward` needs 2 bytes per weight.
+    all, plus 4 * z_max * N floats, plus the batch's own fields: per
+    sample, gather_span + 1 fields of N floats and z_max - 1 fields of N
+    two-byte numbers. A network that only runs :meth:`forward` needs 2
+    bytes per weight.
 
     The gradient is a **sum** over the batch (not a mean). Each step is
     divided by the usual size of the gradient, so the batch-size factor
@@ -312,7 +313,8 @@ class LCN:
         fields : ndarray
             Shape ``(count, N)``, or one field of N values. Every value
             must be in [-1, 1]; this is not checked. The batch size may
-            change from call to call.
+            change from call to call. A float32 array may be read in
+            place: do not change it from another thread during the call.
         targets : ndarray
             Shape ``(count, width)`` with width <= N, or one target for
             one field. A width below N covers vertices ``0 .. width-1``

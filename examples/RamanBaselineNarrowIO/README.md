@@ -9,7 +9,7 @@ neither. "Narrow IO" means the input and output use only part of the
 cube. The question is whether those extra vertices train, and whether
 they help.
 
-They do: validation RMSE falls from 1.447 to 1.336, an 8 %
+They do: validation RMSE falls from 1.449 to 1.339, an 8 %
 improvement, for about twice the weights.
 Training takes 3 min 55 s.
 
@@ -44,8 +44,8 @@ spectra. Scores are RMSE in raw counts.
 
 | Cube | Vertices carrying the spectrum | Training | Validation | Training time |
 |------|--------------------------------|---------:|-----------:|--------------:|
-| dim 11, N = 2048 | all 2048 | 1.382 | 1.447 | 2 min 4 s |
-| **dim 12, N = 4096** | **2048 of 4096** | **1.255** | **1.336** | **3 min 55 s** |
+| dim 11, N = 2048 | all 2048 | 1.383 | 1.449 | 2 min 4 s |
+| **dim 12, N = 4096** | **2048 of 4096** | **1.253** | **1.339** | **3 min 55 s** |
 
 The times are for all 350 epochs on
 eight threads of a laptop processor (Intel Core i9-13900HX),

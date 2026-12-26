@@ -115,8 +115,8 @@ float Training::Run(std::span<const float> inputs,
     if (count > room_)
     {
         room_ = 0;
-        s_.Assign((sh.z_max + 1) * count * n);
-        ds_.Assign((sh.span + 1) * count * n);
+        live_.Assign((sh.span + 1) * count * n);
+        kept_.Assign((sh.z_max - 1) * count * n);
         room_ = count;
     }
     const size_t groups = sh.Groups();
@@ -153,20 +153,26 @@ float Training::Run(std::span<const float> inputs,
         const size_t hi = sh.ShareStart(t + 1, threads);
         size_t turn = 0;
         const std::function<void()> wait = [&] { barrier.Wait(++turn); };
-        // history slot i; the zero slots before the input are not kept
-        const auto slot = [&](size_t i) {
-            return s_.data() + (i + 1 - sh.span) * room_ * n;
+        const auto live = [&](size_t i) {
+            return live_.data() + (i % (sh.span + 1)) * room_ * n;
         };
-        for (size_t s = 0; s < count; ++s)
-            std::copy_n(inputs.data() + s * n + lo, hi - lo,
-                        slot(sh.span - 1) + s * n + lo);
+        // history slot span - 1 is the input; nothing reads those before it
+        const auto slot = [&](size_t i) -> const float* {
+            return i + 1 == sh.span ? inputs.data() : live(i);
+        };
         for (size_t z = 0; z < sh.z_max; ++z)
         {
             wait(); // a depth reads vertices that other threads wrote
+            float* out = live(z + sh.span);
             ForwardDepth(sh, core_.w_.data(), core_.shared_.data(), z,
-                         count, lo, hi, slot);
+                         count, lo, hi, slot, out);
+            if (z + 1 < sh.z_max)
+                for (size_t s = 0; s < count; ++s)
+                    for (size_t v = s * n + lo; v < s * n + hi; v += kChunk)
+                        PackValues(kept_.data() + z * room_ * n + v, out + v);
         }
-        Backward(targets.data(), width, count, lo, hi, grad, wait);
+        wait(); // the way back reuses slots that others may still read
+        Backward(inputs.data(), targets.data(), width, count, lo, hi, grad, wait);
     });
 
     // Add up the groups, in group order.
@@ -220,8 +226,20 @@ float Training::Run(std::span<const float> inputs,
     return loss;
 }
 
-void Training::Backward(const float* targets, size_t width, size_t count,
-                        size_t lo, size_t hi, float* grad,
+const float* Training::Value(const float* inputs, size_t i, size_t s,
+                             size_t v0, float* room) const
+{
+    const size_t n = core_.shape_.n;
+    const size_t span = core_.shape_.span;
+    if (i + 1 == span)
+        return inputs + s * n + v0;
+    UnpackValues(room, kept_.data() + (i - span) * room_ * n + s * n + v0);
+    return room;
+}
+
+void Training::Backward(const float* inputs, const float* targets,
+                        size_t width, size_t count, size_t lo, size_t hi,
+                        float* grad,
                         const std::function<void()>& wait)
 {
     const Shape& sh = core_.shape_;
@@ -229,13 +247,13 @@ void Training::Backward(const float* targets, size_t width, size_t count,
     const size_t span = sh.span;
     const int16_t* w = core_.w_.data();
     const float* shared = core_.shared_.data();
-    const auto slot = [&](size_t i) {
-        return s_.data() + (i + 1 - span) * room_ * n;
-    };
     // Depth z needs the gradients of slots z .. z + span, so span + 1 slots
     // are enough. A slot is cleared once its depth is done with it.
     const auto dslot = [&](size_t i) {
-        return ds_.data() + (i % (span + 1)) * room_ * n;
+        return live_.data() + (i % (span + 1)) * room_ * n;
+    };
+    const auto kept = [&](size_t i) {
+        return kept_.data() + (i - span) * room_ * n;
     };
     const size_t per_group = sums_.size() / sh.Groups();
     const size_t group_size = n / sh.Groups();
@@ -243,23 +261,25 @@ void Training::Backward(const float* targets, size_t width, size_t count,
         return sums_.data() + v0 / group_size * per_group;
     };
 
-    for (size_t i = 0; i <= span; ++i)
-        for (size_t s = 0; s < count; ++s)
-            std::fill(dslot(i) + s * n + lo, dslot(i) + s * n + hi, 0.f);
-    // The loss, and the output errors the way back starts from. Vertices
-    // past the target's width keep a zero.
+    // The network's output is still in its slot. The errors replace it there;
+    // vertices past the target's width, and all other slots, start at zero.
     const size_t top = sh.z_max + span - 1;
+    for (size_t i = top - span; i <= top; ++i)
+        for (size_t s = 0; s < count; ++s)
+        {
+            const size_t from = i == top ? std::clamp(width, lo, hi) : lo;
+            std::fill(dslot(i) + s * n + from, dslot(i) + s * n + hi, 0.f);
+        }
     for (size_t v0 = lo; v0 < std::min(hi, width); v0 += kChunk)
         for (size_t s = 0; s < count; ++s)
         {
-            const float* o = slot(top) + s * n + v0;
             const float* y = targets + s * width + v0;
             float* d = dslot(top) + s * n + v0;
             const size_t m = std::min(kChunk, width - v0);
             float sum = 0.f;
             for (size_t i = 0; i < m; ++i)
             {
-                d[i] = o[i] - y[i];
+                d[i] -= y[i];
                 sum += d[i] * d[i];
             }
             sums(v0)[per_group - 1] += 0.5 * static_cast<double>(sum);
@@ -268,6 +288,7 @@ void Training::Backward(const float* targets, size_t width, size_t count,
     // one chunk for every tap of one depth: first the weights as floats,
     // later the gradient
     alignas(64) float chunks[kMostTaps * kChunk];
+    alignas(64) float room[kChunk]; // for Value
     const auto tap_chunk = [&](size_t axis, size_t k) {
         return chunks + (axis * span + k) * kChunk;
     };
@@ -278,12 +299,13 @@ void Training::Backward(const float* targets, size_t width, size_t count,
         // the last depth wrote its sum raw, so it has no tanh' factor
         if (z + 1 < sh.z_max)
             for (size_t s = 0; s < count; ++s)
-            {
-                float* __restrict d = inc + s * n;
-                const float* __restrict y = slot(z + span) + s * n;
-                for (size_t v = lo; v < hi; ++v)
-                    d[v] *= 1.f - y[v] * y[v];
-            }
+                for (size_t v0 = lo; v0 < hi; v0 += kChunk)
+                {
+                    float* __restrict d = inc + s * n + v0;
+                    const float* __restrict y = Value(inputs, z + span, s, v0, room);
+                    for (size_t i = 0; i < kChunk; ++i)
+                        d[i] *= 1.f - y[i] * y[i];
+                }
         wait(); // the pass below reads other threads' part of inc
 
         // First pass the gradient on to the slots this depth read, with the
@@ -321,33 +343,40 @@ void Training::Backward(const float* targets, size_t width, size_t count,
         }
         wait(); // from here on the weights of this depth change
         if (grad == nullptr)
-            Measure(z, inc, slot(z + span - 1), count, lo, hi);
+            Measure(z, inc, inputs, count, lo, hi);
 
         // Then the weights: the batch's gradient for the taps of one chunk
         // of vertices at a time, used at once. Each thread steps its own
         // vertices' weights.
         for (size_t v0 = lo; v0 < hi; v0 += kChunk)
         {
-            for (size_t k = k0; k < span; ++k)
-            {
-                const float* src = slot(z + k);
-                float sum = 0.f;
-                for (size_t s = 0; s < count; ++s)
-                    sum += Dot(inc + s * n + v0, src + s * n + v0);
-                sums(v0)[sh.SelfOffset(z, k)] += static_cast<double>(sum);
-            }
+            float self_sums[kMostSpan] = {}; // the self-taps' gradients
             std::fill_n(chunks, sh.dim * span * kChunk, 0.f);
             ForSampleGroups(count, [&](size_t first, size_t last) {
-                for (size_t axis = 0; axis < sh.dim; ++axis)
-                    for (size_t k = k0; k < span; ++k)
+                for (size_t k = k0; k < span; ++k)
+                    for (size_t s = first; s < last; ++s)
                     {
-                        const float* src = slot(z + k);
-                        for (size_t s = first; s < last; ++s)
-                            AddTap<false>(tap_chunk(axis, k),
-                                          inc + s * n + v0, src + s * n,
-                                          v0, size_t{1} << axis);
+                        const float* e = inc + s * n + v0;
+                        // the self-tap and the short edges stay in this
+                        // chunk: unpack it once
+                        const float* own = Value(inputs, z + k, s, v0, room);
+                        self_sums[k] += Dot(e, own);
+                        size_t axis = 0;
+                        for (; (size_t{1} << axis) < kChunk; ++axis)
+                            AddTap<false>(tap_chunk(axis, k), e, own, 0,
+                                          size_t{1} << axis);
+                        for (; axis < sh.dim; ++axis)
+                        {
+                            const size_t at = s * n + (v0 ^ (size_t{1} << axis));
+                            if (z + k + 1 == span)
+                                AddProduct(tap_chunk(axis, k), e, inputs + at);
+                            else
+                                AddProduct(tap_chunk(axis, k), e, kept(z + k) + at);
+                        }
                     }
             });
+            for (size_t k = k0; k < span; ++k)
+                sums(v0)[sh.SelfOffset(z, k)] += static_cast<double>(self_sums[k]);
             for (size_t axis = 0; axis < sh.dim; ++axis)
                 for (size_t k = k0; k < span; ++k)
                 {
@@ -372,7 +401,7 @@ void Training::Backward(const float* targets, size_t width, size_t count,
     }
 }
 
-void Training::Measure(size_t z, const float* inc, const float* in,
+void Training::Measure(size_t z, const float* inc, const float* inputs,
                        size_t count, size_t lo, size_t hi)
 {
     const size_t n = core_.shape_.n;
@@ -388,12 +417,16 @@ void Training::Measure(size_t z, const float* inc, const float* in,
             square_.data() + (z + (values ? core_.shape_.z_max : 0)) * n;
         for (size_t v = lo; v < hi; ++v)
             sq[v] *= keep;
-        for (size_t s = 0; s < count; ++s)
-        {
-            const float* __restrict x = (values ? in : inc) + s * n;
-            for (size_t v = lo; v < hi; ++v)
-                sq[v] += part * x[v] * x[v];
-        }
+        alignas(64) float room[kChunk];
+        for (size_t v0 = lo; v0 < hi; v0 += kChunk)
+            for (size_t s = 0; s < count; ++s)
+            {
+                const float* __restrict x = values
+                    ? Value(inputs, z + core_.shape_.span - 1, s, v0, room)
+                    : inc + s * n + v0;
+                for (size_t i = 0; i < kChunk; ++i)
+                    sq[v0 + i] += part * x[i] * x[i];
+            }
     }
 }
 

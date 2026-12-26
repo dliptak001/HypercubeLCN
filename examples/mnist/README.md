@@ -80,7 +80,7 @@ The recorded run:
 
 | Metric | Value |
 |--------|-------|
-| Test accuracy | **99.25 %** |
+| Test accuracy | **99.34 %** |
 | Train accuracy | 99.51 % |
 | Training time | **5.0 min** on 4 threads of a laptop processor (Intel Core i9-13900HX), plus one thread that prepares the images |
 

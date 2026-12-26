@@ -40,8 +40,8 @@ spectra. Scores are RMSE in raw counts.
 
 | Split | RMSE |
 |-------|-----:|
-| Training | 1.382 |
-| Validation | 1.447 |
+| Training | 1.383 |
+| Validation | 1.449 |
 
 Training takes **2 min 4 s**. That is all 350 epochs on
 eight threads of a laptop processor (Intel Core i9-13900HX),
@@ -57,7 +57,7 @@ subtracting it from a spectrum leaves pristine peaks.
 
 A dim-12 cube does better. It has 4096 vertices: the spectrum
 uses 2048 of them, and the other 2048 get no input and no target. It
-reaches **1.336** validation in 3 min 55 s. That experiment is
+reaches **1.339** validation in 3 min 55 s. That experiment is
 [RamanBaselineNarrowIO](../RamanBaselineNarrowIO/README.md).
 
 ### Against the fixed preprocessors
@@ -73,7 +73,7 @@ channel. Their scores are from the
 | HypercubeEtalon | readout only | 4.705 | 4.767 |
 | HypercubeCascade | readout only | 4.779 | 4.819 |
 | HypercubeWTF | readout only | 4.714 | 4.756 |
-| **HypercubeLCN** | **everything** | **1.382** | **1.447** |
+| **HypercubeLCN** | **everything** | **1.383** | **1.449** |
 
 ## The extracts
 

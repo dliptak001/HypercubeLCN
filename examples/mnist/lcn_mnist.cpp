@@ -31,7 +31,7 @@
 ///
 /// Reference run (60 epochs, batch 96, clean test; details in README.md) —
 /// DualPlaneResize + aug + zero-centered fields + striped readout:
-///   z_max 10: 99.25 % test / 99.51 % train, 5.0 min on 4
+///   z_max 10: 99.34 % test / 99.51 % train, 5.0 min on 4
 ///   threads plus the side thread
 ///
 /// Optional test-only added noise on the input field, after the [0, 1]

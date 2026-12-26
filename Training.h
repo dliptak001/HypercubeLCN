@@ -61,7 +61,10 @@ struct TrainingConfig
 /// stored: a batch goes through one depth at a time, and on the way back
 /// each small piece of the gradient is worked out, used and dropped. On top
 /// of that come 4 * z_max * N floats for the usual sizes and the fields of the
-/// batch, about (z_max + gather_span + 2) * N floats for each sample.
+/// batch: for each sample, gather_span + 1 fields of N floats, and z_max - 1
+/// of N two-byte numbers. Those are the depths' outputs, rounded to 1/32767
+/// for the way back only: the forward pass, the loss and Core::Forward do
+/// not use them.
 ///
 /// Runs on the Core's threads (CoreConfig::threads). They share out the
 /// vertices, not the samples, so more threads need no more memory, and the
@@ -92,6 +95,8 @@ public:
     /// @p inputs holds the batch's input fields one after another, N floats
     /// each, every value in [-1, 1] (not checked; see @ref Core). The batch
     /// size is inputs.size() / N and may change from call to call.
+    /// It is read in place, on the way back too: nothing may change it
+    /// before the call returns.
     ///
     /// @p targets holds the same number of targets, one after another. The
     /// caller scales them to match the inputs and converts the output back.
@@ -116,6 +121,8 @@ public:
     /// Core::Weights(), then one per shared number, laid out as
     /// Core::Shared(). A neighbor weight's is with respect to the weight
     /// itself (scale * stored / 32768), not to the stored number.
+    /// The rounded outputs it is worked out from put a value off by up to
+    /// about 3e-5 of the largest one.
     /// It is left as it was if the call throws std::invalid_argument.
     /// Training never needs this; it takes the memory Step saves.
     /// @return the batch's loss, as Step does.
@@ -150,13 +157,18 @@ private:
     /// gradient there; without, take the step.
     float Run(std::span<const float> inputs, std::span<const float> targets,
               float* grad);
+    /// One chunk of what sample @p s holds in history slot @p i, from vertex
+    /// @p v0 on: the caller's input, or a depth's kept output, which is
+    /// unpacked into @p room.
+    const float* Value(const float* inputs, size_t i, size_t s, size_t v0,
+                       float* room) const;
     /// One thread's share of the way back.
-    void Backward(const float* targets, size_t width, size_t count, size_t lo,
-                  size_t hi, float* grad, const std::function<void()>& wait);
+    void Backward(const float* inputs, const float* targets, size_t width,
+                  size_t count, size_t lo, size_t hi, float* grad,
+                  const std::function<void()>& wait);
     /// Bring the usual squares of depth @p z up to date with this batch, for
-    /// vertices @p lo .. @p hi - 1. @p inc is the depth's errors, @p in its
-    /// newest input.
-    void Measure(size_t z, const float* inc, const float* in, size_t count,
+    /// vertices @p lo .. @p hi - 1. @p inc is the depth's errors.
+    void Measure(size_t z, const float* inc, const float* inputs, size_t count,
                  size_t lo, size_t hi);
     /// Step one chunk of the weights of tap (z, axis, k) with gradient
     /// @p g, which is overwritten. @return the sum of g^2, evened out.
@@ -180,11 +192,15 @@ private:
     std::vector<float> per_size_;
     float rate_ = 0.f;
     bool ready_ = false;          // the memory above has been taken
-    // The batch's fields, with room for room_ samples in each slot. s_ is
-    // the history from the input on; ds_ is the gradient of the loss with
-    // respect to the span + 1 history slots in use, reused in turn.
-    AlignedBlock<float> s_;
-    AlignedBlock<float> ds_;
+    // The batch's fields, with room for room_ samples in each slot. Only
+    // span + 1 history slots are in use at a time, and live_ holds those,
+    // reused in turn: on the way forward their values, on the way back the
+    // gradient of the loss with respect to them. The input is not copied: it
+    // is read from the caller's array. kept_ is the output of
+    // every depth but the last, in two bytes for each value, for the way
+    // back. The forward pass never reads it.
+    AlignedBlock<float> live_;
+    AlignedBlock<int16_t> kept_;
     size_t room_ = 0;
     // Per group of vertices (Shape::Groups): the gradient of the shared
     // numbers, then the sum of g^2 for each tap, then the loss.

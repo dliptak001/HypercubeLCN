@@ -500,12 +500,14 @@ void CheckReference()
         CHECK(Near(loss, want_loss), "dim %zu, %zu depths, lookback %zu: loss on %zu vertices",
               sh.dim, sh.z_max, sh.span, sh.width);
         // rounding errors grow with the terms that are added up, also where
-        // these cancel to almost nothing
+        // these cancel to almost nothing. The depths' outputs are also
+        // rounded to 16 bits for the way back, which puts a gradient off by
+        // up to about 3e-5 of the largest one.
         const auto near_gradient = [&](const std::vector<double>& want) {
             double largest = 0.0;
             for (const double g : want)
                 largest = std::max(largest, std::fabs(g));
-            return AllNear(grad, want, 1e-4, 1e-5 + 1e-6 * largest);
+            return AllNear(grad, want, 1e-4, 1e-5 + 5e-5 * largest);
         };
         CHECK(near_gradient(want_grad), "dim %zu, %zu depths, lookback %zu: gradient",
               sh.dim, sh.z_max, sh.span);

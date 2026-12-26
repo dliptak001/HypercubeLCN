@@ -541,7 +541,9 @@ def test_forward_backward_match_numpy_reference(dim, z_max, span, width):
         s, w, y_ref.astype(np.float64), t.astype(np.float64),
         net.dim, net.N, net.z_max, net.gather_span)
     count, taps = net.num_weights, net.num_weights // net.N
-    top = 1e-6 * np.max(np.abs(dw_ref))
+    # the depths' outputs are rounded to 16 bits for the way back, which puts
+    # a gradient off by up to about 3e-5 of the largest one
+    top = 1e-5 + 5e-5 * np.max(np.abs(dw_ref))
     np.testing.assert_allclose(grad, dw_ref[:count], rtol=1e-4, atol=top)
     # a scale's gradient: its weights' gradients times what they would be at
     # scale 1, added up

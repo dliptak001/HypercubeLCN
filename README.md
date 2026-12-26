@@ -20,8 +20,8 @@ Shown in this repository:
 | Data | Task | Result |
 |------|------|--------|
 | Spectra, 2048 values | [Raman baseline extraction](examples/RamanBaseline/README.md) | Validation error 1.45 raw counts, or 1.34 with [a larger cube](examples/RamanBaselineNarrowIO/README.md) |
-| Small images | [MNIST digits](examples/mnist/README.md) | 99.25 % test accuracy |
-| Signals, 1,024 values | [Learning a cosine transform](examples/dct/README.md) from examples | Error 0.0013, where 1.0 means nothing was learned |
+| Small images | [MNIST digits](examples/mnist/README.md) | 99.34 % test accuracy |
+| Signals, 1,024 values | [Learning a cosine transform](examples/dct/README.md) from examples | Error 0.0012 on average over four seeds, where 1.0 means nothing was learned |
 
 By the same reasoning it should suit other measurements taken on a fixed
 axis: infrared or mass spectra, chromatograms, readings from a fixed set of
@@ -44,7 +44,8 @@ Look elsewhere if:
 - **Two bytes for each weight, in training too.** Training adds one more
   byte for each weight, which remembers the direction the weight has been
   moving in. That is 3 bytes in all, where float weights with Adam need 12:
-  4 for the weight and 8 for Adam's two running averages.
+  4 for the weight and 8 for Adam's two running averages. The values that
+  training saves for each sample take two bytes as well.
   [Two-byte weights](#two-byte-weights) has the details, and the memory
   needed at dim 8 to 18.
 - **Quick to train on a laptop.** 350 passes over 10,000 spectra take about
@@ -162,27 +163,34 @@ That makes **3 bytes for each weight in training**, 2 for the weight and 1
 for its direction, **where float weights with Adam need 12**. Running the
 network takes 2 instead of 4.
 
-The tables show the weights and everything else apart. The weights shrink
-to a quarter in training and to half when running. The fields, the values
-at every vertex for every sample in the batch, are floats either way, so
-the totals shrink by less. On small cubes the fields are the larger part.
+**The batch's fields take less too.** Training has to save what every layer
+wrote, at every vertex and for every sample, until the way back. It saves
+each of those values in two bytes, rounded to the nearest step of 1/32767.
+Only the layers in use, the lookback plus one, are floats. The forward
+pass never reads the rounded values, so predictions and the loss are not
+affected. When running, nothing has to be saved, and the few fields in use
+are floats.
+
+The tables show the weights and the fields apart. The weights shrink to a
+quarter in training and to half when running. The fields shrink by less,
+and on the smallest cubes they are the larger part.
 
 **Training,** in batches of 32:
 
 <table>
-<tr><td colspan="3" align="center"><b>Network</b></td><td colspan="2" align="center"><b>Weights only</b></td><td colspan="3" align="center"><b>Everything, in training</b></td></tr>
-<tr><td align="center"><b>dim</b></td><td align="center"><b>N</b></td><td align="center"><b>Weights</b></td><td align="center"><b>Float,<br>12 bytes each</b></td><td align="center"><b>Two-byte,<br>3 bytes each</b></td><td align="center"><b>Batch's fields</b></td><td align="center"><b>Total,<br>float</b></td><td align="center"><b>Total,<br>two-byte</b></td></tr>
-<tr><td align="right">8</td><td align="right">256</td><td align="right">65,536</td><td align="right">0.79 MB</td><td align="right"><b>0.20 MB</b></td><td align="right">0.46 MB</td><td align="right">1.2 MB</td><td align="right"><b>0.71 MB</b></td></tr>
-<tr><td align="right">10</td><td align="right">1,024</td><td align="right">409,600</td><td align="right">4.9 MB</td><td align="right"><b>1.2 MB</b></td><td align="right">2.1 MB</td><td align="right">7.0 MB</td><td align="right"><b>3.6 MB</b></td></tr>
-<tr><td align="right">12</td><td align="right">4,096</td><td align="right">2,359,296</td><td align="right">28.3 MB</td><td align="right"><b>7.1 MB</b></td><td align="right">9.4 MB</td><td align="right">37.8 MB</td><td align="right"><b>17.6 MB</b></td></tr>
-<tr><td align="right">14</td><td align="right">16,384</td><td align="right">12,845,056</td><td align="right">154 MB</td><td align="right"><b>38.5 MB</b></td><td align="right">41.9 MB</td><td align="right">196 MB</td><td align="right"><b>85.9 MB</b></td></tr>
-<tr><td align="right">16</td><td align="right">65,536</td><td align="right">67,108,864</td><td align="right">805 MB</td><td align="right"><b>201 MB</b></td><td align="right">185 MB</td><td align="right">990 MB</td><td align="right"><b>407 MB</b></td></tr>
-<tr><td align="right">18</td><td align="right">262,144</td><td align="right">339,738,624</td><td align="right">4,077 MB</td><td align="right"><b>1,019 MB</b></td><td align="right">805 MB</td><td align="right">4,883 MB</td><td align="right"><b>1,907 MB</b></td></tr>
+<tr><td colspan="3" align="center"><b>Network</b></td><td colspan="2" align="center"><b>Weights only</b></td><td colspan="2" align="center"><b>Batch's fields only</b></td><td colspan="2" align="center"><b>Everything, in training</b></td></tr>
+<tr><td align="center"><b>dim</b></td><td align="center"><b>N</b></td><td align="center"><b>Weights</b></td><td align="center"><b>Float,<br>12 bytes each</b></td><td align="center"><b>Two-byte,<br>3 bytes each</b></td><td align="center"><b>Float</b></td><td align="center"><b>Two-byte</b></td><td align="center"><b>Total,<br>float</b></td><td align="center"><b>Total,<br>two-byte</b></td></tr>
+<tr><td align="right">8</td><td align="right">256</td><td align="right">65,536</td><td align="right">0.79 MB</td><td align="right"><b>0.20 MB</b></td><td align="right">0.46 MB</td><td align="right"><b>0.28 MB</b></td><td align="right">1.2 MB</td><td align="right"><b>0.53 MB</b></td></tr>
+<tr><td align="right">10</td><td align="right">1,024</td><td align="right">409,600</td><td align="right">4.9 MB</td><td align="right"><b>1.2 MB</b></td><td align="right">2.1 MB</td><td align="right"><b>1.2 MB</b></td><td align="right">7.0 MB</td><td align="right"><b>2.7 MB</b></td></tr>
+<tr><td align="right">12</td><td align="right">4,096</td><td align="right">2,359,296</td><td align="right">28.3 MB</td><td align="right"><b>7.1 MB</b></td><td align="right">9.4 MB</td><td align="right"><b>5.5 MB</b></td><td align="right">37.8 MB</td><td align="right"><b>13.7 MB</b></td></tr>
+<tr><td align="right">14</td><td align="right">16,384</td><td align="right">12,845,056</td><td align="right">154 MB</td><td align="right"><b>38.5 MB</b></td><td align="right">41.9 MB</td><td align="right"><b>24.1 MB</b></td><td align="right">196 MB</td><td align="right"><b>68.1 MB</b></td></tr>
+<tr><td align="right">16</td><td align="right">65,536</td><td align="right">67,108,864</td><td align="right">805 MB</td><td align="right"><b>201 MB</b></td><td align="right">185 MB</td><td align="right"><b>105 MB</b></td><td align="right">990 MB</td><td align="right"><b>328 MB</b></td></tr>
+<tr><td align="right">18</td><td align="right">262,144</td><td align="right">339,738,624</td><td align="right">4,077 MB</td><td align="right"><b>1,019 MB</b></td><td align="right">805 MB</td><td align="right"><b>453 MB</b></td><td align="right">4,883 MB</td><td align="right"><b>1,554 MB</b></td></tr>
 </table>
 
 The two-byte total also has the optimizer's four floats for each vertex
-and layer, 75.5 MB at dim 18. The fields grow with the batch: batches of 8
-need a quarter as much.
+and layer, 75.5 MB at dim 18, and a few small items, 6 MB there. The fields
+grow with the batch: batches of 8 need a quarter as much.
 
 **Running,** 16 or more samples in a call:
 
@@ -211,7 +219,8 @@ not been compared.
 rate, the Raman examples score better and MNIST about the same. The
 Walsh-Hadamard transform in the
 [Butterfly comparison](docs/LCN_vs_Butterfly.md) scores worse, 0.024
-against 0.011.
+against 0.011. Saving the fields in two bytes made no clear difference to
+the examples' scores or training times.
 
 **What is not new.** Training in 16-bit numbers with random rounding goes
 back to [Gupta et al., ICML 2015](https://arxiv.org/abs/1502.02551), and

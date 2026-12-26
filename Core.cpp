@@ -125,7 +125,7 @@ void Core::Forward(std::span<const float> inputs, std::span<float> outputs)
                 // it: all of those must be finished
                 barrier.Wait(++turn);
                 ForwardDepth(shape_, w_.data(), shared_.data(), z, count,
-                             lo, hi, slot);
+                             lo, hi, slot, slot(z + shape_.span));
             }
             const float* out = slot(shape_.z_max + shape_.span - 1);
             for (size_t s = 0; s < count; ++s)
