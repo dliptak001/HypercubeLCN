@@ -53,7 +53,7 @@ The READMEs and both SDK guides have the figures for running a network too.
 - New: `lcn_dct` learns a cosine transform of 1,024 values from examples. It makes its own data, random signals and their exact transforms. Its error on random signals it did not train on is 0.0012 on average over four seeds, where 1.0 means nothing was learned.
 
 ### Comparison with Butterfly networks
-- The report is now a Markdown page, `docs/LCN_vs_Butterfly.md` (was a Word file). It has the scores, charts and training times of the two-byte LCN. The Butterfly networks were not run again, and the LCN's scores there are from before the two-byte fields.
+- The report is now a Markdown page, `docs/LCN_vs_Butterfly.md` (was a Word file). It has the scores, charts and training times of the two-byte LCN. The Butterfly networks were not run again, and the LCN's scores there are from before the two-byte fields. On the Walsh-Hadamard transform, repeating the runs with two-byte fields gave the same average error to within 2 %.
 - Raman baselines: a narrow win for the LCN, with an average error 4.3 % below the Butterfly's. It was called a tie at 1.5 %. The LCN's learning rate now falls to 1 % here (was 5 %), so not all of the gain comes from the new weights.
 - Discrete cosine transform: the LCN's average error is 0.022 (was 0.041).
 - Walsh-Hadamard transform: the LCN's average error is 0.024 (was 0.011), so it does worse than with four-byte weights. The Butterfly is still exact.
