@@ -160,7 +160,7 @@ matrices. Both are still single linear maps.
 
 **What it costs.** The LCN is the more expensive of the two. A
 Butterfly matrix at N = 2048 has about 45,000 weights. The Raman
-dim-11 network has 540,672, which is 12 times as many. The LCN is not
+dim-11 network has 540,960, which is 12 times as many. The LCN is not
 a cheaper way to do a Butterfly matrix's job. It is also CPU code,
 where Monarch matrices were designed to run well on GPUs.
 
@@ -229,7 +229,7 @@ the vertices. The other 2048 are fed zeros and have no target in the
 loss: free hidden units.
 
 Result: **1.25 training / 1.33 validation**, 8 % below the dim-11
-baseline. The network has 1,179,648 weights. It trains in
+baseline. The network has 1,179,960 weights. It trains in
 **3 minutes 55 seconds** on the same eight threads. The write-up is
 [`examples/RamanBaselineNarrowIO/`](examples/RamanBaselineNarrowIO/README.md).
 

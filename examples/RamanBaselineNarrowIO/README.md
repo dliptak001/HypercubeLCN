@@ -49,7 +49,9 @@ spectra. Scores are RMSE in raw counts.
 
 The times are for all 350 epochs on
 eight threads of a laptop processor (Intel Core i9-13900HX),
-and include scoring the validation set after every epoch.
+and include scoring the validation set after every epoch. The validation
+score also decides which epoch is kept, so it may be slightly better than
+the score on spectra that played no part in that choice.
 
 The network has 1,179,648 weights, stored in two bytes each, and 312
 numbers that all vertices share.

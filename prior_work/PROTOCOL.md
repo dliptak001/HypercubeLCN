@@ -48,9 +48,8 @@ is the one that program prints. On the transforms it is trained by
 `train_transforms.cpp`, which only hands the library the examples, in
 the same order and batches the Butterfly network gets.
 
-`train_transforms.cpp` was written for the library as it was in release
-1.5.0 and does not compile against later versions, which train on a whole
-batch in one call. To build it, check out the tag `v1.5.0`.
+`train_transforms.cpp` is kept up to date with the library beside it. The
+version that made the scores of 2026-12-23 is at the tag `v1.5.0`.
 
 The library here has the self-tap: each vertex also reads its own
 value from the fields its layer reads. `hypercube-lcn` 1.4.0, the
@@ -90,7 +89,10 @@ and maximum, and laid on the cube in Gray-code order.
 The LCN is the one `lcn_raman` trained when these runs were made. Only
 its number of epochs is different, 250 where the example has 350, so
 that both networks train for the same number. The example's learning
-rate now falls to 1 % of its start, not the 5 % used here:
+rate now falls to 1 % of its start, not the 5 % used here. The table is
+the plan for those runs. The final report's scores come from the runs of
+2026-12-25 with two-byte weights: 540,960 weights, and a learning rate of
+0.01 falling to 1 % of that. See the entry of that date below.
 
 | Setting | Value |
 |---------|-------|
@@ -218,6 +220,10 @@ input is 1024 values, so the LCN here is dim 10:
 | Weights | 409,640 |
 | Threads | 8 |
 
+This table is the plan too. With two-byte weights the network has 410,040
+weights. The learning rates behind the final report's scores are in the
+entries of 2026-12-25 and 2026-12-26 below.
+
 The rule for any task other than Raman: lookback 4 always, and
 `z_max` equal to dim when dim is 10 or less.
 
@@ -298,6 +304,8 @@ date with the next release.
    and the reason.
 2. Every run writes its settings and scores to `results/`. Every run
    has a row in `results/all_runs.csv`, including runs that diverged.
+   The one exception is the search on the cosine transform named in the
+   entry of 2026-12-26.
    The files themselves are kept for the runs behind the final report.
 3. Both networks get the same data, the same loss, the same optimizer
    settings, the same number of epochs and the same batch size.
@@ -815,8 +823,9 @@ The results are written up in two documents:
   on Walsh-Hadamard gives the 350-epoch average from the entry above,
   0.008437. The one on the cosine transform is about a larger network:
   with z_max 14 and 350 epochs the LCN's error is about 0.001. The
-  setting is 0.08 falling to 0.05 %, inputs up to 0.1, batch 24. Seeds 1, 2 and 3 scored 0.000901, 0.000836 and 0.001306, average
-  0.001014, in 189.7, 170.5 and 171.1 s on 8 pinned threads. The network
+  setting is 0.08 falling to 0.05 %, inputs up to 0.1, batch 24. Seeds
+  1, 2 and 3 scored 0.000901, 0.000836 and 0.001306, average 0.001014, in
+  189.7, 170.5 and 171.1 s on 8 pinned threads. The network
   has 574,056 weights, 40 % more than the one in the charts, so this is
   not a comparison at equal size, epochs or tuning. The setting was
   chosen by a search of 24 runs with seed 1, which are not in the table.

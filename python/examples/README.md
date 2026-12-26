@@ -42,7 +42,7 @@ C++ compiler.
 | [`docs/Python_SDK.md`](../../docs/Python_SDK.md) | The Python reference |
 | [`docs/CPP_SDK.md`](../../docs/CPP_SDK.md) | The C++ library |
 | [`python/README.md`](../README.md) | The package overview |
-| [`examples/README.md`](../../examples/README.md) | The C++ examples: Raman and MNIST |
+| [`examples/README.md`](../../examples/README.md) | The C++ examples: Raman, MNIST and a cosine transform |
 | [`tests/test_basic.py`](../tests/test_basic.py) | The package's tests |
 
 ## Definitions

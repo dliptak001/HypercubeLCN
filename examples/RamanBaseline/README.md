@@ -3,7 +3,8 @@
 A Raman spectrum is an array of intensity values: sharp molecular
 peaks sitting on a slow fluorescence background, the baseline. The task
 is to recover that baseline, so that it can be subtracted and leave
-only the peaks and random noise.
+only the peaks. In this dataset the spectrum's random noise is part of
+the baseline.
 
 This is where conventional methods fail. Polynomial fits, asymmetric
 least squares and ordinary convolutional networks follow the baseline
@@ -44,7 +45,9 @@ spectra. Scores are RMSE in raw counts.
 
 Training takes **2 min 4 s**. That is all 350 epochs on
 eight threads of a laptop processor (Intel Core i9-13900HX),
-and it includes scoring the validation set after every epoch.
+and it includes scoring the validation set after every epoch. The
+validation score also decides which epoch is kept, so it may be slightly
+better than the score on spectra that played no part in that choice.
 
 The network has 540,672 weights, stored in two bytes each, and 288
 numbers that all vertices share.

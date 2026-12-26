@@ -18,7 +18,7 @@ Weights are now stored and trained in two bytes instead of four. Training takes 
 - Python: `weights` is int16 and can no longer be assigned to. Use `load_weights(weights, shared)`, with the new `shared` property. `gradient` returns `(loss, grad, shared_grad)`, and `num_weights` counts the neighbor weights only.
 
 ### Examples
-- The learning rate is 0.01, falling to 1 % of that, in all three. It was 0.005, falling to 1 % for Raman and 5 % for MNIST.
+- The learning rate is 0.01, falling to 1 % of that, in both Raman examples and MNIST. It was 0.005, falling to 1 % for Raman and 5 % for MNIST.
 - Raman: validation RMSE is 1.446 at dim 11 (was 1.477) and 1.334 at dim 12 (was 1.451), with the same networks and seed. The run times and figures are updated to match.
 - MNIST: 99.32 % test accuracy (was 99.24 %), with the same network and seed.
 - New: `lcn_dct` learns a cosine transform of 1,024 values from examples. It makes its own data, random signals and their exact transforms. Its error on random signals it did not train on is 0.0013, where 1.0 means nothing was learned.

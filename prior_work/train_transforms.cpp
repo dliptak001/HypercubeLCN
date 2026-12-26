@@ -13,8 +13,8 @@
 // order. MIN_FRAC is the learning rate's floor, as a fraction of LR. The
 // comparison's runs are EPOCHS 100 and MIN_FRAC 0.05, and on hadamard
 // MIN_FRAC 0.0005 and INPUT_MAX 0.25.
-// BATCH is 24 unless given. The settings of the 350-epoch runs are in the
-// last entry of PROTOCOL.md.
+// BATCH is 24 unless given. The settings of the 350-epoch runs are in
+// PROTOCOL.md, in the entry of 2026-12-25 about them.
 //
 // The LCN needs inputs in [-1, 1]. The data files hold normal random
 // numbers, which are not, so all inputs and targets are divided by one

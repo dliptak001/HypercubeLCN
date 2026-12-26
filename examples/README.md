@@ -168,10 +168,10 @@ spectrum, and writes:
 - a `manifest.txt` recording the model, the split and the indices
 
 [RamanBaseline/plot_extracted.py](RamanBaseline/plot_extracted.py)
-reads that manifest, so the list of spectra is kept in one place. For
-each one it overlays the spectrum, the true baseline and the
-prediction, and saves `extracted_baselines.png`. It needs numpy and
-matplotlib.
+reads that manifest, so the list of spectra is kept in one place. It
+saves two figures: `extracted_baselines.png` overlays each spectrum, its
+true baseline and the prediction, and `baseline_removed.png` shows each
+spectrum with the prediction subtracted. It needs numpy and matplotlib.
 
 The narrow-IO example has its own two programs and plot script, which
 work the same way.
@@ -198,15 +198,17 @@ examples/
     RamanScore.h              RMSE in counts
     RamanExtract.*            prediction writing and the manifest
     RamanPaths.h              data root and model stem
-    plot_extracted.py         overlay plot
+    plot_extracted.py         the two plots
     extracted_baselines.png   the README's figure
+    baseline_removed.png      the same spectra with the prediction subtracted
   RamanBaselineNarrowIO/
     README.md                 the dim-12 narrow-IO experiment and results
     NarrowConfig.h            dim-12 config, model stem, extract dir
     lcn_raman_narrow.cpp      train-and-score entry point
     lcn_raman_narrow_extract.cpp   extraction entry point
-    plot_extracted.py         overlay plot (reads extracted_narrow)
+    plot_extracted.py         the two plots (reads extracted_narrow)
     extracted_baselines_narrowIO.png   the README's figure
+    baseline_removed_narrowIO.png      the same spectra with the prediction subtracted
   mnist/
     README.md                 the MNIST example: scheme and results
     lcn_mnist.cpp             train-and-score entry point

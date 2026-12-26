@@ -72,9 +72,9 @@ namespace lcn { class Workers; }
 /// choice: entry v of the input is vertex v, and the cube's edges are
 /// the only locality the network has.
 ///
-/// The neighbor weights are private to each vertex. Only the self-tap
-/// numbers, gather_span of them per depth, are shared across vertices.
-/// Nothing is shared across depths.
+/// The neighbor weights are private to each vertex. The self-tap numbers,
+/// gather_span of them per depth, and the scales described below are shared
+/// across vertices. Nothing is shared across depths.
 ///
 /// A neighbor weight is stored in two bytes, as a whole number from -32767
 /// to 32767. All vertices share one scale for each depth, axis and tap: the

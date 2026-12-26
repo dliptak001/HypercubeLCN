@@ -85,7 +85,10 @@ The recorded run:
 | Kept epoch | 46, counting from 0, of 60 |
 | Training time | **5.0 min** on 4 threads of a laptop processor (Intel Core i9-13900HX), plus one thread that prepares the images |
 
-The time includes scoring the 10,000 test images after every epoch.
+The time includes scoring the 10,000 test images after every epoch. That
+score also decides which epoch is kept, so the test accuracy may be
+slightly better than it would be on images that played no part in that
+choice.
 
 For comparison, typical MNIST test accuracies are about 92 % for
 logistic regression, 98 % for a good MLP, and 99.3 % for a small CNN.
