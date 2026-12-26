@@ -1,8 +1,8 @@
 # HypercubeLCN Python SDK
 
 HypercubeLCN is a **locally connected network on a Boolean hypercube**:
-a deep feedforward network in which each vertex is wired only to its
-neighbors on the cube and to itself, and the weights are trained.
+a deep feedforward neural network in which each vertex is wired only to its
+neighbors on the cube and to itself.
 
 > **REQUIRED: YOU MUST SCALE EVERY INPUT VALUE TO [−1, 1].**
 >
@@ -21,23 +21,15 @@ neighbors on the cube and to itself, and the weights are trained.
 
 Each layer has a **lookback**: a vertex reads its neighbors' values not
 only from the layer just before it, but from the last few layers. How
-many is the `gather_span` setting, from 2 to 6. The first few layers do
-not have that many to look back at, so some of their weights read only
-zeros, and training never changes those.
+many is the `gather_span` setting, from 2 to 6.
 
 Each vertex has its own weights for its neighbors' values. It also reads
-its own value from those same layers (the **self-tap**), through one
-trained number per depth and lookback step that all vertices share.
+its own value from those same layers (the **self-tap**), through a few
+trained numbers that all vertices share.
 
-**A weight is stored in two bytes,** as a whole number from −32767 to
-32767. All vertices share one trained **scale** for each depth, axis and
-lookback step, and the weight's value is scale × stored / 32768.
-
-**Training works on those two bytes directly.** There is no float copy of
-the weights, and the gradient is never stored. Training takes 3 bytes for
-each weight in all: 2 for the weight and 1 for the direction it has been
-moving in. Float weights with Adam need 12. [Memory](#memory) has a table
-for dim 8 to 18.
+Weights take two bytes each, and training works on those two bytes
+directly, so it needs little memory. [Memory](#memory) says how much, and
+how the weights are stored.
 
 The package is one class, `LCN`. It runs the network, trains it, and
 saves and loads it.
@@ -52,6 +44,7 @@ Package overview: **[python/README.md](../python/README.md)**.
 - [API reference](#api-reference)
 - [Input data layout](#input-data-layout)
   - [**Scaling your inputs (required)**](#scaling-your-inputs-required)
+  - [Placing your data](#placing-your-data)
 - [Error handling](#error-handling)
 - [Model persistence](#model-persistence)
 - [Dependencies](#dependencies)
@@ -247,8 +240,8 @@ Python's global interpreter lock is released while the network works, so
 your other Python threads keep running. One network must not be used from
 two threads at once.
 
-On Linux, a network with more than one thread does not work in a process
-made by `fork` after the network was built. Build or load it in the new
+On Linux and macOS, a network with more than one thread does not work in a
+process made by `fork` after the network was built. Build or load it in the new
 process.
 
 ### Memory
@@ -270,6 +263,16 @@ Only the layers in use, the lookback plus one, are floats. The forward
 pass never reads the rounded values, so predictions and the loss are not
 affected. When running, nothing has to be saved, and the few fields in use
 are floats.
+
+**How a weight is stored.** It is a whole number from −32767 to 32767. A
+trained **scale** turns it into the weight's value: scale × stored / 32768.
+All vertices share one scale for each layer, bit and field in the lookback.
+The code calls a layer a depth, a bit an axis, and a field in the lookback a
+tap.
+
+The first few layers do not have `gather_span` layers to look back at. Some
+of their weights read only zeros, and training never changes those. They are
+stored and counted like the rest.
 
 **Memory needed:**
 
@@ -294,14 +297,18 @@ keyword-only.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `dim` | `int` | required | Hypercube dimension, **[7, 18]**. Choose it large enough that N = 2<sup>dim</sup> holds one sample. Any integer type, NumPy integers included. |
+| `dim` | `int` | required | Hypercube dimension, **[7, 18]**. Choose it large enough that N = 2<sup>dim</sup> holds one sample. One more makes a pass more than twice the work. Any integer type, NumPy integers included. |
 | `seed` | `int` | `934791766227647176` | Seed for the random initial weights. A seed gives the same weights on every platform. |
-| `z_max` | `int` | `0` | Number of depths (layers). **0 means use dim**; otherwise at least 2. Each depth passes values one step along the cube, so two vertices whose addresses differ in z bits need z depths to affect each other. The default, dim, covers every pair. |
-| `gather_span` | `int` | `3` | The lookback, **[2, 6]**: each depth reads the outputs of the last `gather_span` layers, with the input counted as one. A larger value adds weights in proportion. The Raman runs use 4. |
+| `z_max` | `int` | `0` | Number of layers. **0 means use dim**; otherwise at least 2. Each layer passes values one step along the cube, so two vertices whose addresses differ in z bits need z layers to affect each other. The default, dim, covers every pair. More or fewer can work better, so it is worth a try: the Raman example uses 6 at dim 11, MNIST 10 at dim 11, and the cosine transform 14 at dim 10. |
+| `gather_span` | `int` | `3` | The lookback, **[2, 6]**: each layer reads the outputs of the last `gather_span` layers, with the input counted as one. A larger value adds weights in proportion. The Raman runs use 4. |
 | `lr` | `float` | `1e-2` | The learning rate at the start of training. Finite, > 0. The Raman and MNIST examples use the default. If the loss jumps up early in training, try a lower value. |
-| `lr_min_frac` | `float` | `1.0` | The lowest learning rate, as a fraction of `lr`, **[0, 1]**. 1 means a constant rate. The Raman and MNIST examples use 0.01. |
+| `lr_min_frac` | `float` | `1.0` | The lowest learning rate, as a fraction of `lr`, **[0, 1]**. **Start with 0.01,** as the Raman and MNIST examples do. The default, 1, keeps the rate constant; every one of our examples lets it fall. |
 | `lr_decay_epochs` | `int` | `0` | How many epochs the learning rate takes to fall to its lowest value. 0 means use `fit`'s `epochs`, or the `num_epochs` you give `set_epoch`. |
 | `threads` | `int` | `1` | Threads to train and run on. 0 means half the logical processors. See [Threads](#threads). |
+
+**Batch size and epochs.** The Raman and cosine transform examples train in
+batches of 24 for 350 epochs, and MNIST in batches of 96 for 60. They are
+fair places to start.
 
 ### Methods
 
@@ -316,7 +323,7 @@ keyword-only.
 | `reset()` | Clears all training state, as if just constructed. The weights are untouched. |
 | `save(path)`, `LCN.load(path, *, threads=None)` | Saves and loads a model; see [Model persistence](#model-persistence). |
 
-The output of `forward` is unbounded: the last depth writes its sum
+The output of `forward` is unbounded: the last layer writes its sum
 without tanh. For an output confined to (−1, 1), apply `np.tanh` to it
 yourself.
 
@@ -325,7 +332,7 @@ yourself.
 | Property | Meaning |
 |----------|---------|
 | `dim`, `N` | The cube dimension and the vertex count, N = 2<sup>dim</sup>. |
-| `z_max` | The real depth count. A constructor 0 is already replaced by dim. |
+| `z_max` | The real layer count. A constructor 0 is already replaced by dim. |
 | `gather_span`, `seed` | As passed to the constructor. |
 | `num_weights` | The number of neighbor weights: N × dim × gather_span × z_max. |
 | `weights` | A copy of the neighbor weights as stored, an int16 array of length `num_weights`. To change them, use `load_weights`. |
@@ -347,7 +354,7 @@ goes to vertex `v`.
 
 Getting your data (an image, a spectrum) into those N numbers is your
 job. You choose which vertex holds which piece, and that choice decides
-which values are neighbors.
+which values are neighbors: see [Placing your data](#placing-your-data).
 
 ### Scaling your inputs (required)
 
@@ -355,10 +362,10 @@ which values are neighbors.
 job.** The package does not scale, clip or check the values, so an input
 outside the range raises no error. This holds for every sample you train
 on, every validation sample, and every new sample you run. The reason
-for the range is the tanh that every depth but the last applies: large
+for the range is the tanh that every layer but the last applies: large
 values push it into its flat part, where the network learns poorly.
 
-**Do not make the inputs tiny either.** Training keeps each depth's
+**Do not make the inputs tiny either.** Training keeps each layer's
 output as a 16-bit number, in steps of 1/32767. A value near 0.001 is
 then off by about 1 %, and smaller ones by more. Values around 0.02, as in
 the cosine transform example, are still fine.
@@ -379,6 +386,35 @@ If you cannot be sure it will, scale each sample by its own values. The
 Raman example does that: it maps each spectrum to [−1, 1] by the
 spectrum's own minimum and maximum, scales the target with the same two
 numbers, and uses them to convert the output back to counts.
+
+### Placing your data
+
+Each vertex is connected only to the vertices whose numbers differ from its
+own in one bit. In plain order, values 7 and 8 sit side by side in your data
+but not on the cube: their numbers differ in four bits.
+
+**Gray code order** fixes that. It puts value `i` on vertex `i XOR (i >> 1)`,
+and then values that are side by side are always connected. The Raman
+example uses it, and it is a good start for any series:
+
+```python
+i = np.arange(samples.shape[1])                    # samples: (count, length)
+vertex = i ^ (i >> 1)
+fields = np.zeros((len(samples), net.N), dtype=np.float32)
+fields[:, vertex] = samples                        # and the targets the same way
+# ... train, then read the outputs back in your own order:
+result = net.forward(fields)[:, vertex]
+```
+
+For an image whose sides are powers of two, do the same for the row number
+and for the column number, and put the row's bits in front of the column's.
+
+**Data that does not fill the cube.** Pick the smallest `dim` that holds it,
+or a larger one, and give the vertices left over zeros as input. In the
+target, give them zeros too. If your data sits on the first vertices, you
+can pass a shorter target instead, and the vertices left over are free for
+the network to use. Gray code order puts it there when its length is a power
+of two. See [Outputs and targets](#outputs-and-targets).
 
 ### Outputs and targets
 
@@ -493,9 +529,8 @@ net2 = hl.LCN.load("model.pkl")
 - all the weights and shared numbers
 
 `load` rebuilds the network from the constructor arguments and puts the
-weights back. The optimizer state and the best-epoch record are not
-saved, so training continued from a loaded model starts the optimizer
-fresh.
+weights back. The optimizer state is not saved, so training continued from
+a loaded model starts the optimizer fresh.
 
 A loaded network runs on the number of threads it was saved with. On a
 machine with fewer processors, say how many to use instead:
@@ -547,12 +582,14 @@ the package. Building from source needs the tools listed under
 | N | Vertex count, N = 2<sup>dim</sup>. |
 | vertex | A cube address, an integer 0 .. N−1. Its neighbors are the dim addresses that differ from it in one bit. |
 | field | N floats, one per vertex. Inputs, outputs and full-length targets are fields. |
-| depth, z_max | A depth is one layer: every vertex computes a new value from its neighbors and itself. A pass runs z_max of them. |
-| lookback, gather_span | Each depth reads values from the last `gather_span` layers (2 to 6), not only the one before it. The input counts as one of them. |
-| self-tap | Each vertex's read of its own value, from every layer in the lookback. Its weights, one number per depth and lookback step, are shared by all vertices. |
-| axis | One of the dim directions of the cube. The neighbor along axis a differs in bit a. |
-| scale | A trained number per depth, axis and lookback step, shared by all vertices. A weight's value is scale × stored / 32768. |
+| layer, z_max | In one layer, every vertex computes a new value from its neighbors and itself. A pass runs z_max of them. The code calls a layer a depth. |
+| lookback, gather_span | Each layer reads values from the last `gather_span` layers (2 to 6), not only the one before it. The input counts as one of them. |
+| self-tap | Each vertex's read of its own value, from every layer in the lookback. Its weights, one number per layer and field, are shared by all vertices. |
+| bit, axis | Each vertex has one neighbor for each of the dim bits of its number. The code calls a bit an axis. |
+| tap | One field in the lookback, as the code calls it. |
+| Gray code order | Value i goes on vertex `i XOR (i >> 1)`. Values that are side by side then land on neighboring vertices. |
+| scale | A trained number per layer, bit and field, shared by all vertices. A weight's value is scale × stored / 32768. |
 | shared numbers | The scales and the self-tap numbers together: `shared`. |
-| batch | The samples one `step` trains on. |
+| batch, epoch | An epoch is one pass over all the training samples. A batch is the samples one `step` trains on. |
 | striped target | A class target on all N vertices: vertex v belongs to class v % num_classes; +1 on the correct class's vertices, −1 on the others. |
 | short target | A class target on the first num_classes vertices only: +1 at the label, −1 elsewhere. |

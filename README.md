@@ -7,8 +7,8 @@
 [![C++23](https://img.shields.io/badge/C%2B%2B-23-blue.svg)](https://en.cppreference.com/w/cpp/23)
 
 HypercubeLCN is a **Locally Connected Network** on a Boolean
-hypercube: a deep feedforward network whose connectivity is the
-cube's own edges and whose weights are trained.
+hypercube: a deep feedforward neural network whose connections are the
+cube's own edges.
 
 The wiring is not new: it is the bit-flip pattern of Butterfly and
 Kaleidoscope matrices.
@@ -18,7 +18,7 @@ explains what the LCN shares with them and where it differs.
 HypercubeLCN is an experiment in the **HypercubeAI** project —
 our quest to systematically re-implement classical neural architectures
 on a Boolean hypercube topology instead of Euclidean grids or random
-graphs. The central thesis is the hypercube's algebraic structure
+graphs. The central thesis is that the hypercube's algebraic structure
 (vertex-transitive symmetry, Hamming geometry, bitwise addressing) can
 serve as a first-class computational substrate.
 
@@ -28,12 +28,20 @@ It suits data where **every sample has the same length and each position
 has its own meaning**, such as the wavelengths of a spectrum or the pixels
 of a small grayscale image (up to 512 × 512).
 
+Each value sits on its own vertex of the cube. A cube of dimension **dim**
+has N = 2<sup>dim</sup> vertices, so dim 11 holds 2,048 values. A sample
+that does not fill its cube leaves some vertices over: give those zeros.
+
 Look elsewhere if:
 
 - **Samples differ in length**, as text does.
 - **A sample has more than 262,144 values.** That is dim 18, the largest cube
   the library takes.
 - **You need a GPU.** This is processor code only.
+
+Large cubes take patience. We have not trained one above dim 14. By our
+estimate, 350 passes over 10,000 samples at dim 18 would take about a day on
+eight threads.
 
 ## Main features
 
@@ -55,16 +63,6 @@ Look elsewhere if:
 - **Little to set up.** Plain C++23 with no other libraries, or a Python
   package that needs only NumPy. Training has three settings.
 
-## How it is built
-
-It is built from two core classes.
-
-The **Core** class is the network. It owns the weights and runs the
-forward pass: one field in, one field out.
-
-The **Training** class runs that same pass in reverse and steps the
-weights of every layer, one batch at a time.
-
 ## The LCN
 
 A **locally connected network** is wired like a convolutional layer
@@ -74,7 +72,12 @@ train its own private weights.
 
 Here the hypercube supplies the neighborhoods. A vertex's neighbors
 are the vertices whose numbers differ from its own in one bit, and at
-every layer each vertex reads all of them.
+every layer each vertex reads all of them. The values a layer writes, one
+for each vertex, are called a **field**.
+
+You choose which value goes on which vertex, and that decides which values
+are neighbors. For a spectrum we use **Gray code order**, which keeps values
+that are side by side in the spectrum connected on the cube.
 
 Each layer has a **lookback**: a vertex reads its neighbors' values
 not only from the layer just before it, but from the last few layers.
@@ -91,6 +94,11 @@ that same number.
 At each layer, every vertex multiplies each value it reads by its weight,
 adds them up, and puts the sum through tanh. The last layer skips the tanh,
 so the output is not confined to (−1, 1).
+
+Each layer carries a value one step along the cube. By default there are as
+many layers as the cube has dimensions, just enough for every input to reach
+every output. Fewer can be plenty: the Raman network below has six layers at
+dim 11, so each of its outputs can see 1,486 of the 2,048 inputs.
 
 Training runs the same steps in reverse. The code is short enough to read:
 [`Core.cpp`](Core.cpp), [`Training.cpp`](Training.cpp) and the inner loops
@@ -145,8 +153,8 @@ has dim 11 (N = 2048), six layers and a lookback of four:
 | Network | Weights per layer | Total, 6 layers | Against the LCN |
 |---------|-------------------|-----------------|-----------------|
 | LCN | N × dim × 4 = 90,112 | 540,672 | 1× |
-| Plain MLP, no lookback | N × N = 4,194,304 | 25,165,824 | 47× |
-| Dense, same 4-field lookback | N × N × 4 = 16,777,216 | 100,663,296 | 186× |
+| MLP | N × N = 4,194,304 | 25,165,824 | 47× |
+| MLP with the same lookback | N × N × 4 = 16,777,216 | 100,663,296 | 186× |
 
 The LCN also has no biases and does well without them. An MLP would add N
 per layer.
@@ -205,12 +213,12 @@ read several before it.
 three tasks, using the Butterfly authors' own code for the matrix
 multiplication:
 
-- **Raman baselines**: a narrow win for the LCN, at about the same
-  weight count. After 250 epochs its average error was 1.489 counts,
-  against 1.557.
-- **Discrete cosine transform**: a clear win for the LCN, at about the
-  same weight count. Its average error was 0.022, against 0.345. The
-  values were reordered to suit the hypercube wiring.
+- **Raman baselines**: a narrow win for the LCN, over a chain of 12
+  Butterfly matrices with about as many weights in all. After 250 epochs its
+  average error was 1.489 counts, against 1.557.
+- **Discrete cosine transform**: a clear win for the LCN, over a chain of 20
+  matrices with about as many weights in all. Its average error was 0.022,
+  against 0.345. The values were reordered to suit the hypercube wiring.
 - **Walsh-Hadamard transform**: a clear win for the Butterfly. A single
   matrix learned the exact answer. The LCN's average error was 0.024, with
   20 times as many weights.
@@ -225,22 +233,23 @@ Monarch matrices.
 
 ## Raman baseline extraction (a vibrational spectroscopy application)
 
-The benchmark is the one the sibling projects established: recover
-the slow fluorescence background, the baseline, under a spectrum's
-sharp molecular peaks. Polynomial fits, asymmetric least squares and
-ordinary convolutional networks follow the baseline where there are no
-peaks, then either rise into the peaks or dip under them.
+The task is to recover the slow fluorescence background, the baseline,
+under a spectrum's sharp molecular peaks. Polynomial fits and asymmetric
+least squares follow the baseline where there are no peaks, then either
+rise into the peaks or dip under them.
 
 The dataset is 10,000 synthetic LiCoO₂ (lithium cobalt oxide)
 training spectra and 2,000 validation spectra, scored as RMSE in raw
 counts.
 
-The LCN, with a dim-11 cube matched to the 2048-bin spectrum and
-trained weights, scores **1.38 training / 1.45 validation**.
+The LCN, with a dim-11 cube matched to the 2048-bin spectrum, scores
+**1.38 training / 1.45 validation**. That is about a third the size of the
+random noise in the spectra. We used the same validation spectra to choose
+the settings, so new ones may score slightly worse.
 
-The extract recovers not only the baseline but the spectrum's random
-noise along with it, so subtracting it from a spectrum leaves pristine
-peaks.
+In this dataset the random noise counts as part of the true baseline, and
+the network learns to recover it too. So subtracting the extract from a
+spectrum leaves pristine peaks.
 
 Training takes **2 minutes 4 seconds**: all 350 epochs, on eight
 threads of a laptop processor (Intel Core i9-13900HX).
@@ -313,15 +322,15 @@ pip install hypercube-lcn
 ```python
 import hypercube_lcn as hl
 
-# fields MUST be scaled to [-1, 1] by you, and targets to match
-net = hl.LCN(dim=11, gather_span=4, lr=1e-2, lr_min_frac=0.01)
-net.fit(fields, targets, epochs=30, batch_size=48)  # (count, 2048) float32 each
-out = net.forward(fields[0])                         # (2048,)
+# One row of 2048 values per sample. Scale your inputs to [-1, 1] first.
+net = hl.LCN(dim=11, gather_span=4, threads=8, lr=0.01, lr_min_frac=0.01)
+net.fit(fields, targets, epochs=30)
+out = net.forward(fields[0])
 ```
 
-[`docs/Python_SDK.md`](docs/Python_SDK.md) is the reference, and
-[`python/`](python/README.md) holds the package source and a runnable
-example.
+`fit` runs the whole training loop for you.
+[`docs/Python_SDK.md`](docs/Python_SDK.md) covers the rest, and
+[`python/`](python/README.md) has a small example to run.
 
 ---
 
@@ -336,14 +345,18 @@ Apache 2.0 — see [LICENSE](LICENSE).
 | Symbol / term | Meaning |
 |---------------|---------|
 | LCN | Locally Connected Network: every unit reads a small neighborhood through its own weights. Here only the self-tap numbers and the scales are shared. |
+| `Core`, `Training` | The two C++ classes: the network, and its trainer. |
 | Boolean hypercube | The graph whose vertices are the dim-bit integers, with an edge between any two that differ in one bit. |
-| dim, N | Hypercube dimension and vertex count, N = 2<sup>dim</sup>. The Raman runs use dim 11 (N = 2048) and dim 12 (N = 4096). |
+| dim, N | Hypercube dimension and vertex count, N = 2<sup>dim</sup>. dim is 7 to 18. |
 | vertex, neighbor | One node of the cube, numbered 0 … N−1. Its neighbors are the dim vertices whose numbers differ from its own in one bit. |
 | field | N floats, one per vertex. The input, the output, and every layer's result are fields. |
 | layer, depth | One step in which every vertex reads its neighbors and itself and writes a new value. The code calls it a depth. |
-| lookback | How many of the most recent fields each layer reads, two to six. |
+| Gray code order | Value i goes on vertex `i XOR (i >> 1)`. Values that are side by side then land on neighboring vertices. |
+| lookback | How many of the most recent fields each layer reads, two to six. In the code, `gather_span`. |
 | self-tap | Each vertex's read of its own value, from every field in the lookback. Its weights, one number per layer and field, are shared by all vertices. |
 | scale | A trained number that turns stored weights into their values. All vertices share one per layer, bit and field. |
+| `lr`, `lr_min_frac` | The learning rate training starts at, and the fraction of it that training ends at. |
 | Butterfly matrix, stage | Prior work related to this network: one large matrix written as a product of dim sparse matrices, the stages. Each stage mixes pairs of positions that differ in one bit. |
+| v, a, h | A vertex's number, the bit of it that is flipped, and how many bits two vertices differ in. |
 | baseline | The slow fluorescence background under a Raman spectrum's peaks. |
 | free hidden units | Vertices that carry neither input nor target: fed zeros, with no target in the loss. |

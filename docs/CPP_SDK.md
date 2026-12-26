@@ -1,8 +1,8 @@
 # HypercubeLCN C++ SDK
 
 HypercubeLCN is a **locally connected network on a Boolean hypercube**:
-a deep feedforward network in which each vertex is wired only to its
-neighbors on the cube and to itself, and the weights are trained.
+a deep feedforward neural network in which each vertex is wired only to its
+neighbors on the cube and to itself.
 
 > **REQUIRED: YOU MUST SCALE EVERY INPUT VALUE TO [−1, 1].**
 >
@@ -21,23 +21,15 @@ neighbors on the cube and to itself, and the weights are trained.
 
 Each layer has a **lookback**: a vertex reads its neighbors' values not
 only from the layer just before it, but from the last few layers. How
-many is the `gather_span` setting, from 2 to 6. The first few layers do
-not have that many to look back at, so some of their weights read only
-zeros, and training never changes those.
+many is the `gather_span` setting, from 2 to 6.
 
 Each vertex has its own weights for its neighbors' values. It also reads
-its own value from those same layers (the **self-tap**), through one
-trained number per depth and lookback step that all vertices share.
+its own value from those same layers (the **self-tap**), through a few
+trained numbers that all vertices share.
 
-**A weight is stored in two bytes,** as a whole number from −32767 to
-32767. All vertices share one trained **scale** for each depth, axis and
-lookback step, and the weight's value is scale × stored / 32768.
-
-**Training works on those two bytes directly.** There is no float copy of
-the weights, and the gradient is never stored. Training takes 3 bytes for
-each weight in all: 2 for the weight and 1 for the direction it has been
-moving in. Float weights with Adam need 12. [Memory](#memory) has a table
-for dim 8 to 18.
+Weights take two bytes each, and training works on those two bytes
+directly, so it needs little memory. [Memory](#memory) says how much, and
+how the weights are stored.
 
 The library is two classes:
 
@@ -58,6 +50,7 @@ Worked programs: **[examples/README.md](../examples/README.md)**.
 - [API reference](#api-reference)
 - [Input data layout](#input-data-layout)
   - [**Scaling your inputs (required)**](#scaling-your-inputs-required)
+  - [Placing your data](#placing-your-data)
 - [Error handling](#error-handling)
 - [Model persistence](#model-persistence)
 - [Dependencies](#dependencies)
@@ -257,8 +250,8 @@ config and throw `std::invalid_argument` on a value out of range.
 struct CoreConfig {
     size_t dim = 8;           // hypercube dimension [7, 18]; N = 1 << dim
     uint64_t seed = ...;      // seed for the random initial weights
-    size_t z_max = 0;         // depths; 0 = use dim, else must be >= 2
-    size_t gather_span = 3;   // lookback: layers each depth reads [2, 6]
+    size_t z_max = 0;         // layers; 0 = use dim, else must be >= 2
+    size_t gather_span = 3;   // lookback: layers each layer reads [2, 6]
     size_t threads = 1;       // 0 = half the logical processors
     bool pin_threads = false; // Windows: tie each thread to a fast core
 };
@@ -272,12 +265,16 @@ struct TrainingConfig {
 
 | Setting | How to choose it |
 |---------|------------------|
-| `dim` | Large enough that N = 2<sup>dim</sup> holds one sample. The Raman runs use 11 and 12. |
-| `z_max` | Each depth passes values one step along the cube, so two vertices whose addresses differ in z bits need z depths to affect each other. The default, dim, covers every pair. |
-| `gather_span` | The lookback: each depth reads the outputs of the last `gather_span` layers, with the input counted as one. A larger value adds weights in proportion. The Raman runs use 4. |
+| `dim` | Large enough that N = 2<sup>dim</sup> holds one sample. The Raman runs use 11 and 12. One more makes a pass more than twice the work. |
+| `z_max` | The number of layers. Each layer passes values one step along the cube, so two vertices whose addresses differ in z bits need z layers to affect each other. The default, dim, covers every pair. More or fewer can work better, so it is worth a try: the Raman example uses 6 at dim 11, MNIST 10 at dim 11, and the cosine transform 14 at dim 10. |
+| `gather_span` | The lookback: each layer reads the outputs of the last `gather_span` layers, with the input counted as one. A larger value adds weights in proportion. The Raman runs use 4. |
 | `seed` | Any value. A seed gives the same starting weights on every compiler and platform. |
 | `threads` | See [Threads](#threads). |
-| `lr`, `lr_min_frac` | The Raman and MNIST examples use 0.01 for both: the rate begins at 0.01 and falls to 1 % of that. If the loss jumps up early in training, try a lower `lr`. |
+| `lr`, `lr_min_frac` | Start with 0.01 for both, as the Raman and MNIST examples do: the rate begins at 0.01 and falls to 1 % of that. **You must set `lr_min_frac` yourself.** Its default, 1, keeps the rate constant; every one of our examples lets it fall. If the loss jumps up early in training, try a lower `lr`. |
+
+**Batch size and epochs.** The Raman and cosine transform examples train in
+batches of 24 for 350 epochs, and MNIST in batches of 96 for 60. They are
+fair places to start.
 
 ### Core
 
@@ -291,10 +288,10 @@ struct TrainingConfig {
 | `Shared()` | The numbers all vertices share: a span of `(dim + 1) × gather_span × z_max` floats, the scales and then the self-tap numbers. |
 | `LoadWeights(weights, shared)` | Replaces the whole network by another one's `Weights()` and `Shared()`. Throws unless both counts are exact. |
 | `Threads()`, `PinnedThreads()` | The number of threads in use, and how many are tied to a fast core. |
-| `Dim()`, `N()`, `ZMax()`, `GatherSpan()`, `Seed()` | The values the network was built with. `ZMax()` is the real depth count, never the 0 placeholder. |
+| `Dim()`, `N()`, `ZMax()`, `GatherSpan()`, `Seed()` | The values the network was built with. `ZMax()` is the real layer count, never the 0 placeholder. |
 | `Config()` | The same values as a `CoreConfig`. |
 
-The output is unbounded: the last depth writes its sum without tanh. For
+The output is unbounded: the last layer writes its sum without tanh. For
 an output confined to (−1, 1), apply `std::tanh` to `Output()` yourself.
 
 ### Training
@@ -375,6 +372,16 @@ pass never reads the rounded values, so predictions and the loss are not
 affected. When running, nothing has to be saved, and the few fields in use
 are floats.
 
+**How a weight is stored.** It is a whole number from −32767 to 32767. A
+trained **scale** turns it into the weight's value: scale × stored / 32768.
+All vertices share one scale for each layer, bit and field in the lookback.
+The code calls a layer a depth, a bit an axis, and a field in the lookback a
+tap.
+
+The first few layers do not have `gather_span` layers to look back at. Some
+of their weights read only zeros, and training never changes those. They are
+stored and counted like the rest.
+
 **Memory needed:**
 
 | dim | Input size (N) | To train, batches of 32 | To run |
@@ -396,8 +403,7 @@ goes to vertex `v`.
 
 Getting your data (an image, a spectrum) into those N numbers is your
 job. You choose which vertex holds which piece, and that choice decides
-which values are neighbors. `examples/common/` has optional helpers for
-it.
+which values are neighbors: see [Placing your data](#placing-your-data).
 
 ### Scaling your inputs (required)
 
@@ -405,10 +411,10 @@ it.
 job.** The library does not scale, clip or check the values, so an input
 outside the range raises no error. This holds for every sample you train
 on, every validation sample, and every new sample you run. The reason
-for the range is the tanh that every depth but the last applies: large
+for the range is the tanh that every layer but the last applies: large
 values push it into its flat part, where the network learns poorly.
 
-**Do not make the inputs tiny either.** Training keeps each depth's
+**Do not make the inputs tiny either.** Training keeps each layer's
 output as a 16-bit number, in steps of 1/32767. A value near 0.001 is
 then off by about 1 %, and smaller ones by more. Values around 0.02, as in
 the cosine transform example, are still fine.
@@ -436,6 +442,37 @@ If you cannot be sure it will, scale each sample by its own values. The
 Raman example does that: it maps each spectrum to [−1, 1] by the
 spectrum's own minimum and maximum, scales the target with the same two
 numbers, and uses them to convert the output back to counts.
+
+### Placing your data
+
+Each vertex is connected only to the vertices whose numbers differ from its
+own in one bit. In plain order, values 7 and 8 sit side by side in your data
+but not on the cube: their numbers differ in four bits.
+
+**Gray code order** fixes that. It puts value `i` on vertex `i XOR (i >> 1)`,
+and then values that are side by side are always connected. The Raman
+example uses it, and it is a good start for any series:
+
+```cpp
+std::vector<float> field(core->N(), 0.f);
+for (size_t i = 0; i < values.size(); ++i)
+    field[i ^ (i >> 1)] = values[i];               // and the target the same way
+// ... run it, then read the output back in your own order:
+std::vector<float> result(values.size());
+for (size_t i = 0; i < result.size(); ++i)
+    result[i] = core->Output()[i ^ (i >> 1)];
+```
+
+For an image whose sides are powers of two, do the same for the row number
+and for the column number, and put the row's bits in front of the column's.
+`Embedding` in `examples/common/` does both; copy it if it helps.
+
+**Data that does not fill the cube.** Pick the smallest `dim` that holds it,
+or a larger one, and give the vertices left over zeros as input. In the
+target, give them zeros too. If your data sits on the first vertices, you
+can pass a shorter target instead, and the vertices left over are free for
+the network to use. Gray code order puts it there when its length is a power
+of two. See [Outputs and targets](#outputs-and-targets).
 
 ### Outputs and targets
 
@@ -605,12 +642,14 @@ the datasets described in [examples/README.md](../examples/README.md).
 | N | Vertex count, N = 2<sup>dim</sup>. |
 | vertex | A cube address, an integer 0 .. N−1. Its neighbors are the dim addresses that differ from it in one bit. |
 | field | N floats, one per vertex. Inputs, outputs and full-length targets are fields. |
-| depth, z_max | A depth is one layer: every vertex computes a new value from its neighbors and itself. A pass runs z_max of them. |
-| lookback, gather_span | Each depth reads values from the last `gather_span` layers (2 to 6), not only the one before it. The input counts as one of them. |
-| self-tap | Each vertex's read of its own value, from every layer in the lookback. Its weights, one number per depth and lookback step, are shared by all vertices. |
-| axis | One of the dim directions of the cube. The neighbor along axis a differs in bit a. |
-| scale | A trained number per depth, axis and lookback step, shared by all vertices. A weight's value is scale × stored / 32768. |
+| layer, z_max | In one layer, every vertex computes a new value from its neighbors and itself. A pass runs z_max of them. The code calls a layer a depth. |
+| lookback, gather_span | Each layer reads values from the last `gather_span` layers (2 to 6), not only the one before it. The input counts as one of them. |
+| self-tap | Each vertex's read of its own value, from every layer in the lookback. Its weights, one number per layer and field, are shared by all vertices. |
+| bit, axis | Each vertex has one neighbor for each of the dim bits of its number. The code calls a bit an axis. |
+| tap | One field in the lookback, as the code calls it. |
+| Gray code order | Value i goes on vertex `i XOR (i >> 1)`. Values that are side by side then land on neighboring vertices. |
+| scale | A trained number per layer, bit and field, shared by all vertices. A weight's value is scale × stored / 32768. |
 | shared numbers | The scales and the self-tap numbers together: `Shared()`. |
-| batch | The samples one `Step` trains on. |
+| batch, epoch | An epoch is one pass over all the training samples. A batch is the samples one `Step` trains on. |
 | striped target | A class target on all N vertices: vertex v belongs to class v % num_classes; +1 on the correct class's vertices, −1 on the others. |
 | short target | A class target on the first num_classes vertices only: +1 at the label, −1 elsewhere. |

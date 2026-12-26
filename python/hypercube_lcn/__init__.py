@@ -455,7 +455,7 @@ class LCN:
     def __getstate__(self) -> dict:
         """Serialize constructor config + weights.
 
-        Optimizer state (running averages, best snapshot) is **not** saved.
+        Optimizer state (the running averages) is **not** saved.
         """
         return {
             "_version": self._PERSISTENCE_VERSION,
