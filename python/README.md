@@ -25,8 +25,8 @@ Shown in this repository:
 
 | Data | Task | Result |
 |------|------|--------|
-| Spectra, 2048 values | [Raman baseline extraction](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaseline/README.md) | Validation error 1.45 raw counts, or 1.33 with [a larger cube](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaselineNarrowIO/README.md) |
-| Small images | [MNIST digits](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/mnist/README.md) | 99.32 % test accuracy |
+| Spectra, 2048 values | [Raman baseline extraction](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaseline/README.md) | Validation error 1.45 raw counts, or 1.34 with [a larger cube](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaselineNarrowIO/README.md) |
+| Small images | [MNIST digits](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/mnist/README.md) | 99.25 % test accuracy |
 | Signals, 1,024 values | [Learning a cosine transform](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/dct/README.md) from examples | Error 0.0013, where 1.0 means nothing was learned |
 
 By the same reasoning it should suit other measurements taken on a fixed
@@ -172,8 +172,7 @@ the totals shrink by less. On small cubes the fields are the larger part.
 
 The two-byte total also has the optimizer's four floats for each vertex
 and layer, 75.5 MB at dim 18. The fields grow with the batch: batches of 8
-need a quarter as much. Keeping the best epoch (`restore_best`) adds 2
-bytes for each weight, or 4 with float weights.
+need a quarter as much.
 
 **Running,** 16 or more samples in a call:
 
@@ -304,7 +303,7 @@ you see only blue, the extract and the true baseline agree.
 
 A second experiment runs a dim-12 cube, so that half the vertices
 carry neither input nor target (free hidden units). It scores
-**1.25 / 1.33** and trains in **3 minutes 55 seconds**. The write-ups
+**1.25 / 1.34** and trains in **3 minutes 55 seconds**. The write-ups
 are
 [examples/RamanBaseline/](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaseline/README.md) and
 [examples/RamanBaselineNarrowIO/](https://github.com/dliptak001/HypercubeLCN/blob/main/examples/RamanBaselineNarrowIO/README.md).
@@ -401,7 +400,7 @@ fields = rng.uniform(-1, 1, (256, N)).astype(np.float32)
 targets = 0.5 * (fields + fields[:, np.arange(N) ^ 1])
 
 net = hl.LCN(dim=dim, gather_span=3,
-             lr=1e-2, lr_min_frac=0.01, restore_best=True)
+             lr=1e-2, lr_min_frac=0.01)
 net.fit(fields, targets, epochs=40, batch_size=16, verbose=True)
 
 prediction = net.forward(fields[0])   # (N,) float32
@@ -422,15 +421,12 @@ for epoch in range(epochs):
     for start in range(0, count, batch_size):
         stop = start + batch_size
         net.step(fields[start:stop], targets[start:stop])  # one batch
-    net.observe(val_metric, epoch)        # lower is better
-net.restore_best()
 ```
 
-`fit` differs from this loop in three ways:
+`fit` differs from this loop in two ways:
 
 - It reshuffles the samples every epoch.
 - It drops a tail that cannot fill a batch.
-- The score it gives `observe` is the epoch's mean training loss.
 
 ---
 
@@ -438,8 +434,8 @@ net.restore_best()
 
 - **One class.** `hypercube_lcn.LCN` runs the network, trains it, and
   saves and loads it.
-- **`fit`.** One call trains on a sample set: shuffling, batching, the
-  learning-rate decay, and keeping the best epoch.
+- **`fit`.** One call trains on a sample set: shuffling, batching, and
+  the learning-rate decay.
 - **Your own loop.** `step` trains on one batch, and `set_epoch` sets
   the learning rate.
 - **Threads.** `threads=4` trains and runs on four. The results are the
@@ -448,7 +444,7 @@ net.restore_best()
   weight, plus the batch's own fields. See
   [Two-byte weights](#two-byte-weights).
 - **Few settings.** Training has three: `lr`, `lr_min_frac` and
-  `lr_decay_epochs`, plus a switch to keep the best epoch.
+  `lr_decay_epochs`.
 - **Sizes.** dim 7 to 24, with N = 2<sup>dim</sup> values per sample; `z_max`
   depths (default: dim); lookback `gather_span` 2 to 6.
 - **Inputs in [−1, 1], required.** You scale the inputs and targets, and

@@ -31,7 +31,7 @@
 ///
 /// Reference run (60 epochs, batch 96, clean test; details in README.md) —
 /// DualPlaneResize + aug + zero-centered fields + striped readout:
-///   z_max 10: 99.32 % test / 99.46 % train, best epoch 46, 5.0 min on 4
+///   z_max 10: 99.25 % test / 99.51 % train, 5.0 min on 4
 ///   threads plus the side thread
 ///
 /// Optional test-only added noise on the input field, after the [0, 1]
@@ -40,8 +40,8 @@
 /// kTestNoiseSweep / Start / End / Step. Off = clean test. On = train once,
 /// then score sigma = start, start+step, ... while <= end and print a table.
 ///
-/// Test accuracy is scored every epoch and is the restore-best metric, so
-/// the final test accuracy is a selection score, not a fully held-out one.
+/// Test accuracy is scored every epoch, to follow the training. The run ends
+/// on the last epoch's weights.
 ///
 /// Data: C:\HypercubeAI\data\mnist (uncompressed MNIST IDX files).
 
@@ -134,7 +134,6 @@ static TrainingConfig MakeTrainConfig()
         .lr = 1e-2f,
         .lr_min_frac = 0.01f,
         .lr_decay_epochs = 0, // 0 = the num_epochs SetEpoch gets (kEpochs)
-        .restore_best = true,
     };
 }
 
@@ -295,8 +294,7 @@ static void MakeTarget(int label, std::span<float> y)
 }
 
 /// Train for kEpochs with per-epoch augmentation, scoring clean test
-/// accuracy after every epoch; that error rate is the restore-best
-/// metric. Ends on the best epoch's weights when restore_best is on.
+/// accuracy after every epoch. Ends on the last epoch's weights.
 static void TrainClassifier(Core& core, Training& train,
                             const lcn_ex::MnistSet& train_set,
                             const hcnn::SpatialAugmenter& aug,
@@ -371,10 +369,7 @@ static void TrainClassifier(Core& core, Training& train,
         std::printf("epoch=%d/%d train_loss=%.6f test_acc=%.4f\n",
                     epoch, kEpochs, mean_loss, acc);
         std::fflush(stdout);
-        // restore_best wants lower-is-better; feed it the error rate.
-        train.Observe(static_cast<float>(1.0 - acc), epoch);
     }
-    train.RestoreBest();
 }
 
 // =============================================================================
@@ -573,12 +568,6 @@ int main()
         const double train_secs =
             std::chrono::duration<double>(t1 - t0).count();
         std::printf("trained time=%.1fs\n", train_secs);
-        if (train_cfg.restore_best && train.HasBest())
-        {
-            std::printf("restore_best epoch=%d error=%.4f\n",
-                        train.BestEpoch(),
-                        static_cast<double>(train.BestMetric()));
-        }
         std::fflush(stdout);
 
         const double train_acc =

@@ -171,12 +171,9 @@ void BaselineExtractor::Train(const RamanSplit& split, EpochTick tick)
         }
         const auto mean_loss =
             static_cast<float>(loss_sum / static_cast<double>(n_use));
-        float metric = mean_loss;
         if (tick)
-            metric = tick(epoch, mean_loss);
-        train_->Observe(metric, epoch);
+            tick(epoch, mean_loss);
     }
-    train_->RestoreBest();
 }
 
 void BaselineExtractor::PredictEach(

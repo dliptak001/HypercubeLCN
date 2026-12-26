@@ -357,48 +357,26 @@ def test_per_sample_calls_are_gone(name):
     assert not hasattr(make_net(), name)
 
 
-def test_restore_best():
+@pytest.mark.parametrize("name", [
+    "observe", "restore_best", "has_best", "best_epoch", "best_metric"])
+def test_best_epoch_calls_are_gone(name):
+    assert not hasattr(make_net(), name)
+
+
+def test_reset_starts_training_over():
     rng = np.random.default_rng(1)
-    net = make_net(restore_best=True)
+    x = rng.uniform(-1, 1, (4, make_net().N)).astype(np.float32)
+    net, twin = make_net(), make_net()
     w0, s0 = net.weights, net.shared
-    net.observe(1.0, 0)
-    assert net.has_best and net.best_epoch == 0
-    # worsen the weights, then a worse metric must NOT snapshot
-    net.load_weights(random_weights(net, rng), 2 * s0)
-    net.observe(2.0, 1)
-    assert net.best_epoch == 0
-    net.restore_best()
-    np.testing.assert_array_equal(net.weights, w0)
-    np.testing.assert_array_equal(net.shared, s0)
-
-
-def test_reset_clears_optimizer():
-    net = make_net(restore_best=True)
-    net.observe(1.0, 3)
-    assert net.has_best
+    for _ in range(3):
+        net.step(x, x)
+    net.load_weights(w0, s0)
     net.reset()
-    assert not net.has_best
-    assert net.best_epoch == -1
-    assert net.best_metric == float("inf")
-
-
-def test_no_best_before_any_observe():
-    net = make_net(restore_best=True)
-    assert not net.has_best
-    assert net.best_epoch == -1
-    assert net.best_metric == float("inf")
-
-
-def test_observe_ignores_non_finite_metrics():
-    net = make_net(restore_best=True)
-    for bad in (float("nan"), float("inf"), float("-inf")):
-        net.observe(bad, 0)
-        assert not net.has_best
-    net.observe(1.0, 1)
-    assert net.has_best and net.best_epoch == 1
-    for bad in (float("nan"), float("inf"), float("-inf")):
-        net.observe(bad, 2)
-        assert net.best_epoch == 1 and net.best_metric == 1.0
+    for _ in range(3):
+        net.step(x, x)
+        twin.step(x, x)
+    np.testing.assert_array_equal(net.weights, twin.weights)
+    np.testing.assert_array_equal(net.shared, twin.shared)
 
 
 # ── Weights / persistence ──

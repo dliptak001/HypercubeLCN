@@ -8,7 +8,7 @@
 - Train the two-byte weights directly, without a float copy. Changes smaller than one stored step are rounded up or down at random, so that they still add up. The random numbers follow from the seed, so a run can be repeated exactly, and the result is still the same for any number of threads.
 - Keep one byte of optimizer state for each weight, the direction it has been moving in, where Adam's two running averages took eight. As in 2.0.0, the gradient is never stored.
 - Speed: a forward pass reads half as many bytes of weights, and training moves a quarter as many, counting what the optimizer keeps. At dim 11 and 12 training takes about as long as with 2.0.0. Larger cubes have not been compared.
-- Accuracy: the Raman and MNIST examples score slightly better than with 2.0.0. The Walsh-Hadamard transform scores worse. The numbers are below.
+- Accuracy: the Raman examples score better than with 2.0.0, and MNIST about the same. The Walsh-Hadamard transform scores worse. The numbers are below.
 
 Memory for training in batches of 32, calculated, not measured, for `z_max` = dim and a lookback of 4. It leaves out your own data. The batch's fields are floats in both versions, so the totals shrink by less than the weights do. 1 MB is 1,000,000 bytes.
 
@@ -31,7 +31,8 @@ The READMEs and both SDK guides have this table, and one for running a network.
 
 ### What you need to change
 - Retrain saved models. The Python package refuses older pickles, and the Raman examples refuse older `.w` files, each with a message that says to retrain.
-- Remove `beta1`, `beta2` and `eps`. Training has three settings left, `lr`, `lr_min_frac` and `lr_decay_epochs`, and the `restore_best` switch.
+- Remove `beta1`, `beta2` and `eps`. Training has three settings left: `lr`, `lr_min_frac` and `lr_decay_epochs`.
+- Remove `restore_best`. Training no longer keeps a copy of the best epoch's weights, which cost 2 more bytes for each weight; it ends on the last epoch. The setting is gone, and so are `Observe`, `RestoreBest`, `HasBest`, `BestEpoch` and `BestMetric`, and `observe`, `restore_best`, `has_best`, `best_epoch` and `best_metric` in Python. To keep an earlier epoch, copy the weights and shared numbers yourself.
 - Check your learning rate. The default `lr` is 0.01 (was 0.005), and a rate tuned for 2.0.0 may not be the best one now.
 - C++: `Core::Weights()` is a span of `int16_t` and holds the neighbor weights only. `Core::Shared()` holds the scales and the self-tap numbers. Save both, and pass both to `LoadWeights(weights, shared)`. `Training::Gradient` writes one value for each of the first, then one for each of the second.
 - C++: `Core`, `CoreConfig`, `Training`, `TrainingConfig` and `CosineLR` are now in the namespace `lcn`. Write `lcn::Core`, or add `using namespace lcn;`.
@@ -41,8 +42,9 @@ The READMEs and both SDK guides have this table, and one for running a network.
 
 ### Examples
 - The learning rate is 0.01, falling to 1 % of that, in both Raman examples and MNIST. It was 0.005, falling to 1 % for Raman and 5 % for MNIST.
-- Raman: validation RMSE is 1.446 at dim 11 (was 1.477) and 1.334 at dim 12 (was 1.451), with the same networks and seed. The run times and figures are updated to match.
-- MNIST: 99.32 % test accuracy (was 99.24 %), with the same network and seed.
+- All scores are now from the last epoch. The 2.0.0 scores beside them are from its best epoch.
+- Raman: validation RMSE is 1.447 at dim 11 (was 1.477) and 1.336 at dim 12 (was 1.451), with the same networks and seed. The run times and figures are updated to match.
+- MNIST: 99.25 % test accuracy (was 99.24 %), with the same network and seed.
 - New: `lcn_dct` learns a cosine transform of 1,024 values from examples. It makes its own data, random signals and their exact transforms. Its error on random signals it did not train on is 0.0013, where 1.0 means nothing was learned.
 
 ### Comparison with Butterfly networks

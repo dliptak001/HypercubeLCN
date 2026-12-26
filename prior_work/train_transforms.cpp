@@ -211,8 +211,7 @@ int Main(int argc, char** argv)
         .dim = kDim, .seed = seed, .z_max = kLayers, .gather_span = kSpan,
         .threads = kThreads, .pin_threads = true});
     const TrainingConfig cfg{.lr = static_cast<float>(lr),
-                             .lr_min_frac = static_cast<float>(min_frac),
-                             .restore_best = true};
+                             .lr_min_frac = static_cast<float>(min_frac)};
     Training train(*core, cfg);
 
     const size_t nw = core->Threads();
@@ -233,6 +232,8 @@ int Main(int argc, char** argv)
     std::vector<double> curve;
     double best = 0.0;
     int best_epoch = -1;
+    std::vector<int16_t> best_w; // the best epoch's weights
+    std::vector<float> best_shared;
     bool ok = true;
     const auto t0 = std::chrono::steady_clock::now();
     const auto elapsed = [&] {
@@ -260,11 +261,12 @@ int Main(int argc, char** argv)
             break;
         }
         curve.push_back(score);
-        train.Observe(static_cast<float>(score), epoch);
         if (best_epoch < 0 || score < best)
         {
             best = score;
             best_epoch = epoch;
+            best_w.assign(core->Weights().begin(), core->Weights().end());
+            best_shared.assign(core->Shared().begin(), core->Shared().end());
         }
         Say("epoch=%d/%d lr=%.3g val_rmse=%.6f t=%.1fs", epoch, epochs,
             static_cast<double>(train.Lr()), score, elapsed());
@@ -279,7 +281,7 @@ int Main(int argc, char** argv)
     double fit_rmse = 0.0;
     if (ok)
     {
-        train.RestoreBest();
+        core->LoadWeights(best_w, best_shared);
         fit_rmse = Rmse(*core, fit, scale);
         Say("done in %.1fs  best_epoch=%d  train_rmse=%.6f  val_rmse=%.6f",
             seconds, best_epoch, fit_rmse, best);

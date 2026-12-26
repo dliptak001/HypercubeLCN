@@ -18,7 +18,7 @@ EPOCHS = 40
 rng = np.random.default_rng(0)
 
 net = hl.LCN(dim=DIM, gather_span=3,
-             lr=1e-2, lr_min_frac=0.01, restore_best=True)
+             lr=1e-2, lr_min_frac=0.01)
 n = net.N
 
 def make_set(count):

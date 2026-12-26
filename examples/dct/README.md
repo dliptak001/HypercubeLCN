@@ -22,7 +22,7 @@ random numbers and computes their transforms exactly:
 | Set | Signals | Used for |
 |-----|---------|----------|
 | Training | 10,000 | Training the weights |
-| Validation | 2,000 | A score after every epoch, which decides the epoch that is kept |
+| Validation | 2,000 | A score after every epoch, to follow the training |
 | Test | 2,000 | One score at the end. It plays no part in any choice |
 
 ## From signal to field
@@ -74,7 +74,6 @@ The recorded run, with the settings above and seed 1:
 | Test error | **0.0013** |
 | Validation error | 0.0013 |
 | Training error | 0.0012 |
-| Kept epoch | 348, counting from 0, of 350 |
 | Training time | **3.0 min** on 8 threads of a laptop processor (Intel Core i9-13900HX) |
 
 The time includes scoring the 2,000 validation signals after every

@@ -93,7 +93,6 @@ inline lcn::TrainingConfig MakeTrainConfig()
         .lr = 1e-2f,
         .lr_min_frac = 0.01f, // 1 = constant.
         .lr_decay_epochs = 0, // 0 = the num_epochs Train passes (kEpochs)
-        .restore_best = true,
     };
 }
 
@@ -112,9 +111,7 @@ class BaselineExtractor
 public:
     /// Called after every epoch with the training loss: the mean over
     /// spectra of 0.5 * SSE, in normalized units.
-    /// Returns the metric fed to restore-best (lower wins); the Raman
-    /// mains return eval RMSE in counts.
-    using EpochTick = float (*)(int epoch, float train_loss);
+    using EpochTick = void (*)(int epoch, float train_loss);
 
     /// Same as BaselineExtractor(MakeCoreConfig(), MakeTrainConfig(),
     /// MakeGridConfig()).
@@ -150,12 +147,11 @@ public:
     [[nodiscard]] const lcn::Core& core() const { return *core_; }
 
     /// @brief Train for kEpochs on @p split, batch kBatch, shuffled with
-    /// kShuffleSeed, then restore the best epoch if restore_best is on.
+    /// kShuffleSeed. Ends on the last epoch's weights.
     ///
     /// A tail that cannot fill a batch is dropped each epoch. The loss is
     /// over the kN bins only; on a larger cube the remaining grid cells
-    /// are zero-fed and unconstrained. Without @p tick the restore-best
-    /// metric is the training loss.
+    /// are zero-fed and unconstrained.
     /// @throws std::invalid_argument on an empty or inconsistent split.
     void Train(const RamanSplit& split, EpochTick tick = nullptr);
 
@@ -172,10 +168,6 @@ public:
     ///         @p sink throws.
     void PredictEach(const RamanSplit& split,
                      const std::function<void(size_t, std::span<const float>)>& sink);
-
-    [[nodiscard]] bool HasBest() const { return train_->HasBest(); }
-    [[nodiscard]] int BestEpoch() const { return train_->BestEpoch(); }
-    [[nodiscard]] float BestMetric() const { return train_->BestMetric(); }
 
     /// @brief Write @p path_stem + ".w": format LCN5, recording dim,
     /// z_max, gather_span, and the placement (embed and shape) before the

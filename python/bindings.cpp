@@ -122,19 +122,17 @@ PYBIND11_MODULE(_core, m)
     // holds a bare reference, so the Core must outlive the Training.
     py::class_<Training>(m, "_Training")
         .def(py::init([](Core& core, float lr, float lr_min_frac,
-                         int lr_decay_epochs, bool restore_best) {
+                         int lr_decay_epochs) {
             TrainingConfig cfg;
             cfg.lr              = lr;
             cfg.lr_min_frac     = lr_min_frac;
             cfg.lr_decay_epochs = lr_decay_epochs;
-            cfg.restore_best    = restore_best;
             return std::make_unique<Training>(core, cfg);
         }),
             py::arg("core"),
             py::arg("lr")              = 1e-2f,
             py::arg("lr_min_frac")     = 1.0f,
             py::arg("lr_decay_epochs") = 0,
-            py::arg("restore_best")    = false,
             py::keep_alive<1, 2>())
 
         .def("step", [](Training& self, FloatArray inputs, FloatArray targets) {
@@ -172,29 +170,9 @@ PYBIND11_MODULE(_core, m)
              "length is lr_decay_epochs when > 0, else num_epochs. Call "
              "once at the start of the epoch.")
 
-        .def("observe", [](Training& self, float metric, int epoch) {
-            // A new best copies the full weight vector — release the GIL
-            // like the other weight-sized operations.
-            py::gil_scoped_release release;
-            self.Observe(metric, epoch);
-        }, py::arg("metric"), py::arg("epoch"),
-           "Snapshot weights on a strict new low metric; non-finite metrics "
-           "are ignored. No-op unless restore_best is on.")
-
-        .def("restore_best", &Training::RestoreBest,
-             "Write the best-metric snapshot back into the core (no-op if "
-             "restore_best is off or there is none). The running averages "
-             "are not rewound.")
-
         .def("reset", &Training::Reset,
-             "Clear the running averages, step count and the best snapshot, and "
-             "set lr back to its start. Core weights are untouched.")
+             "Clear the running averages and step count, and set lr back to "
+             "its start. Core weights are untouched.")
 
-        .def_property_readonly("lr", &Training::Lr)
-        .def_property_readonly("has_best", &Training::HasBest)
-        .def_property_readonly("best_epoch", &Training::BestEpoch)
-        .def_property_readonly("best_metric", &Training::BestMetric)
-        .def_property_readonly("restore_best_enabled", [](const Training& self) {
-            return self.Config().restore_best;
-        });
+        .def_property_readonly("lr", &Training::Lr);
 }

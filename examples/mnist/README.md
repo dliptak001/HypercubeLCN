@@ -57,7 +57,7 @@ of [lcn_mnist.cpp](lcn_mnist.cpp):
 | Setting | What it controls |
 |---------|------------------|
 | `MakeCoreConfig()` | The network: dim, `z_max`, `gather_span`, seed |
-| `MakeTrainConfig()` | The learning rate and its decay, and `restore_best` |
+| `MakeTrainConfig()` | The learning rate and its decay |
 | `kEpochs`, `kBatch` | Epoch count and batch size |
 | `kThreads` | Threads the network trains and scores on, 4 by default. One more prepares the next batch of images. 0 means half the logical CPUs. The results are the same for any number. On Windows, on a processor with fast and slow cores, each thread is pinned to a fast core of its own |
 | `kAugEnabled`, `kAug…` | Augmentation on or off, and its ranges |
@@ -65,7 +65,7 @@ of [lcn_mnist.cpp](lcn_mnist.cpp):
 | `kTestNoiseSweep` | When true, the trained network is also scored on test images with added noise, at a range of noise levels |
 
 Each epoch prints the training loss and the test accuracy. The last
-lines give the kept epoch and the final training and test accuracy.
+lines give the final training and test accuracy.
 
 ## Results
 
@@ -75,20 +75,18 @@ The recorded run:
   234791766227647176; 901,120 weights, stored in two bytes each, and
   480 numbers that all vertices share.
 - **Training:** 60 epochs, batch 96, learning rate 1e-2 falling to 1 %
-  of that, `restore_best` on.
+  of that.
 - **Input:** augmentation on, fields rescaled to [0, 1].
 
 | Metric | Value |
 |--------|-------|
-| Test accuracy | **99.32 %** |
-| Train accuracy | 99.46 % |
-| Kept epoch | 46, counting from 0, of 60 |
+| Test accuracy | **99.25 %** |
+| Train accuracy | 99.51 % |
 | Training time | **5.0 min** on 4 threads of a laptop processor (Intel Core i9-13900HX), plus one thread that prepares the images |
 
-The time includes scoring the 10,000 test images after every epoch. That
-score also decides which epoch is kept, so the test accuracy may be
-slightly better than it would be on images that played no part in that
-choice.
+The time includes scoring the 10,000 test images after every epoch. The
+same images were used to choose the settings, so the test accuracy may be
+slightly better than on new ones.
 
 For comparison, typical MNIST test accuracies are about 92 % for
 logistic regression, 98 % for a good MLP, and 99.3 % for a small CNN.
@@ -104,4 +102,3 @@ logistic regression, 98 % for a good MLP, and 99.3 % for a small CNN.
 | z_max | Number of depths (layers). |
 | gather_span | The lookback: how many of the most recent layers each depth reads. |
 | DualPlaneResize | The `SpatialEmbedder` mode used here: a resized ink plane plus a gradient-magnitude plane. |
-| restore_best | Keep the weights of the epoch with the best score, here the test accuracy. |

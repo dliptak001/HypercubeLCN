@@ -19,8 +19,8 @@ Shown in this repository:
 
 | Data | Task | Result |
 |------|------|--------|
-| Spectra, 2048 values | [Raman baseline extraction](examples/RamanBaseline/README.md) | Validation error 1.45 raw counts, or 1.33 with [a larger cube](examples/RamanBaselineNarrowIO/README.md) |
-| Small images | [MNIST digits](examples/mnist/README.md) | 99.32 % test accuracy |
+| Spectra, 2048 values | [Raman baseline extraction](examples/RamanBaseline/README.md) | Validation error 1.45 raw counts, or 1.34 with [a larger cube](examples/RamanBaselineNarrowIO/README.md) |
+| Small images | [MNIST digits](examples/mnist/README.md) | 99.25 % test accuracy |
 | Signals, 1,024 values | [Learning a cosine transform](examples/dct/README.md) from examples | Error 0.0013, where 1.0 means nothing was learned |
 
 By the same reasoning it should suit other measurements taken on a fixed
@@ -182,8 +182,7 @@ the totals shrink by less. On small cubes the fields are the larger part.
 
 The two-byte total also has the optimizer's four floats for each vertex
 and layer, 75.5 MB at dim 18. The fields grow with the batch: batches of 8
-need a quarter as much. Keeping the best epoch (`restore_best`) adds 2
-bytes for each weight, or 4 with float weights.
+need a quarter as much.
 
 **Running,** 16 or more samples in a call:
 
@@ -208,10 +207,11 @@ training moves a quarter as many, counting what the optimizer keeps. At dim
 faster: it takes about as long as with float weights. Larger cubes have
 not been compared.
 
-**Accuracy.** The Raman and MNIST examples score slightly better than they
-did with float weights, each version at its own learning rate. The
-Walsh-Hadamard transform in the [Butterfly comparison](docs/LCN_vs_Butterfly.md) scores
-worse, 0.024 against 0.011.
+**Accuracy.** Compared with float weights, each version at its own learning
+rate, the Raman examples score better and MNIST about the same. The
+Walsh-Hadamard transform in the
+[Butterfly comparison](docs/LCN_vs_Butterfly.md) scores worse, 0.024
+against 0.011.
 
 **What is not new.** Training in 16-bit numbers with random rounding goes
 back to [Gupta et al., ICML 2015](https://arxiv.org/abs/1502.02551), and
@@ -352,7 +352,7 @@ vertices are both input and output. A second experiment keeps the
 the vertices. The other 2048 are fed zeros and have no target in the
 loss: free hidden units.
 
-Result: **1.25 training / 1.33 validation**, 8 % below the dim-11
+Result: **1.25 training / 1.34 validation**, 8 % below the dim-11
 baseline. The network has 1,179,960 weights. It trains in
 **3 minutes 55 seconds** on the same eight threads. The write-up is
 [`examples/RamanBaselineNarrowIO/`](examples/RamanBaselineNarrowIO/README.md).

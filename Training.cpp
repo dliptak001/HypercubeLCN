@@ -54,8 +54,7 @@ float CosineLR(float lr_max, float lr_min, int epoch, int num_epochs)
 }
 
 Training::Training(Core& core, const TrainingConfig& cfg)
-    : core_(core), cfg_(cfg), lr_(cfg.lr),
-      best_metric_(std::numeric_limits<float>::infinity())
+    : core_(core), cfg_(cfg), lr_(cfg.lr)
 {
     if (!FiniteBits(cfg.lr) || !(cfg.lr > 0.f))
         throw std::invalid_argument("Training::Training lr must be finite and > 0");
@@ -441,11 +440,6 @@ void Training::Reset()
     std::ranges::fill(shared_v_, 0.0);
     t_ = 0;
     lr_ = cfg_.lr;
-    best_w_.clear();
-    best_shared_.clear();
-    has_best_ = false;
-    best_metric_ = std::numeric_limits<float>::infinity();
-    best_epoch_ = -1;
 }
 
 void Training::SetEpoch(int epoch, int num_epochs)
@@ -457,33 +451,6 @@ void Training::SetEpoch(int epoch, int num_epochs)
         return;
     }
     lr_ = CosineLR(cfg_.lr, cfg_.lr * cfg_.lr_min_frac, epoch, decay_epochs);
-}
-
-void Training::Observe(float metric, int epoch)
-{
-    if (!cfg_.restore_best)
-        return;
-    if (!FiniteBits(metric))
-        return;
-    if (!(metric < best_metric_))
-        return;
-    // The only step that can run out of memory comes first, so a snapshot
-    // is replaced whole or not at all.
-    best_w_.reserve(core_.w_.size());
-    best_shared_.reserve(core_.shared_.size());
-    const auto w = core_.Weights();
-    best_w_.assign(w.begin(), w.end());
-    best_shared_ = core_.shared_;
-    has_best_ = true;
-    best_metric_ = metric;
-    best_epoch_ = epoch;
-}
-
-void Training::RestoreBest()
-{
-    if (!cfg_.restore_best || !has_best_)
-        return;
-    core_.LoadWeights(best_w_, best_shared_);
 }
 
 } // namespace lcn

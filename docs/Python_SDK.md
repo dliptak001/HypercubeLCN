@@ -184,7 +184,7 @@ fields = rng.uniform(-1, 1, (256, N)).astype(np.float32)   # MUST be in [-1, 1]
 targets = (0.5 * (fields + fields[:, np.arange(N) ^ 1])).astype(np.float32)
 
 net = hl.LCN(dim=dim, gather_span=3,
-             lr=1e-2, lr_min_frac=0.01, restore_best=True)
+             lr=1e-2, lr_min_frac=0.01)
 net.fit(fields, targets, epochs=40, batch_size=16, verbose=True)
 
 prediction = net.forward(fields[0])   # (N,) float32; new inputs MUST be in [-1, 1] too
@@ -203,22 +203,23 @@ for epoch in range(epochs):
     for start in range(0, count, batch_size):
         stop = start + batch_size
         net.step(fields[start:stop], targets[start:stop])  # one batch
-    net.observe(val_metric, epoch)        # lower is better
-net.restore_best()
 ```
 
-`fit` differs from this loop in three ways:
+`fit` differs from this loop in two ways:
 
 - It reshuffles the samples every epoch.
 - It drops a tail that cannot fill a batch. A sample set smaller than
   one batch is used whole.
-- The score it gives `observe` is the epoch's mean training loss. So with
-  `restore_best` on, `fit` ends on the epoch with the lowest training
-  loss. To pick the epoch by a validation score, write the loop yourself.
 
-Calling `fit` again continues from the current weights, optimizer state
-and best-epoch record, and starts the learning-rate schedule over. Call
-`reset` first to clear all of that except the weights.
+Training ends with the weights of the last epoch. With a learning rate
+that falls to near zero, as here, that is nearly always as good as any
+epoch before it. To keep an earlier epoch, copy `weights` and `shared`
+yourself and give them back to `load_weights`. The copy costs 2 bytes for
+each weight.
+
+Calling `fit` again continues from the current weights and optimizer
+state, and starts the learning-rate schedule over. Call `reset` first to
+clear the optimizer state.
 
 Two rules the loop follows, which nothing enforces:
 
@@ -258,8 +259,6 @@ direction it has been moving in. On top of that come:
 - 4 × z_max × N floats for the usual sizes of errors and values
 - the batch's own fields: about (z_max + gather_span + 2) × N floats for
   each sample
-- with `restore_best`, 2 more bytes for each weight, once there is a best
-  epoch to keep
 
 A network that only runs `forward` needs the 2 bytes for each weight, plus
 the fields of up to 16 samples.
@@ -284,8 +283,7 @@ the totals shrink by less. On small cubes the fields are the larger part.
 
 The two-byte total also has the optimizer's four floats for each vertex
 and layer, 75.5 MB at dim 18. The fields grow with the batch: batches of 8
-need a quarter as much. Keeping the best epoch (`restore_best`) adds 2
-bytes for each weight, or 4 with float weights.
+need a quarter as much.
 
 **Running,** 16 or more samples in a call:
 
@@ -326,7 +324,6 @@ keyword-only.
 | `lr` | `float` | `1e-2` | The learning rate at the start of training. Finite, > 0. The Raman and MNIST examples use the default. If the loss jumps up early in training, try a lower value. |
 | `lr_min_frac` | `float` | `1.0` | The lowest learning rate, as a fraction of `lr`, **[0, 1]**. 1 means a constant rate. The Raman and MNIST examples use 0.01. |
 | `lr_decay_epochs` | `int` | `0` | How many epochs the learning rate takes to fall to its lowest value. 0 means use `fit`'s `epochs`, or the `num_epochs` you give `set_epoch`. |
-| `restore_best` | `bool` | `False` | Keep the weights of the best epoch. `fit` puts them back at the end; it judges by training loss. Turn it on for real runs. |
 | `threads` | `int` | `1` | Threads to train and run on. 0 means half the logical processors. See [Threads](#threads). |
 
 ### Methods
@@ -334,13 +331,11 @@ keyword-only.
 | Method | What it does |
 |--------|--------------|
 | `forward(x)` | Runs the network on one field or many, whose values **must all be in [−1, 1]** (not checked), and returns the output as a new float32 array. |
-| `fit(fields, targets, *, epochs, batch_size=32, shuffle_seed=1, verbose=False)` | Trains on the whole sample set. **Every value in `fields` must be in [−1, 1]**; this is not checked. It shuffles, batches, and sets the learning rate each epoch. Ends on the best epoch if `restore_best` is on. Returns `self`. |
+| `fit(fields, targets, *, epochs, batch_size=32, shuffle_seed=1, verbose=False)` | Trains on the whole sample set. **Every value in `fields` must be in [−1, 1]**; this is not checked. It shuffles, batches, and sets the learning rate each epoch. Ends on the last epoch's weights. Returns `self`. |
 | `step(fields, targets)` | Trains on one batch: one optimizer step. **Every value in `fields` must be in [−1, 1]**; this is not checked. The first step after construction, `load` or `reset` only measures how large the gradients are: it moves the shared numbers, but not `weights`. Returns 0.5 × the sum of squared error over the batch, taken before the step. |
 | `gradient(fields, targets)` | Returns `(loss, grad, shared_grad)`: the loss and gradient `step` would use for this batch. `grad` is in the same order as `weights`, and is for a weight's value, not for the stored number. `shared_grad` is in the same order as `shared`. Changes nothing. For checks and experiments; training does not need it. |
 | `load_weights(weights, shared)` | Replaces the whole network by another one's `weights` and `shared`. `weights` must be an int16 array. |
 | `set_epoch(epoch, num_epochs=0)` | Sets the learning rate for this epoch. It falls along a cosine curve from `lr` to `lr × lr_min_frac`, over `lr_decay_epochs` if that is set, else over `num_epochs`. With neither, the rate stays at `lr`. |
-| `observe(metric, epoch)` | Reports an epoch's score. Lower is better. Does nothing unless `restore_best` is on. |
-| `restore_best()` | Writes the best epoch's weights back into the network. |
 | `reset()` | Clears all training state, as if just constructed. The weights are untouched. |
 | `save(path)`, `LCN.load(path, *, threads=None)` | Saves and loads a model; see [Model persistence](#model-persistence). |
 
@@ -360,7 +355,6 @@ yourself.
 | `shared` | A copy of the numbers all vertices share, a float32 array of length (dim + 1) × gather_span × z_max: the scales, then the self-tap numbers. |
 | `threads` | The number of threads in use. |
 | `lr` | The learning rate now in effect. |
-| `has_best`, `best_epoch`, `best_metric` | Whether a best epoch has been recorded, and its epoch and score. Before any: `False`, `-1`, `inf`. |
 
 To see the weights as plain numbers, apply the scales:
 

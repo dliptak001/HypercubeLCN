@@ -221,21 +221,11 @@ Two rules the program follows, which nothing enforces:
 - **Scale every input to [−1, 1] yourself.** Nothing does it for you.
 - Call `SetEpoch` at the start of every epoch.
 
-### Keeping the best epoch
-
-The program above ends with the weights of the last epoch. To end with
-the best epoch instead, turn on `restore_best` and report a score each
-epoch:
-
-```cpp
-tcfg.restore_best = true;                  // before constructing Training
-
-// at the end of each epoch; a lower score is better
-train.Observe(validation_error, epoch);
-
-// after the last epoch
-train.RestoreBest();
-```
+Training ends with the weights of the last epoch. With a learning rate
+that falls to near zero, as here, that is nearly always as good as any
+epoch before it. To keep an earlier epoch, copy `Weights()` and `Shared()`
+yourself and give them back to `LoadWeights`. The copy costs 2 bytes for
+each weight.
 
 ### Using the trained network
 
@@ -277,7 +267,6 @@ struct TrainingConfig {
     float lr = 1e-2f;           // learning rate at the start (finite, > 0)
     float lr_min_frac = 1.f;    // lowest rate = lr * lr_min_frac; [0, 1]; 1 = constant
     int lr_decay_epochs = 0;    // epochs the lr decay takes; 0 = SetEpoch's num_epochs
-    bool restore_best = false;  // keep the weights of the best epoch
 };
 ```
 
@@ -289,7 +278,6 @@ struct TrainingConfig {
 | `seed` | Any value. A seed gives the same starting weights on every compiler and platform. |
 | `threads` | See [Threads](#threads). |
 | `lr`, `lr_min_frac` | The Raman and MNIST examples use 0.01 for both: the rate begins at 0.01 and falls to 1 % of that. If the loss jumps up early in training, try a lower `lr`. |
-| `restore_best` | Turn it on for real runs, and give `Observe` a validation score. |
 
 ### Core
 
@@ -318,9 +306,6 @@ an output confined to (−1, 1), apply `std::tanh` to `Output()` yourself.
 | `Gradient(inputs, targets, grad)` | Writes the gradient `Step` would use for this batch and returns the loss. `grad` holds one float for each of `Weights()`, then one for each of `Shared()`. A weight's gradient is for its value, not for the stored number. Changes nothing. For checks and experiments; training does not need it. |
 | `SetEpoch(epoch, num_epochs)` | Sets the learning rate for this epoch. It falls along a cosine curve from `lr` to `lr × lr_min_frac`, over `lr_decay_epochs` if that is set, else over `num_epochs`. With neither, the rate stays at `lr`. |
 | `Lr()` | The learning rate now in effect. |
-| `Observe(metric, epoch)` | Reports an epoch's score. Lower is better. Does nothing unless `restore_best` is on. |
-| `RestoreBest()` | Writes the best epoch's weights back into the `Core`. |
-| `HasBest()`, `BestEpoch()`, `BestMetric()` | Whether a best epoch has been recorded, and its epoch and score. |
 | `Reset()` | Returns the trainer to its just-constructed state. The weights are untouched. |
 | `Config()` | The `TrainingConfig` it was built with. |
 | `CosineLR(lr_max, lr_min, epoch, num_epochs)` | The formula `SetEpoch` uses, as a free function. |
@@ -378,8 +363,6 @@ that come:
 - 4 × z_max × N floats for the usual sizes of errors and values
 - the batch's own fields: about (z_max + gather_span + 2) × N floats for
   each sample
-- with `restore_best`, 2 more bytes for each weight, once there is a best
-  epoch to keep
 
 A network that only runs `Forward` needs the 2 bytes for each weight, plus
 the fields of up to 16 samples.
@@ -404,8 +387,7 @@ the totals shrink by less. On small cubes the fields are the larger part.
 
 The two-byte total also has the optimizer's four floats for each vertex
 and layer, 75.5 MB at dim 18. The fields grow with the batch: batches of 8
-need a quarter as much. Keeping the best epoch (`restore_best`) adds 2
-bytes for each weight, or 4 with float weights.
+need a quarter as much.
 
 **Running,** 16 or more samples in a call:
 
@@ -573,7 +555,6 @@ is first needed, so these can throw `std::bad_alloc` too:
 - `Forward`, at its first call or one with more samples than before
 - `Step` and `Gradient`, at the first call or one with a larger batch than
   before
-- `Observe`, at the first best epoch
 
 The weights then stay as they were.
 

@@ -33,13 +33,11 @@ inline void PrintCoreConfig(const lcn::Core& core)
 inline void PrintTrainingConfig(const lcn::TrainingConfig& t, int epochs, int batch)
 {
     std::printf(
-        "train: epochs=%d batch=%d lr=%.6g lr_min_frac=%.6g lr_decay_epochs=%d "
-        "restore_best=%s\n",
+        "train: epochs=%d batch=%d lr=%.6g lr_min_frac=%.6g lr_decay_epochs=%d\n",
         epochs, batch,
         static_cast<double>(t.lr),
         static_cast<double>(t.lr_min_frac),
-        t.lr_decay_epochs,
-        t.restore_best ? "true" : "false");
+        t.lr_decay_epochs);
     std::fflush(stdout);
 }
 

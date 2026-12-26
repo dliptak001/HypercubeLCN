@@ -15,7 +15,7 @@ Quick start::
     # fields: (num_samples, N) float32, every value in [-1, 1]
     # targets: (num_samples, N) float32, scaled to match
     net = hl.LCN(dim=11, gather_span=4,
-                 lr=1e-2, lr_min_frac=0.01, restore_best=True)
+                 lr=1e-2, lr_min_frac=0.01)
     net.fit(fields_train, targets_train, epochs=30, batch_size=48)
     outputs = net.forward(fields_test)       # (num_samples, N)
 
@@ -72,7 +72,7 @@ class LCN:
     here.
 
     Typical lifecycle: construct, :meth:`fit`, :meth:`forward`, or drive a
-    custom loop with :meth:`set_epoch` / :meth:`step` / :meth:`observe`.
+    custom loop with :meth:`set_epoch` / :meth:`step`.
 
     Parameters
     ----------
@@ -94,10 +94,6 @@ class LCN:
         Epochs for the rate to fall from ``lr`` to the floor; 0 = the
         ``num_epochs`` passed to :meth:`set_epoch` (``fit`` passes its
         ``epochs``).
-    restore_best : bool
-        Snapshot the weights on each new low metric passed to
-        :meth:`observe` and restore the best with :meth:`restore_best`.
-        :meth:`fit` observes its mean training loss. Default: False.
     threads : int
         Threads that training and :meth:`forward` run on. 0 = half the
         logical processors. Results are the same for any number. A small
@@ -130,7 +126,6 @@ class LCN:
         lr: float = 1e-2,
         lr_min_frac: float = 1.0,
         lr_decay_epochs: int = 0,
-        restore_best: bool = False,
         threads: int = 1,
     ):
         # Any integer type (a NumPy integer included), but not a float or
@@ -152,7 +147,6 @@ class LCN:
             "lr": lr,
             "lr_min_frac": lr_min_frac,
             "lr_decay_epochs": lr_decay_epochs,
-            "restore_best": restore_best,
             "threads": threads,
         }
         self._core = _Core(
@@ -161,7 +155,7 @@ class LCN:
         )
         self._train = _Training(
             self._core, lr=lr, lr_min_frac=lr_min_frac,
-            lr_decay_epochs=lr_decay_epochs, restore_best=restore_best,
+            lr_decay_epochs=lr_decay_epochs,
         )
 
     # ── Inference ──
@@ -234,12 +228,10 @@ class LCN:
         """Train on a sample set, batch by batch.
 
         Runs ``epochs`` passes: shuffle, then one :meth:`step` per batch.
-        With ``restore_best`` each epoch's mean training loss is observed
-        and the best weights are restored at the end; that is the training
-        loss, so for model selection on held-out data drive :meth:`observe`
-        yourself. Calling fit again continues from the current weights and
-        running averages, with the schedule and shuffle restarted (use
-        :meth:`reset` first for a fresh optimizer).
+        The network ends on the last epoch's weights. Calling fit again
+        continues from the current weights and running averages, with the
+        schedule and shuffle restarted (use :meth:`reset` first for a fresh
+        optimizer).
 
         Parameters
         ----------
@@ -307,8 +299,6 @@ class LCN:
             mean_loss = loss_sum / n_use
             if verbose:
                 print(f"epoch={epoch}/{epochs} train_loss={mean_loss:.6f}")
-            self._train.observe(mean_loss, epoch)
-        self._train.restore_best()
         return self
 
     # ── Training (custom loop) ──
@@ -360,22 +350,9 @@ class LCN:
         0 or 1 keeps ``lr``. Call once at the start of each epoch."""
         self._train.set_epoch(epoch, num_epochs)
 
-    def observe(self, metric: float, epoch: int) -> None:
-        """Report an epoch's metric (lower is better). On a strict new low,
-        snapshot the weights; ties keep the earlier epoch and non-finite
-        metrics are ignored. No-op unless ``restore_best`` is on."""
-        self._train.observe(float(metric), int(epoch))
-
-    def restore_best(self) -> None:
-        """Write the best-metric snapshot back into the network. No-op if
-        ``restore_best`` is off or nothing was snapshotted. The running
-        averages are not rewound."""
-        self._train.restore_best()
-
     def reset(self) -> None:
-        """Clear the training state: running averages and step count, the
-        learning rate (back to ``lr``), and the best snapshot. Weights are
-        untouched."""
+        """Clear the training state: running averages and step count, and
+        the learning rate (back to ``lr``). Weights are untouched."""
         self._train.reset()
 
     # ── Weights ──
@@ -462,21 +439,6 @@ class LCN:
     def lr(self) -> float:
         """Learning rate currently in effect (after set_epoch)."""
         return float(self._train.lr)
-
-    @property
-    def has_best(self) -> bool:
-        """True once observe() has snapshotted a best."""
-        return bool(self._train.has_best)
-
-    @property
-    def best_epoch(self) -> int:
-        """Epoch of the best snapshot; -1 if none."""
-        return int(self._train.best_epoch)
-
-    @property
-    def best_metric(self) -> float:
-        """Metric of the best snapshot; inf if none."""
-        return float(self._train.best_metric)
 
     def __repr__(self) -> str:
         return (

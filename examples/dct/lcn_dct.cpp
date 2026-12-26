@@ -32,8 +32,8 @@ using lcn::TrainingConfig;
 // numbers and their exact transforms.
 //
 // Three sets are made. The network trains on the first. After every epoch
-// it is scored on the second, and the best epoch is kept. The third is
-// used once, at the end, so its score played no part in any choice.
+// it is scored on the second. The third is used once, at the end, so its
+// score played no part in any choice.
 //
 // Errors are RMSE. The random signals have a size (root mean square) of
 // about 1, and the transform keeps it, so always answering zero scores 1.0.
@@ -80,7 +80,6 @@ static TrainingConfig MakeTrainConfig()
     return TrainingConfig{
         .lr = 8e-2f,
         .lr_min_frac = 5e-4f,
-        .restore_best = true,
     };
 }
 
@@ -198,12 +197,10 @@ static void Train(Core& core, Training& train, const FieldSet& data,
             train.Step(inputs, targets);
         }
         const double rmse = Rmse(core, val);
-        train.Observe(static_cast<float>(rmse), epoch);
         std::printf("epoch=%d/%d lr=%.3g val_rmse=%.6f\n", epoch, kEpochs,
                     static_cast<double>(train.Lr()), rmse);
         std::fflush(stdout);
     }
-    train.RestoreBest();
 }
 
 // Write one signal of a set, its exact transform and the network's, for
@@ -259,10 +256,8 @@ int main()
         const auto t1 = std::chrono::steady_clock::now();
         std::printf("trained time=%.1fs\n",
                     std::chrono::duration<double>(t1 - t0).count());
-        std::printf("restore_best epoch=%d val_rmse=%.6f\n", train.BestEpoch(),
-                    static_cast<double>(train.BestMetric()));
-        std::printf("train_rmse=%.6f test_rmse=%.6f\n", Rmse(*core, data),
-                    Rmse(*core, test));
+        std::printf("train_rmse=%.6f val_rmse=%.6f test_rmse=%.6f\n",
+                    Rmse(*core, data), Rmse(*core, val), Rmse(*core, test));
 
         WriteSignal(*core, test, 0);
         return 0;

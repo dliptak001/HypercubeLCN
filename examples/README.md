@@ -40,7 +40,6 @@ in `MakeCoreConfig()`, `MakeTrainConfig()` and `MakeGridConfig()`:
 
 - `z_max = 6`, `gather_span = 4`
 - learning rate `1e-2`, falling to 1 % of that
-- `restore_best` on
 - `kEpochs = 350`, `kBatch = 24`
 
 The write-up and results are in
@@ -52,7 +51,7 @@ The same task on a dim-12 cube. The spectrum uses 2048 of the 4096
 vertices. The other 2048 are free hidden units: their input is zero,
 and the loss ignores their output.
 
-It scores 1.334 validation RMSE against the baseline's 1.446, and
+It scores 1.336 validation RMSE against the baseline's 1.447, and
 trains in 3 min 55 s against 2 min 4 s.
 
 The write-up and results are in
@@ -74,7 +73,7 @@ the LCN:
 - **Noise sweep (optional):** scores the trained network on test images
   with increasing added noise.
 
-The recorded run scores 99.32 % test accuracy and trains in 5.0
+The recorded run scores 99.25 % test accuracy and trains in 5.0
 minutes. The write-up, the results and the data files it needs are in
 [mnist/README.md](mnist/README.md).
 
@@ -136,9 +135,8 @@ What a run does:
    spectrum.
 5. Prints the RMSE over the full training and validation splits.
 
-**Which epoch is kept.** The per-epoch validation RMSE is the score
-`restore_best` uses, so the run ends on the epoch with the lowest
-validation RMSE, not the last one.
+**Which epoch is kept.** The last one. The learning rate has fallen to 1 %
+of its start by then, and the score hardly changes any more.
 
 **The weight file.** Its path is `kRamanModelStem` plus `.w`, under
 `C:/HypercubeLCN/RamanModels/`. The file starts with a four-character
@@ -235,7 +233,6 @@ path; only its config and entry points are its own.
 | z_max | Number of depths (layers). |
 | gather_span | The lookback: how many of the most recent layers each depth reads. |
 | free hidden units | Vertices that carry neither input nor target: fed zeros, and ignored by the loss. |
-| restore_best | Keep the weights of the epoch with the lowest validation RMSE. |
 | shared numbers | The few trained numbers that all vertices share: `Core::Shared()`. |
 | .w file, LCN5 | The saved weights, and the four-character tag at the start of the file. |
 | DCT-II | The most common form of the discrete cosine transform. |

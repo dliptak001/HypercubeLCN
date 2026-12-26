@@ -40,14 +40,14 @@ spectra. Scores are RMSE in raw counts.
 
 | Split | RMSE |
 |-------|-----:|
-| Training | 1.381 |
-| Validation | 1.446 |
+| Training | 1.382 |
+| Validation | 1.447 |
 
 Training takes **2 min 4 s**. That is all 350 epochs on
 eight threads of a laptop processor (Intel Core i9-13900HX),
 and it includes scoring the validation set after every epoch. The
-validation score also decides which epoch is kept, so it may be slightly
-better than the score on spectra that played no part in that choice.
+same validation spectra were used to choose the settings, so the score may
+be slightly better than on new ones.
 
 The network has 540,672 weights, stored in two bytes each, and 288
 numbers that all vertices share.
@@ -57,7 +57,7 @@ subtracting it from a spectrum leaves pristine peaks.
 
 A dim-12 cube does better. It has 4096 vertices: the spectrum
 uses 2048 of them, and the other 2048 get no input and no target. It
-reaches **1.334** validation in 3 min 55 s. That experiment is
+reaches **1.336** validation in 3 min 55 s. That experiment is
 [RamanBaselineNarrowIO](../RamanBaselineNarrowIO/README.md).
 
 ### Against the fixed preprocessors
@@ -73,7 +73,7 @@ channel. Their scores are from the
 | HypercubeEtalon | readout only | 4.705 | 4.767 |
 | HypercubeCascade | readout only | 4.779 | 4.819 |
 | HypercubeWTF | readout only | 4.714 | 4.756 |
-| **HypercubeLCN** | **everything** | **1.381** | **1.446** |
+| **HypercubeLCN** | **everything** | **1.382** | **1.447** |
 
 ## The extracts
 
@@ -97,7 +97,6 @@ All of these are set in [BaselineExtractor.h](BaselineExtractor.h):
 | Weights | 540,672 (N × dim × gather_span × z_max), plus 288 shared numbers ((dim + 1) × gather_span × z_max) |
 | Training | 350 epochs, batch 24 |
 | Learning rate | 0.01, falling along a cosine curve to 1 % of that over the full run |
-| Kept epoch | `restore_best` on |
 | Threads | `kThreads = 8`. `0` means half the logical CPUs. The results are the same for any number. On Windows, on a processor with fast and slow cores, each thread is pinned to a fast core of its own, which keeps run times steady |
 
 ## Dataset
@@ -154,4 +153,3 @@ they are scored.
 | self-tap | Each vertex's read of its own value, through one trained number per layer and lookback step that all vertices share. |
 | shared numbers | The scales that turn stored weights into their values, and the self-tap numbers. All vertices share them. |
 | LCOHard | The Raman dataset: 10,000 training spectra and 2,000 validation spectra. |
-| restore_best | Keep the weights of the epoch with the lowest validation RMSE, not the last epoch. |

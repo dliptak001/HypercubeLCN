@@ -9,7 +9,7 @@ neither. "Narrow IO" means the input and output use only part of the
 cube. The question is whether those extra vertices train, and whether
 they help.
 
-They do: validation RMSE falls from 1.446 to 1.334, an 8 %
+They do: validation RMSE falls from 1.447 to 1.336, an 8 %
 improvement, for about twice the weights.
 Training takes 3 min 55 s.
 
@@ -44,14 +44,14 @@ spectra. Scores are RMSE in raw counts.
 
 | Cube | Vertices carrying the spectrum | Training | Validation | Training time |
 |------|--------------------------------|---------:|-----------:|--------------:|
-| dim 11, N = 2048 | all 2048 | 1.381 | 1.446 | 2 min 4 s |
-| **dim 12, N = 4096** | **2048 of 4096** | **1.253** | **1.334** | **3 min 55 s** |
+| dim 11, N = 2048 | all 2048 | 1.382 | 1.447 | 2 min 4 s |
+| **dim 12, N = 4096** | **2048 of 4096** | **1.255** | **1.336** | **3 min 55 s** |
 
 The times are for all 350 epochs on
 eight threads of a laptop processor (Intel Core i9-13900HX),
-and include scoring the validation set after every epoch. The validation
-score also decides which epoch is kept, so it may be slightly better than
-the score on spectra that played no part in that choice.
+and include scoring the validation set after every epoch. The same
+validation spectra were used to choose the settings, so the score may be
+slightly better than on new ones.
 
 The network has 1,179,648 weights, stored in two bytes each, and 312
 numbers that all vertices share.
@@ -82,7 +82,7 @@ the baseline's settings and changes the cube and the layout:
 | Placement | Gray code (`AxisGray`): row 0 lands on vertices 0 to 2047, row 1 on 2048 to 4095 |
 | Network | 6 layers (`z_max`), `gather_span` 4, the baseline's seed |
 | Weights | 1,179,648 (N × dim × gather_span × z_max), plus 312 shared numbers ((dim + 1) × gather_span × z_max) |
-| Training | As the baseline: 350 epochs, batch 24, learning rate 0.01 falling to 1 % of that, `restore_best` on, 8 threads |
+| Training | As the baseline: 350 epochs, batch 24, learning rate 0.01 falling to 1 % of that, 8 threads |
 | Model file | `C:/HypercubeLCN/RamanModels/narrow12.w` |
 | Extract folder | `C:/HypercubeLCN/RamanModels/extracted_narrow` |
 
@@ -104,4 +104,3 @@ baseline's; see [its README](../RamanBaseline/README.md).
 | gather_span | The lookback: how many of the most recent layers each layer reads. |
 | shared numbers | The scales that turn stored weights into their values, and the self-tap numbers. All vertices share them. |
 | LCOHard | The Raman dataset: 10,000 training spectra and 2,000 validation spectra. |
-| restore_best | Keep the weights of the epoch with the lowest validation RMSE, not the last epoch. |

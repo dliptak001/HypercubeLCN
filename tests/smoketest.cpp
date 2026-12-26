@@ -868,7 +868,7 @@ void CheckTraining()
     // 256 samples on a dim-7 cube. The target at each vertex is half the
     // input of the vertex across axis 0.
     const auto core = Core::Create(Small());
-    Training train(*core, {.lr = 0.01f, .restore_best = true});
+    Training train(*core, {.lr = 0.01f});
     const size_t n = core->N();
     constexpr size_t kSamples = 256, kBatch = 16;
     constexpr int kEpochs = 30;
@@ -889,7 +889,7 @@ void CheckTraining()
     };
 
     const double first = total_loss();
-    double first_epoch = 0.0;
+    double first_epoch = 0.0, last_epoch = 0.0;
     for (int epoch = 0; epoch < kEpochs; ++epoch)
     {
         train.SetEpoch(epoch, kEpochs);
@@ -899,61 +899,30 @@ void CheckTraining()
                                      std::span<const float>(ts).subspan(start * n, kBatch * n));
         if (epoch == 0)
             first_epoch = epoch_loss;
-        train.Observe(static_cast<float>(epoch_loss), epoch);
+        last_epoch = epoch_loss;
     }
     const double last = total_loss();
 
     CHECK(AllFinite(core->Shared()), "the shared numbers are finite");
     CHECK(last < 0.5 * first, "30 epochs more than halve the loss (%.3f to %.3f)", first, last);
-    CHECK(train.HasBest(), "Observe recorded a best epoch");
-    CHECK(train.BestEpoch() >= 0 && train.BestEpoch() < kEpochs,
-          "the best epoch is one of the epochs run (%d)", train.BestEpoch());
-    CHECK(IsFinite(train.BestMetric())
-              && static_cast<double>(train.BestMetric()) <= first_epoch,
-          "the best score is finite and no worse than the first epoch's");
+    CHECK(last_epoch < first_epoch, "the last epoch's loss is below the first's");
 }
 
-// ---- The best-weights snapshot ----
+// ---- Reset ----
 
-void CheckBest()
+void CheckReset()
 {
-    std::printf("the best-weights snapshot\n");
+    std::printf("Reset\n");
     const auto core = Core::Create(Small());
-    Training train(*core, {.restore_best = true});
+    Training train(*core, {});
     const Snapshot start = Copy(*core);
 
-    CHECK(!train.HasBest() && train.BestEpoch() == -1 && SameBits(train.BestMetric(), kInf),
-          "no best before any Observe: epoch -1, score +infinity");
-    bool ignored = true;
-    for (const float bad : {kNaN, kInf, kNegInf})
-    {
-        train.Observe(bad, 0);
-        ignored = ignored && !train.HasBest();
-    }
-    CHECK(ignored, "a non-finite score is not recorded");
-
-    train.Observe(1.f, 3);
-    CHECK(train.HasBest() && train.BestEpoch() == 3 && train.BestMetric() == 1.f,
-          "a finite score is recorded with its epoch");
-    core->LoadWeights(std::vector<int16_t>(start.weights.size(), 100), start.shared);
-    train.Observe(2.f, 4);
-    train.Observe(1.f, 5);
-    CHECK(train.BestEpoch() == 3, "a worse score or a tie keeps the earlier epoch");
-    for (const float bad : {kNaN, kInf, kNegInf})
-        train.Observe(bad, 6);
-    CHECK(train.BestEpoch() == 3 && train.BestMetric() == 1.f,
-          "a non-finite score does not replace the best");
-    train.RestoreBest();
-    CHECK(Same(*core, start), "RestoreBest writes the best weights back");
-
     train.Reset();
-    CHECK(!train.HasBest() && train.BestEpoch() == -1 && SameBits(train.BestMetric(), kInf),
-          "Reset clears the snapshot");
     {
         // After Reset the next step is a first step again.
         const std::vector<float> x(kSmallN, 1.f), t(kSmallN, 0.f);
         const auto twin = Core::Create(Small());
-        Training twin_train(*twin, {.restore_best = true});
+        Training twin_train(*twin, {});
         twin_train.Reset(); // before any step: nothing to clear
         const auto steps = [&](Training& tr) {
             for (int step = 0; step < 3; ++step)
@@ -966,10 +935,6 @@ void CheckBest()
         steps(twin_train);
         CHECK(Same(*core, Copy(*twin)) && !Same(*core, start), "Reset clears the running averages");
     }
-
-    Training plain(*core, {});
-    plain.Observe(1.f, 0);
-    CHECK(!plain.HasBest(), "Observe does nothing when restore_best is off");
 }
 
 // ---- The learning-rate schedule ----
@@ -1050,7 +1015,7 @@ int main()
     CheckStep();
     CheckThreads();
     CheckTraining();
-    CheckBest();
+    CheckReset();
     CheckSchedule();
     CheckWeights();
 

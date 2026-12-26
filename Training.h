@@ -21,7 +21,6 @@ struct TrainingConfig
     float lr = 1e-2f;           ///< Step size; where the cosine schedule starts. Finite, > 0.
     float lr_min_frac = 1.f;    ///< Floor = lr * lr_min_frac. In [0, 1]; 1 = constant.
     int lr_decay_epochs = 0;    ///< Epochs to reach the floor. 0 = SetEpoch's num_epochs. >= 0.
-    bool restore_best = false;  ///< Observe keeps the best weights; RestoreBest writes them back.
 };
 
 /// @brief Half-cosine learning-rate schedule.
@@ -35,9 +34,7 @@ struct TrainingConfig
 /// stepped straight into the two-byte weights.
 ///
 /// One call of @ref Step trains on one batch: forward, loss, gradient and
-/// step. Per epoch: @ref SetEpoch at the start, a Step for every batch, and
-/// @ref Observe with the epoch's score at the end; @ref RestoreBest after
-/// the last epoch.
+/// step. Per epoch: @ref SetEpoch at the start, then a Step for every batch.
 ///
 /// The gradient is the sum over the batch, not the average. Each step is
 /// divided by the usual size of the gradient, so the batch-size factor
@@ -63,10 +60,8 @@ struct TrainingConfig
 /// Core) and 1 for its running direction. The gradient itself is never
 /// stored: a batch goes through one depth at a time, and on the way back
 /// each small piece of the gradient is worked out, used and dropped. On top
-/// of that come 4 * z_max * N floats for the usual sizes, the fields of the
-/// batch, about (z_max + gather_span + 2) * N floats for each sample, and a
-/// copy of the weights once TrainingConfig::restore_best has a best epoch
-/// to keep.
+/// of that come 4 * z_max * N floats for the usual sizes and the fields of the
+/// batch, about (z_max + gather_span + 2) * N floats for each sample.
 ///
 /// Runs on the Core's threads (CoreConfig::threads). They share out the
 /// vertices, not the samples, so more threads need no more memory, and the
@@ -143,29 +138,9 @@ public:
     [[nodiscard]] float Lr() const { return lr_; }
 
     /// @brief Clear the training state: the running averages and step
-    /// count, the learning rate (back to @c lr), and the best-weights
-    /// snapshot. The Core's weights are left as they are.
+    /// count, and the learning rate (back to @c lr). The Core's weights are
+    /// left as they are.
     void Reset();
-
-    /// @brief Report this epoch's score (lower is better). On a strict new
-    /// low, snapshot the Core's weights with @p metric and @p epoch; ties
-    /// keep the earlier epoch. Non-finite metrics are ignored. No-op when
-    /// @c restore_best is false.
-    /// @throws std::bad_alloc if the memory for the first snapshot does not
-    ///         fit. Nothing is recorded then.
-    void Observe(float metric, int epoch);
-
-    /// @brief Write the best-weights snapshot back into the Core. No-op
-    /// when @c restore_best is false or nothing has been snapshotted.
-    /// The running averages are not rewound.
-    void RestoreBest();
-
-    /// True once @ref Observe has taken a snapshot.
-    [[nodiscard]] bool HasBest() const { return has_best_; }
-    /// Epoch of the snapshot; -1 if none.
-    [[nodiscard]] int BestEpoch() const { return best_epoch_; }
-    /// Metric of the snapshot; +infinity if none.
-    [[nodiscard]] float BestMetric() const { return best_metric_; }
 
     /// The configuration this instance was built with.
     [[nodiscard]] const TrainingConfig& Config() const { return cfg_; }
@@ -214,11 +189,6 @@ private:
     // Per group of vertices (Shape::Groups): the gradient of the shared
     // numbers, then the sum of g^2 for each tap, then the loss.
     std::vector<double> sums_;
-    std::vector<int16_t> best_w_; // best-weights snapshot
-    std::vector<float> best_shared_;
-    bool has_best_ = false;
-    float best_metric_;           // metric of the snapshot; +inf if none
-    int best_epoch_ = -1;         // its epoch; -1 if none
     uint64_t t_ = 0;              // steps taken
 };
 

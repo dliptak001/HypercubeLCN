@@ -20,10 +20,8 @@
 // Train the dim-12 narrow-IO model (MakeNarrowCoreConfig) on the Raman set,
 // save it, and report RMSE in raw counts.
 //
-// Each epoch scores the first kEval validation spectra; that RMSE is the
-// restore-best metric. With kEval = kTestSamples the final val_rmse is on
-// the same spectra that chose the epoch, so it is a selection score, not
-// a held-out one.
+// Each epoch scores the first kEval validation spectra, to follow the
+// training. The run ends on the last epoch's weights.
 static constexpr int kTrainSamples = 10000; // first N training spectra; 0 = all
 static constexpr int kTestSamples = 2000;   // first N validation spectra; 0 = all
 static constexpr int kEval = kTestSamples;  // per-epoch eval spectra; 0 = none
@@ -32,19 +30,16 @@ static constexpr bool kSkipTrain = false;   // true: load the saved model instea
 static BaselineExtractor* s_ex = nullptr;
 static const RamanSplit* s_eval = nullptr;
 
-static float EpochTick(int epoch, float train_loss)
+static void EpochTick(int epoch, float train_loss)
 {
     std::printf("epoch=%d/%d train_loss=%.6f (norm)", epoch, kEpochs, train_loss);
-    float metric = train_loss;
     if (s_ex != nullptr && s_eval != nullptr)
     {
         const double rmse = RamanRmse(*s_ex, *s_eval);
         std::printf(" eval_rmse=%.6f (counts)", rmse);
-        metric = static_cast<float>(rmse);
     }
     std::printf("\n");
     std::fflush(stdout);
-    return metric;
 }
 
 int main()
@@ -124,11 +119,6 @@ int main()
                 train_secs - 3600.0 * train_h - 60.0 * train_m;
             std::printf("trained time=%dh %dm %.2fs\n",
                         train_h, train_m, train_s);
-            if (train_cfg.restore_best && ex.HasBest())
-            {
-                std::printf("restore_best epoch=%d metric=%.6f\n",
-                            ex.BestEpoch(), static_cast<double>(ex.BestMetric()));
-            }
             std::fflush(stdout);
 
             ex.SaveWeights(stem);
