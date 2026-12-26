@@ -155,17 +155,16 @@ per layer.
 
 ## Prior work: Butterfly, Kaleidoscope and Monarch matrices
 
-The wiring in this network is not new. Connecting position `v` to
-`v XOR (1 << a)` is the pattern of the fast Fourier transform, and a
-well-known family of trainable structured matrices is built on it:
+Connecting position `v` to `v XOR (1 << a)` is the pattern of the fast
+Fourier transform, and a well-known family of trainable matrices is built
+on it:
 
 - **Butterfly matrices**: [Dao et al., ICML 2019](https://arxiv.org/abs/1903.05895)
 - **Kaleidoscope matrices**: [Dao et al., ICLR 2020](https://arxiv.org/abs/2012.14966)
 - **Monarch matrices**: [Dao et al., ICML 2022](https://arxiv.org/abs/2204.00595)
 
 Anyone who knows that work will see the LCN as a relative of it, and
-it is one. This section says what the two share, where they part, and
-how they compare when run side by side.
+it is one.
 
 **What they share.** Both work on N = 2<sup>dim</sup> positions. Both connect
 positions whose numbers differ in one bit. Both give every position
@@ -179,12 +178,12 @@ network itself.
 | | Butterfly matrix | LCN |
 |---|------------------|-----|
 | What it is | One linear map, for use as a layer's weight matrix | A whole network |
-| What one stage reads | Each position reads itself and one partner, across one bit | Each vertex reads itself and all dim neighbors, across every bit |
+| What one stage or layer reads | Each position reads itself and one partner, across one bit | Each vertex reads itself and all dim neighbors, across every bit |
 | Weight on its own value | Each position has its own | One number per layer and field, shared by all vertices |
-| Between stages | Nothing. The stages multiply into a single matrix | tanh after every layer but the last |
-| Earlier stages | Not read | Read, through the lookback |
+| Between stages or layers | Nothing. The stages multiply into a single matrix | tanh after every layer but the last |
+| Earlier stages or layers | Not read | Read, through the lookback |
 | Routes between two positions | Exactly one | Many. Two vertices h bits apart have h! shortest routes |
-| Weights | About 2 × N × dim for the whole matrix | N × dim × lookback for each layer, plus (dim + 1) × lookback shared numbers |
+| Weights | About 2 × N × dim for the whole matrix | N × dim × lookback for each layer |
 
 Kaleidoscope matrices are products of Butterfly matrices and their
 transposes. Monarch matrices are products of two block-diagonal
@@ -192,22 +191,23 @@ matrices. Both are still single linear maps.
 
 **What it costs.** The LCN is the more expensive of the two. A
 Butterfly matrix at N = 2048 has about 45,000 weights. The Raman
-dim-11 network has 540,960, which is 12 times as many. The LCN is not
+dim-11 network has 540,672, which is 12 times as many. The LCN is not
 a cheaper way to do a Butterfly matrix's job. It is also CPU code,
 where Monarch matrices were designed to run well on GPUs.
 
 **What we claim.** Not the wiring. The claim is the network built on
 it. A network that uses Butterfly matrices applies its nonlinearity
 once per matrix, after all dim stages. The LCN applies one after every
-stage, mixes every bit at every stage, and lets each stage read the
-ones before it.
+layer but the last, mixes every bit at every layer, and lets each layer
+read several before it.
 
 **How they compare.** We ran the LCN against Butterfly networks on
 three tasks, using the Butterfly authors' own code for the matrix
 multiplication:
 
 - **Raman baselines**: a narrow win for the LCN, at about the same
-  weight count. Its average error was 4.3 % lower.
+  weight count. After 250 epochs its average error was 1.489 counts,
+  against 1.557.
 - **Discrete cosine transform**: a clear win for the LCN, at about the
   same weight count. Its average error was 0.022, against 0.345. The
   values were reordered to suit the hypercube wiring.
@@ -252,19 +252,22 @@ you see only blue, the extract and the true baseline agree.
 
 ![Validation extract, spectra 351 through 354](examples/RamanBaseline/extracted_baselines.png)
 
-### Narrow IO
+### Free units can help
 
-In the dim-11 run every vertex carries a spectrum bin: all 2048
-vertices are both input and output. A second experiment keeps the
-2048-bin spectrum but runs a dim-12 cube. The spectrum occupies half
-the vertices. The other 2048 are fed zeros and have no target in the
-loss: free hidden units.
+In the run above the spectrum fills the cube: each of the 2048 vertices
+carries one of its values. What happens when the cube has room to spare?
 
-Result: **1.25 training / 1.34 validation**, 8 % below the dim-11
-baseline. The network has 1,179,960 weights. It trains in
-**3 minutes 55 seconds** on the same eight threads. The write-up is
+We put the same spectra on half of a dim-12 cube. The other 2048 vertices
+are **free hidden units**. They get zeros as input and have no target, so
+the network can use them for whatever helps it get the spectrum right.
+
+It puts them to good use: the validation error falls from 1.45 to
+**1.34**. The price is about twice the weights and twice the training
+time, 3 minutes 55 seconds.
+
+So if your data fills its cube, the next size up is worth a try.
+The write-up is
 [`examples/RamanBaselineNarrowIO/`](examples/RamanBaselineNarrowIO/README.md).
-
 
 ---
 
@@ -272,23 +275,32 @@ baseline. The network has 1,179,960 weights. It trains in
 
 ### C++
 
-The whole library is two classes: the network in [`Core.h`](Core.h) and
-its trainer in [`Training.h`](Training.h). It is written in plain C++23
-with no dependencies beyond the standard library, and it does its own
-threading: you set the number of threads. Training takes 3 bytes of
-memory for each weight, plus the fields of the batch.
+Two classes do everything: `Core` is the network, and `Training` teaches it.
 
-Add this repository with CMake and link the `HypercubeLCNCore` target, or
-compile the three `.cpp` files at its top into your project, and you have
-the network and its trainer. [`docs/CPP_SDK.md`](docs/CPP_SDK.md) is the
-reference.
+```cpp
+#include "Core.h"
+#include "Training.h"
 
-The easiest way in, though, is through the worked examples in
-[`examples/`](examples/README.md). They cover downloading the
-dataset, building the model, and running the training loop
-end to end. There are no command-line arguments: every setting is a
-`constexpr` near the top of a source or header file, so configuring a
-run means editing a few lines and rebuilding.
+auto net = lcn::Core::Create({.dim = 11, .gather_span = 4, .threads = 8});
+lcn::Training trainer(*net, {.lr = 0.01f, .lr_min_frac = 0.01f});
+
+for (int epoch = 0; epoch < 30; ++epoch) {
+    trainer.SetEpoch(epoch, 30);
+    for (const auto& batch : batches)                // inputs scaled to [-1, 1]
+        trainer.Step(batch.inputs, batch.targets);
+}
+
+net->Forward(spectrum);                              // the answer is in net->Output()
+```
+
+There is nothing else to install. Add this repository to your CMake
+project, link `HypercubeLCNCore`, and you are ready to train.
+[`docs/CPP_SDK.md`](docs/CPP_SDK.md) covers the rest.
+
+If you would rather start from something that already works, pick one of
+the [examples](examples/README.md). Each is a complete program with its
+settings near the top of a file: change a few, rebuild, and see what
+happens.
 
 ### Python
 
@@ -332,7 +344,6 @@ Apache 2.0 — see [LICENSE](LICENSE).
 | lookback | How many of the most recent fields each layer reads, two to six. |
 | self-tap | Each vertex's read of its own value, from every field in the lookback. Its weights, one number per layer and field, are shared by all vertices. |
 | scale | A trained number that turns stored weights into their values. All vertices share one per layer, bit and field. |
-| shared numbers | The scales and the self-tap numbers together: (dim + 1) × lookback for each layer. |
 | Butterfly matrix, stage | Prior work related to this network: one large matrix written as a product of dim sparse matrices, the stages. Each stage mixes pairs of positions that differ in one bit. |
 | baseline | The slow fluorescence background under a Raman spectrum's peaks. |
 | free hidden units | Vertices that carry neither input nor target: fed zeros, with no target in the loss. |
