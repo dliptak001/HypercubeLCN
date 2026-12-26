@@ -263,7 +263,7 @@ direction it has been moving in. On top of that come:
 A network that only runs `forward` needs the 2 bytes for each weight, plus
 the fields of up to 16 samples.
 
-**The batch's fields take less too.** Training has to save what every layer
+**What the batch takes.** Training has to save what every layer
 wrote, at every vertex and for every sample, until the way back. It saves
 each of those values in two bytes, rounded to the nearest step of 1/32767.
 Only the layers in use, the lookback plus one, are floats. The forward
@@ -271,45 +271,19 @@ pass never reads the rounded values, so predictions and the loss are not
 affected. When running, nothing has to be saved, and the few fields in use
 are floats.
 
-**Where the savings come from:**
+**Memory needed:**
 
-| Bytes for each | Float | Two-byte |
-|---|--:|--:|
-| Weight | 4 | 2 |
-| Weight's optimizer state | 8 | 1 |
-| Value saved for the way back | 4 | 2 |
-
-**Memory to train,** in batches of 32:
-
-| dim | Values per sample | Float | Two-byte |
+| dim | Values per sample | To train, batches of 32 | To run |
 |--:|--:|--:|--:|
-| 8 | 256 | 1.2 MB | **0.5 MB** |
-| 10 | 1,024 | 7 MB | **2.7 MB** |
-| 12 | 4,096 | 38 MB | **14 MB** |
-| 14 | 16,384 | 196 MB | **68 MB** |
-| 16 | 65,536 | 990 MB | **328 MB** |
-| 18 | 262,144 | 4.9 GB | **1.6 GB** |
-
-**Memory to run:**
-
-| dim | Float | Two-byte |
-|--:|--:|--:|
-| 8 | 0.27 MB | **0.14 MB** |
-| 10 | 1.7 MB | **0.85 MB** |
-| 12 | 9.5 MB | **4.8 MB** |
-| 14 | 52 MB | **26 MB** |
-| 16 | 270 MB | **136 MB** |
-| 18 | 1.4 GB | **0.7 GB** |
+| 8 | 256 | 0.5 MB | 0.14 MB |
+| 10 | 1,024 | 2.7 MB | 0.85 MB |
+| 12 | 4,096 | 14 MB | 4.8 MB |
+| 14 | 16,384 | 68 MB | 26 MB |
+| 16 | 65,536 | 328 MB | 136 MB |
+| 18 | 262,144 | 1.6 GB | 0.7 GB |
 
 The figures are calculated, not measured, for `z_max` = dim and a lookback
-of 4, and leave out your own data. "Float" is the same network with 4-byte
-weights and fields, trained by Adam.
-
-**Speed.** A forward pass reads half as many bytes of weights, and
-training moves a quarter as many, counting what the optimizer keeps. At dim
-11 and 12, where the examples run, that has not made training clearly
-faster: it takes about as long as with float weights. Larger cubes have
-not been compared.
+of 4, and leave out your own data.
 
 ## API reference
 

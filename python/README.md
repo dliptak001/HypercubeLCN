@@ -49,8 +49,8 @@ Look elsewhere if:
   weights than a dense one, even reading four earlier layers, and the gap
   grows with size.
 - **Trains using little memory.** At dim 12, training takes about 14 MB in
-  batches of 32. The same network with float weights and Adam takes 38 MB,
-  and a fully connected MLP of the same width and depth about 2.4 GB.
+  batches of 32. A fully connected MLP of the same width and depth would
+  take about 2.4 GB.
   [Two-byte weights](#two-byte-weights) explains how.
 - **Quick to train on a laptop.** 350 passes over 10,000 spectra take about
   2 minutes on eight threads.
@@ -122,49 +122,21 @@ been moving in. That makes **3 bytes for each weight, where float weights
 with Adam need 12**. The gradient is used piece by piece and never stored.
 
 **Training also saves every layer's output for the way back,** for each
-sample in the batch. Those values take two bytes each instead of four.
-They are used only to work out the gradient, so predictions are not
-affected.
+sample in the batch. Those values take two bytes each. They are used only
+to work out the gradient, so predictions are not affected.
 
-**Where the savings come from:**
+**Memory needed:**
 
-| Bytes for each | Float | Two-byte |
-|---|--:|--:|
-| Weight | 4 | 2 |
-| Weight's optimizer state | 8 | 1 |
-| Value saved for the way back | 4 | 2 |
-
-**Memory to train,** in batches of 32:
-
-| dim | Values per sample | Float | Two-byte |
+| dim | Values per sample | To train, batches of 32 | To run |
 |--:|--:|--:|--:|
-| 8 | 256 | 1.2 MB | **0.5 MB** |
-| 10 | 1,024 | 7 MB | **2.7 MB** |
-| 12 | 4,096 | 38 MB | **14 MB** |
-| 14 | 16,384 | 196 MB | **68 MB** |
-| 16 | 65,536 | 990 MB | **328 MB** |
-| 18 | 262,144 | 4.9 GB | **1.6 GB** |
+| 8 | 256 | 0.5 MB | 0.14 MB |
+| 10 | 1,024 | 2.7 MB | 0.85 MB |
+| 12 | 4,096 | 14 MB | 4.8 MB |
+| 14 | 16,384 | 68 MB | 26 MB |
+| 16 | 65,536 | 328 MB | 136 MB |
+| 18 | 262,144 | 1.6 GB | 0.7 GB |
 
-**Memory to run:**
-
-| dim | Float | Two-byte |
-|--:|--:|--:|
-| 8 | 0.27 MB | **0.14 MB** |
-| 10 | 1.7 MB | **0.85 MB** |
-| 12 | 9.5 MB | **4.8 MB** |
-| 14 | 52 MB | **26 MB** |
-| 16 | 270 MB | **136 MB** |
-| 18 | 1.4 GB | **0.7 GB** |
-
-"Float" is the same network with 4-byte weights and fields, trained by Adam.
-
-**Speed.** A forward pass reads half as many bytes of weights, and
-training moves a quarter as many, counting what the optimizer keeps. At dim
-11 and 12, where the examples run, that has not made training clearly
-faster: it takes about as long as with float weights. Larger cubes have
-not been compared.
-
-How the scores compare, and what earlier work this builds on, is in the
+What earlier work this builds on is in the
 [project README](https://github.com/dliptak001/HypercubeLCN#two-byte-weights).
 
 ---
