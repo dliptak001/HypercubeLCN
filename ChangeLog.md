@@ -17,20 +17,18 @@
 - Do not change the inputs of a `Step` before it returns, from another thread for example. They are read on the way back too.
 
 ### Memory
-Memory for training in batches of 32, calculated, not measured, for `z_max` = dim and a lookback of 4. It leaves out your own data. 1 MB is 1,000,000 bytes.
+Memory to train in batches of 32, calculated for `z_max` = dim and a lookback of 4, without your own data:
 
-<table>
-<tr><td colspan="3" align="center"><b>Network</b></td><td colspan="2" align="center"><b>Weights only</b></td><td colspan="2" align="center"><b>Batch's fields only</b></td><td colspan="2" align="center"><b>Everything, in training</b></td></tr>
-<tr><td align="center"><b>dim</b></td><td align="center"><b>N</b></td><td align="center"><b>Weights</b></td><td align="center"><b>2.0.0,<br>12 bytes each</b></td><td align="center"><b>Now,<br>3 bytes each</b></td><td align="center"><b>2.0.0</b></td><td align="center"><b>Now</b></td><td align="center"><b>Total,<br>2.0.0</b></td><td align="center"><b>Total,<br>now</b></td></tr>
-<tr><td align="right">8</td><td align="right">256</td><td align="right">65,536</td><td align="right">0.79 MB</td><td align="right"><b>0.20 MB</b></td><td align="right">0.46 MB</td><td align="right"><b>0.28 MB</b></td><td align="right">1.2 MB</td><td align="right"><b>0.53 MB</b></td></tr>
-<tr><td align="right">10</td><td align="right">1,024</td><td align="right">409,600</td><td align="right">4.9 MB</td><td align="right"><b>1.2 MB</b></td><td align="right">2.1 MB</td><td align="right"><b>1.2 MB</b></td><td align="right">7.0 MB</td><td align="right"><b>2.7 MB</b></td></tr>
-<tr><td align="right">12</td><td align="right">4,096</td><td align="right">2,359,296</td><td align="right">28.3 MB</td><td align="right"><b>7.1 MB</b></td><td align="right">9.4 MB</td><td align="right"><b>5.5 MB</b></td><td align="right">37.8 MB</td><td align="right"><b>13.7 MB</b></td></tr>
-<tr><td align="right">14</td><td align="right">16,384</td><td align="right">12,845,056</td><td align="right">154 MB</td><td align="right"><b>38.5 MB</b></td><td align="right">41.9 MB</td><td align="right"><b>24.1 MB</b></td><td align="right">196 MB</td><td align="right"><b>68.1 MB</b></td></tr>
-<tr><td align="right">16</td><td align="right">65,536</td><td align="right">67,108,864</td><td align="right">805 MB</td><td align="right"><b>201 MB</b></td><td align="right">185 MB</td><td align="right"><b>105 MB</b></td><td align="right">990 MB</td><td align="right"><b>328 MB</b></td></tr>
-<tr><td align="right">18</td><td align="right">262,144</td><td align="right">339,738,624</td><td align="right">4,077 MB</td><td align="right"><b>1,019 MB</b></td><td align="right">805 MB</td><td align="right"><b>453 MB</b></td><td align="right">4,883 MB</td><td align="right"><b>1,554 MB</b></td></tr>
-</table>
+| dim | Values per sample | 2.0.0 | Now |
+|--:|--:|--:|--:|
+| 8 | 256 | 1.2 MB | **0.5 MB** |
+| 10 | 1,024 | 7 MB | **2.7 MB** |
+| 12 | 4,096 | 38 MB | **14 MB** |
+| 14 | 16,384 | 196 MB | **68 MB** |
+| 16 | 65,536 | 990 MB | **328 MB** |
+| 18 | 262,144 | 4.9 GB | **1.6 GB** |
 
-The READMEs and both SDK guides have this table, and one for running a network.
+The READMEs and both SDK guides have the figures for running a network too.
 
 ### The network
 - One unusual batch can no longer throw the weights far off: a gradient counts as at most 4 times its usual size.

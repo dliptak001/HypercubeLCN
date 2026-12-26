@@ -375,43 +375,39 @@ pass never reads the rounded values, so predictions and the loss are not
 affected. When running, nothing has to be saved, and the few fields in use
 are floats.
 
-The tables show the weights and the fields apart. The weights shrink to a
-quarter in training and to half when running. The fields shrink by less,
-and on the smallest cubes they are the larger part.
+**Where the savings come from:**
 
-**Training,** in batches of 32:
+| Bytes for each | Float | Two-byte |
+|---|--:|--:|
+| Weight | 4 | 2 |
+| Weight's optimizer state | 8 | 1 |
+| Value saved for the way back | 4 | 2 |
 
-<table>
-<tr><td colspan="3" align="center"><b>Network</b></td><td colspan="2" align="center"><b>Weights only</b></td><td colspan="2" align="center"><b>Batch's fields only</b></td><td colspan="2" align="center"><b>Everything, in training</b></td></tr>
-<tr><td align="center"><b>dim</b></td><td align="center"><b>N</b></td><td align="center"><b>Weights</b></td><td align="center"><b>Float,<br>12 bytes each</b></td><td align="center"><b>Two-byte,<br>3 bytes each</b></td><td align="center"><b>Float</b></td><td align="center"><b>Two-byte</b></td><td align="center"><b>Total,<br>float</b></td><td align="center"><b>Total,<br>two-byte</b></td></tr>
-<tr><td align="right">8</td><td align="right">256</td><td align="right">65,536</td><td align="right">0.79 MB</td><td align="right"><b>0.20 MB</b></td><td align="right">0.46 MB</td><td align="right"><b>0.28 MB</b></td><td align="right">1.2 MB</td><td align="right"><b>0.53 MB</b></td></tr>
-<tr><td align="right">10</td><td align="right">1,024</td><td align="right">409,600</td><td align="right">4.9 MB</td><td align="right"><b>1.2 MB</b></td><td align="right">2.1 MB</td><td align="right"><b>1.2 MB</b></td><td align="right">7.0 MB</td><td align="right"><b>2.7 MB</b></td></tr>
-<tr><td align="right">12</td><td align="right">4,096</td><td align="right">2,359,296</td><td align="right">28.3 MB</td><td align="right"><b>7.1 MB</b></td><td align="right">9.4 MB</td><td align="right"><b>5.5 MB</b></td><td align="right">37.8 MB</td><td align="right"><b>13.7 MB</b></td></tr>
-<tr><td align="right">14</td><td align="right">16,384</td><td align="right">12,845,056</td><td align="right">154 MB</td><td align="right"><b>38.5 MB</b></td><td align="right">41.9 MB</td><td align="right"><b>24.1 MB</b></td><td align="right">196 MB</td><td align="right"><b>68.1 MB</b></td></tr>
-<tr><td align="right">16</td><td align="right">65,536</td><td align="right">67,108,864</td><td align="right">805 MB</td><td align="right"><b>201 MB</b></td><td align="right">185 MB</td><td align="right"><b>105 MB</b></td><td align="right">990 MB</td><td align="right"><b>328 MB</b></td></tr>
-<tr><td align="right">18</td><td align="right">262,144</td><td align="right">339,738,624</td><td align="right">4,077 MB</td><td align="right"><b>1,019 MB</b></td><td align="right">805 MB</td><td align="right"><b>453 MB</b></td><td align="right">4,883 MB</td><td align="right"><b>1,554 MB</b></td></tr>
-</table>
+**Memory to train,** in batches of 32. Larger batches need more:
 
-The two-byte total also has the optimizer's four floats for each vertex
-and layer, 75.5 MB at dim 18, and a few small items, 6 MB there. The fields
-grow with the batch: batches of 8 need a quarter as much.
+| dim | Values per sample | Float | Two-byte |
+|--:|--:|--:|--:|
+| 8 | 256 | 1.2 MB | **0.5 MB** |
+| 10 | 1,024 | 7 MB | **2.7 MB** |
+| 12 | 4,096 | 38 MB | **14 MB** |
+| 14 | 16,384 | 196 MB | **68 MB** |
+| 16 | 65,536 | 990 MB | **328 MB** |
+| 18 | 262,144 | 4.9 GB | **1.6 GB** |
 
-**Running,** 16 or more samples in a call:
+**Memory to run,** 16 or more samples in a call:
 
-<table>
-<tr><td></td><td colspan="2" align="center"><b>Weights only</b></td><td colspan="3" align="center"><b>Everything, when running</b></td></tr>
-<tr><td align="center"><b>dim</b></td><td align="center"><b>Float,<br>4 bytes each</b></td><td align="center"><b>Two-byte,<br>2 bytes each</b></td><td align="center"><b>Fields for 16 samples</b></td><td align="center"><b>Total,<br>float</b></td><td align="center"><b>Total,<br>two-byte</b></td></tr>
-<tr><td align="right">8</td><td align="right">0.26 MB</td><td align="right"><b>0.13 MB</b></td><td align="right">0.08 MB</td><td align="right">0.35 MB</td><td align="right"><b>0.22 MB</b></td></tr>
-<tr><td align="right">10</td><td align="right">1.6 MB</td><td align="right"><b>0.82 MB</b></td><td align="right">0.33 MB</td><td align="right">2.0 MB</td><td align="right"><b>1.2 MB</b></td></tr>
-<tr><td align="right">12</td><td align="right">9.4 MB</td><td align="right"><b>4.7 MB</b></td><td align="right">1.3 MB</td><td align="right">10.8 MB</td><td align="right"><b>6.0 MB</b></td></tr>
-<tr><td align="right">14</td><td align="right">51.4 MB</td><td align="right"><b>25.7 MB</b></td><td align="right">5.3 MB</td><td align="right">56.7 MB</td><td align="right"><b>31.0 MB</b></td></tr>
-<tr><td align="right">16</td><td align="right">268 MB</td><td align="right"><b>134 MB</b></td><td align="right">21.2 MB</td><td align="right">290 MB</td><td align="right"><b>155 MB</b></td></tr>
-<tr><td align="right">18</td><td align="right">1,359 MB</td><td align="right"><b>679 MB</b></td><td align="right">84.9 MB</td><td align="right">1,444 MB</td><td align="right"><b>764 MB</b></td></tr>
-</table>
+| dim | Float | Two-byte |
+|--:|--:|--:|
+| 8 | 0.3 MB | **0.2 MB** |
+| 10 | 2 MB | **1.2 MB** |
+| 12 | 11 MB | **6 MB** |
+| 14 | 57 MB | **31 MB** |
+| 16 | 290 MB | **155 MB** |
+| 18 | 1.4 GB | **0.8 GB** |
 
-All figures are calculated, not measured, for `z_max` = dim and a lookback
-of 4, and leave out your own data. "Float weights" is the same network with
-4-byte weights, trained by Adam. 1 MB is 1,000,000 bytes.
+The figures are calculated, not measured, for `z_max` = dim and a lookback
+of 4, and leave out your own data. "Float" is the same network with 4-byte
+weights and fields, trained by Adam.
 
 **Speed.** A forward pass reads half as many bytes of weights, and
 training moves a quarter as many, counting what the optimizer keeps. At dim
