@@ -1,6 +1,6 @@
 # HypercubeLCN - Change Log
 
-## Unreleased
+## v3.0.0 (Dec 26, 2026)
 **Weights now take two bytes instead of four, in training too.** Training takes 3 bytes of memory for each weight (was 12): 2 for the weight and 1 for the direction it has been moving in. Running a network takes 2 (was 4). The fields of the batch come on top, and they take about 40 % less than before. **Models saved by 2.0.0 or earlier do not load; retrain them.**
 
 ### Two-byte weights
@@ -51,6 +51,10 @@ The READMEs and both SDK guides have the figures for running a network too.
 - Raman: validation RMSE is 1.449 at dim 11 (was 1.477) and 1.339 at dim 12 (was 1.451), with the same networks and seed. The run times and figures are updated to match.
 - MNIST: 99.34 % test accuracy (was 99.24 %), with the same network and seed.
 - New: `lcn_dct` learns a cosine transform of 1,024 values from examples. It makes its own data, random signals and their exact transforms. Its error on random signals it did not train on is 0.0012 on average over four seeds, where 1.0 means nothing was learned.
+
+### Documentation
+- Both SDK guides have a new section, "Placing your data": how to put a series or an image on the cube so that values side by side stay connected, and what to do when the data does not fill it.
+- The guides now give starting values for the learning rate, the number of layers, the batch size and the number of epochs.
 
 ### Comparison with Butterfly networks
 - The report is now a Markdown page, `docs/LCN_vs_Butterfly.md` (was a Word file). It has the scores, charts and training times of the two-byte LCN. The Butterfly networks were not run again, and the LCN's scores there are from before the two-byte fields. On the Walsh-Hadamard transform, repeating the runs with two-byte fields gave the same average error to within 2 %.
