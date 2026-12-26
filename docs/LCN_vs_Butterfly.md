@@ -119,8 +119,8 @@ problem of the three, the LCN won narrowly.
 
 So the choice comes down to the problem. When one Butterfly matrix fits
 it exactly, use the Butterfly. Otherwise, the LCN is the one to try
-first. At similar sizes it was as accurate or better, and it trained in
-a small fraction of the time.
+first. At similar sizes it was at least as accurate as the Butterfly,
+and it trained in a small fraction of the time the Butterfly took.
 
 ## References
 
