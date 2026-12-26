@@ -132,7 +132,7 @@ affected.
 | Weight's optimizer state | 8 | 1 |
 | Value saved for the way back | 4 | 2 |
 
-**Memory to train,** in batches of 32. Larger batches need more:
+**Memory to train,** in batches of 32:
 
 | dim | Values per sample | Float | Two-byte |
 |--:|--:|--:|--:|
@@ -154,9 +154,7 @@ affected.
 | 16 | 270 MB | **136 MB** |
 | 18 | 1.4 GB | **0.7 GB** |
 
-The figures are calculated, not measured, for `z_max` = dim and a lookback
-of 4, and leave out your own data. "Float" is the same network with 4-byte
-weights and fields, trained by Adam.
+"Float" is the same network with 4-byte weights and fields, trained by Adam.
 
 **Speed.** A forward pass reads half as many bytes of weights, and
 training moves a quarter as many, counting what the optimizer keeps. At dim

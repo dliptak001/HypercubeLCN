@@ -383,7 +383,7 @@ are floats.
 | Weight's optimizer state | 8 | 1 |
 | Value saved for the way back | 4 | 2 |
 
-**Memory to train,** in batches of 32. Larger batches need more:
+**Memory to train,** in batches of 32:
 
 | dim | Values per sample | Float | Two-byte |
 |--:|--:|--:|--:|
