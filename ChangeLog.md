@@ -21,6 +21,14 @@ Weights are now stored and trained in two bytes instead of four. Training takes 
 - The learning rate is 0.01, falling to 1 % of that, in all three. It was 0.005, falling to 1 % for Raman and 5 % for MNIST.
 - Raman: validation RMSE is 1.446 at dim 11 (was 1.477) and 1.334 at dim 12 (was 1.451), with the same networks and seed. The run times and figures are updated to match.
 - MNIST: 99.32 % test accuracy (was 99.24 %), with the same network and seed.
+- New: `lcn_dct` learns a cosine transform of 1,024 values from examples. It makes its own data, random signals and their exact transforms. Its error on random signals it did not train on is 0.0013, where 1.0 means nothing was learned.
+
+### Comparison with Butterfly networks
+- `docs/LCN vs Butterfly.docx` now has the scores, charts and training times of the two-byte LCN. The Butterfly networks were not run again.
+- Raman baselines: a narrow win for the LCN, with an average error 4.3 % below the Butterfly's. It was called a tie at 1.5 %. The LCN's learning rate now falls to 1 % here (was 5 %), so not all of the gain comes from the new weights.
+- Discrete cosine transform: the LCN's average error is 0.022 (was 0.041).
+- Walsh-Hadamard transform: the LCN's average error is 0.024 (was 0.011), so it does worse than with four-byte weights. The Butterfly is still exact.
+- Two new charts show the LCN after 350 epochs with training settings tuned further, against the same Butterfly results. Its average error is 0.007 on the cosine transform and 0.008 on Walsh-Hadamard, and it still trains 14 and 20 times faster. The Butterfly did not get the extra epochs or tuning.
 
 ## v2.0.0 (Dec 25, 2026)
 Training now takes a whole batch in one call, and the library does its own threading. Training takes 12 bytes of memory for each weight, whatever the number of threads, plus the fields of the batch. It used to take 16 bytes plus 4 more for each thread when several shared the work. **Code that calls the trainer needs changes; saved models still load.**

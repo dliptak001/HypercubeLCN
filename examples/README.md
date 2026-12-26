@@ -1,6 +1,6 @@
 # HypercubeLCN examples
 
-Three worked examples of the `Core` / `Training` library, built as five
+Four worked examples of the `Core` / `Training` library, built as six
 programs:
 
 | Program | What it does |
@@ -10,6 +10,7 @@ programs:
 | `lcn_raman_narrow` | The same task on a dim-12 cube, using half its vertices for input and output |
 | `lcn_raman_narrow_extract` | Writes predictions from that model |
 | `lcn_mnist` | MNIST digit classification on a dim-11 cube |
+| `lcn_dct` | Learns a 1,024-value cosine transform from examples, on a dim-10 cube |
 
 Every setting is a `constexpr` near the top of a source or header file.
 There are no command-line arguments: change the constant, rebuild, run.
@@ -76,6 +77,16 @@ the LCN:
 The recorded run scores 99.32 % test accuracy and trains in 5.0
 minutes. The write-up, the results and the data files it needs are in
 [mnist/README.md](mnist/README.md).
+
+### Cosine transform
+
+Learning a known linear transform, the 1,024-value DCT-II, from random
+signals and their exact transforms. The program makes its own data, so
+this is the example to run first: there is nothing to download.
+
+A fast DCT is exact and far cheaper. The example is a test with a known
+answer, not a replacement. The write-up is in
+[dct/README.md](dct/README.md).
 
 ## Raman data
 
@@ -200,6 +211,11 @@ examples/
     README.md                 the MNIST example: scheme and results
     lcn_mnist.cpp             train-and-score entry point
     mnist_idx.h               MNIST IDX loader
+  dct/
+    README.md                 the cosine transform example: data, value order, settings
+    lcn_dct.cpp               train-and-score entry point
+    plot_dct.py               plots one test signal's exact and learned transforms
+    learned_dct.png           the README's figure
 ```
 
 The narrow-IO example reuses the baseline folder's helpers
@@ -220,4 +236,5 @@ path; only its config and entry points are its own.
 | restore_best | Keep the weights of the epoch with the lowest validation RMSE. |
 | shared numbers | The few trained numbers that all vertices share: `Core::Shared()`. |
 | .w file, LCN5 | The saved weights, and the four-character tag at the start of the file. |
+| DCT-II | The most common form of the discrete cosine transform. |
 | manifest.txt | The extractor's record of model, split and indices, read by `plot_extracted.py`. |

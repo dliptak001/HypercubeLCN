@@ -105,6 +105,11 @@ target_include_directories(lcn_mnist PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/common
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/mnist)
 
+add_executable(lcn_dct examples/dct/lcn_dct.cpp)
+target_link_libraries(lcn_dct PRIVATE HypercubeLCNCore)
+target_include_directories(lcn_dct PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/common)
+
 enable_testing()
 
 # The API contract of Core and Training, one printed line per check.
