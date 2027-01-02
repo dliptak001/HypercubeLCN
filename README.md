@@ -22,16 +22,6 @@ graphs. The central thesis is that the hypercube's algebraic structure
 (vertex-transitive symmetry, Hamming geometry, bitwise addressing) can
 serve as a first-class computational substrate.
 
-## What it is for
-
-It suits data where **every sample has the same length and each position
-has its own meaning**, such as the wavelengths of a spectrum or the pixels
-of an image.
-
-Each value sits on its own vertex of the cube. A cube of dimension **dim**
-has N = 2<sup>dim</sup> vertices, so dim 11 holds 2,048 values. A sample
-that does not fill its cube leaves some vertices over: give those zeros.
-
 ## Main features
 
 - **The reach of a dense network, with far fewer weights.** With the default
@@ -203,7 +193,8 @@ tasks, using the Butterfly authors' own code for the matrix multiplication.
 Both sides had about as many weights and trained for the same number of
 epochs. To match the LCN's weights, the Butterfly was a chain of 12 matrices
 on Raman and 20 on the cosine transform. The Raman win is narrow. On the
-cosine transform the LCN's error is about 15 times smaller.
+cosine transform the LCN's error is about 15 times smaller, and with a few more
+minutes of training time, drops from 0.022 down to **0.0006**.
 
 **When to use a Butterfly matrix instead.** Use one when a single matrix fits
 the job exactly. The third task, the Walsh-Hadamard transform, is such a job:
