@@ -47,12 +47,12 @@ static constexpr size_t kTestCount = 2000;
 static constexpr uint64_t kDataSeed = 20261225;
 static constexpr uint64_t kShuffleSeed = 1;
 
-static constexpr int kEpochs = 750;//350;
+static constexpr int kEpochs = 750;
 static constexpr size_t kBatch = 24;
 
 // Threads the network trains and scores on. The results are the same for
 // any number.
-static constexpr size_t kThreads = 12;//8;
+static constexpr size_t kThreads = 8;
 
 // Signals are multiplied by this before they go in, and results are divided
 // by it. It has to keep every input in [-1, 1], and it does: RngNormal never
@@ -71,7 +71,7 @@ static CoreConfig MakeCoreConfig()
         .z_max = 14, // more than dim: with 10 the error is several times larger
         .gather_span = 4,
         .threads = kThreads,
-        .pin_threads = true, // steady run times on mixed fast/slow cores
+        .pin_threads = false, // steady run times on mixed fast/slow cores
     };
 }
 
