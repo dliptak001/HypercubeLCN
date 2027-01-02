@@ -26,22 +26,11 @@ serve as a first-class computational substrate.
 
 It suits data where **every sample has the same length and each position
 has its own meaning**, such as the wavelengths of a spectrum or the pixels
-of a small grayscale image (up to 512 × 512).
+of an image.
 
 Each value sits on its own vertex of the cube. A cube of dimension **dim**
 has N = 2<sup>dim</sup> vertices, so dim 11 holds 2,048 values. A sample
 that does not fill its cube leaves some vertices over: give those zeros.
-
-Look elsewhere if:
-
-- **Samples differ in length**, as text does.
-- **A sample has more than 262,144 values.** That is dim 18, the largest cube
-  the library takes.
-- **You need a GPU.** This is processor code only.
-
-Large cubes take patience. We have not trained one above dim 14. By our
-estimate, 350 passes over 10,000 samples at dim 18 would take about a day on
-eight threads.
 
 ## Main features
 
